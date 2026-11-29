@@ -8,6 +8,10 @@ export const normalizeAnswer=value=>String(value||'').trim().replace(/\s+/g,' ')
 export const questionSchema=z.object({
  kind:z.enum(questionTypes).default('mcq'),
  prompt:z.string().trim().min(1).max(10000),
+ difficulty:z.enum(['EASY','MEDIUM','HARD']),
+ subject:z.string().trim().max(120).default(''),
+ topic:z.string().trim().max(120).default(''),
+ explanation:z.string().trim().max(10000).default(''),
  options:z.array(z.string().trim().max(1000)).max(4).optional(),
  correctOption:z.number().int().min(0).max(3).nullable().optional(),
  correctOptions:z.array(z.number().int().min(0).max(3)).max(4).default([]),
@@ -29,10 +33,17 @@ export const questionSchema=z.object({
 export function gradeObjective(q,a){
  const type=kindOf(q);
  let answered=false,correct=false;
- if(['mcq','true_false'].includes(type)){answered=a?.selected_option!=null;correct=answered&&a.selected_option===q.correct_option;}
+ if(['mcq','true_false'].includes(type)){
+  answered=a?.selected_option_id!=null||a?.selected_option!=null;
+  correct=answered&&(q.correct_option_id
+   ?a?.selected_option_id===q.correct_option_id
+   :a?.selected_option===q.correct_option);
+ }
  else if(type==='multiple_select'){
-  const actual=json(a?.selected_options_json||'[]',[]).sort((x,y)=>x-y),expected=json(q.correct_options_json,[]).sort((x,y)=>x-y);
-  answered=actual.length>0;correct=answered&&JSON.stringify(actual)===JSON.stringify(expected);
+  const actualIds=json(a?.selected_option_ids_json||'[]',[]).sort(),expectedIds=json(q.correct_option_ids_json||'[]',[]).sort();
+  const actual=json(a?.selected_options_json||'[]',[]).sort((x,y)=>x-y),expected=json(q.correct_options_json||'[]',[]).sort((x,y)=>x-y);
+  answered=actualIds.length>0||actual.length>0;
+  correct=answered&&(expectedIds.length?JSON.stringify(actualIds)===JSON.stringify(expectedIds):JSON.stringify(actual)===JSON.stringify(expected));
  } else if(type==='short_answer'){answered=Boolean(normalizeAnswer(a?.code_answer));correct=answered&&normalizeAnswer(a.code_answer)===normalizeAnswer(q.model_answer);}
  return {awarded:correct?q.points:0,deducted:answered&&!correct?Math.min(q.negative_points||0,q.points):0};
 }

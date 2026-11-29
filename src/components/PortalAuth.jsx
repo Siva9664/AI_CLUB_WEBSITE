@@ -13,7 +13,7 @@ export function PortalLoginLayout({ eyebrow, title, story, backLabel, backTo, ch
       <InnovationCampus />
       <div className="admin-login__story">
         <span className="admin-login__eyebrow">{eyebrow}</span>
-        <h2>{title === 'Your club' ? <>Your <em>club</em></> : title}</h2>
+        <h2>{title === 'Your AI club' ? <>Your <em>club</em></> : title}</h2>
         <p>{story}</p>
         <div className="admin-login__trust">
           <span><ShieldCheck size={17} aria-hidden="true"/> Protected member spaces</span>
@@ -32,7 +32,7 @@ export function PortalLoginLayout({ eyebrow, title, story, backLabel, backTo, ch
 
 export function LoginForm({ identifier, setIdentifier, password, setPassword, remember, setRemember, showPassword, setShowPassword, status, setStatus, submitting, handleSubmit }) {
   return <form onSubmit={handleSubmit}>
-    <label htmlFor="portal-identifier">Roll number, admin ID, or email</label>
+    <label htmlFor="portal-identifier">email</label>
     <div className="admin-field"><Mail size={17} aria-hidden="true"/>
       <input id="portal-identifier" name="identifier" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={160} placeholder="Enter your roll number, ID, or email" value={identifier} onChange={event => { setIdentifier(event.target.value); setStatus(null); }} required/>
     </div>

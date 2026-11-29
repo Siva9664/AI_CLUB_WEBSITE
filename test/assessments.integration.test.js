@@ -85,6 +85,7 @@ function assessmentBody(bankId, kind = 'mcq') {
     kind,
     bankId,
     questionCount: kind === 'mcq' ? 2 : 1,
+    easyCount:0,mediumCount:kind==='mcq'?2:0,hardCount:kind==='mcq'?0:1,
     questionIds: [],
     allowBackward: false,
     pointsMode: kind === 'mcq' ? 'equal' : 'custom',
@@ -116,8 +117,8 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     assert.equal(result.status, 201);
     const bankId = result.data.id;
     
-    const questionA = { kind: 'mcq', prompt: 'What does AI mean?', options: ['Artificial Intelligence', 'A', 'B', 'C'], correctOption: 0, points: 2, language: '', externalUrl: '' };
-    const questionB = { kind: 'mcq', prompt: 'Which is Python?', options: ['A snake only', 'A language', 'A browser', 'A laptop'], correctOption: 1, points: 2, language: '', externalUrl: '' };
+    const questionA = { kind: 'mcq', prompt: 'What does AI mean?', options: ['Artificial Intelligence', 'A', 'B', 'C'], correctOption: 0, points: 2, language: '', externalUrl: '',difficulty:'MEDIUM' };
+    const questionB = { kind: 'mcq', prompt: 'Which is Python?', options: ['A snake only', 'A language', 'A browser', 'A laptop'], correctOption: 1, points: 2, language: '', externalUrl: '',difficulty:'MEDIUM' };
     for (const question of [questionA, questionB]) {
       result = await admin.request(base, bankPath + '/' + bankId + '/questions', data(question));
       assert.equal(result.status, 201);
@@ -129,31 +130,35 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     // Real .xlsx buffer is parsed and previewed without changing the bank
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Questions');
-    sheet.addRow(['Question', 'Option A', 'Option B', 'Option C', 'Option D', 'Correct Answer', 'Points', 'Type', 'Language', 'External URL']);
-    sheet.addRow(['What is ML?', 'Machine Learning', 'A', 'B', 'C', 'A', 2, 'mcq', '', '']);
+    sheet.addRow(['Question','Type','Difficulty','Option A','Option B','Option C','Option D','Correct Answer','Points','Negative Points','Subject','Topic','Explanation','Model Answer','Language','External URL']);
+    sheet.addRow(['What is ML?','mcq','MEDIUM','Machine Learning','A','B','C','A',2,0,'AI','','','','','']);
     const form = new FormData();
     form.set('file', new Blob([await workbook.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'qa.xlsx');
     
     result = await admin.request(base, bankPath + '/' + bankId + '/import-preview', { method: 'POST', form });
     assert.equal(result.status, 200);
-    assert.equal(result.data.count, 1);
+    assert.equal(result.data.valid, 1);
     assert.equal((await admin.request(base, bankPath + '/' + bankId + '/questions')).data.items.length, 2);
     
     result = await admin.request(base, bankPath + '/' + bankId + '/import', { method: 'POST', form });
     assert.equal(result.status, 201);
     assert.equal((await admin.request(base, bankPath + '/' + bankId + '/questions')).data.items.length, 3);
+    const pending=(await admin.request(base,bankPath+'/'+bankId+'/questions?reviewStatus=pending')).data.items;
+    assert.equal(pending.length,3,'new manual and uploaded questions wait for review');
+    assert.equal((await admin.request(base,'/api/assessments/admin/questions/review-bulk',{method:'POST',body:{questionIds:pending.map(q=>q.id),decision:'approved',reason:''}})).status,200);
+    const approved=(await admin.request(base,bankPath+'/'+bankId+'/approved-questions')).data.items;
     
     result = await admin.request(base, bankPath + '/' + bankId + '/import-preview', { method: 'POST', form });
     assert.equal(result.status, 400, 'duplicate Excel questions are rejected');
     assert.equal(result.data.issues[0].row, 2);
     
-    const invalid = { ...assessmentBody(bankId), pointsMode: 'custom', totalPoints: 3 };
+    const invalid = { ...assessmentBody(bankId), pointsMode: 'custom', totalPoints: 5 };
     const incompleteDraft = await admin.request(base, adminPath, data(invalid));
     assert.equal(incompleteDraft.status, 201, 'Incomplete question selection is allowed for drafts');
     assert.equal((await admin.request(base, adminPath+'/'+incompleteDraft.data.id+'/publish', {method:'POST'})).status, 400, 'Invalid marks are blocked at publishing');
     assert.equal((await queryOne('SELECT status FROM assessments WHERE id=?',[incompleteDraft.data.id])).status, 'draft');
     
-    result = await admin.request(base, adminPath, data(assessmentBody(bankId)));
+    result = await admin.request(base, adminPath, data({...assessmentBody(bankId),questionIds:[approved.find(q=>q.prompt==='What does AI mean?').id,approved.find(q=>q.prompt==='Which is Python?').id]}));
     assert.equal(result.status, 201);
     const assessmentId = result.data.id;
     
@@ -167,7 +172,7 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     assert.equal((await admin.request(base, adminPath + '/' + assessmentId + '/publish', { method: 'POST' })).status, 200);
     assert.equal((await queryOne('SELECT status FROM assessments WHERE id=?',[assessmentId])).status,'published');
     
-    await admin.request(base, bankPath + '/' + bankId + '/questions/' + questions[0].id, { method: 'PUT', body: { ...questionA, prompt: 'Edited after publishing', correctOption: 3 } });
+    await admin.request(base, bankPath + '/' + bankId + '/questions/' + approved.find(q=>q.prompt==='What does AI mean?').id, { method: 'PUT', body: { ...questionA, prompt: 'Edited after publishing', correctOption: 3 } });
     const snapshot = (await admin.request(base, adminPath + '/' + assessmentId)).data.questions;
     assert.equal(snapshot[0].prompt, 'What does AI mean?');
     assert.equal(snapshot[0].correctOption, 0);
@@ -231,19 +236,21 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     assert.equal((await student.request(base,studentPath+'/attempts/'+withdrawnAttemptId+'/submit',{method:'POST'})).status,404);
     assert.equal((await queryOne('SELECT status FROM assessment_attempts WHERE id=?',[withdrawnAttemptId])).status,'submitted');
     assert.equal((await admin.request(base,adminPath+'/'+withdrawnId+'/publish',{method:'POST'})).status,200);
-    assert.ok((await student.request(base,studentPath)).data.items.some(a=>a.id===withdrawnId));
+    assert.ok(!(await student.request(base,studentPath)).data.items.some(a=>a.id===withdrawnId),'attempt limit is exhausted and its unpublished result stays hidden');
     const republished=await admin.request(base,adminPath+'/'+withdrawnId);
     assert.equal(republished.data.questions.length,2,'Republishing reuses immutable question snapshots');
     assert.equal(Number((await queryOne('SELECT count(*) AS count FROM assessment_attempts WHERE assessment_id=?',[withdrawnId])).count),1);
-    assert.equal((await student.request(base,studentPath+'/attempts/'+withdrawnAttemptId)).status,200);
+    const hiddenAttempt=await student.request(base,studentPath+'/attempts/'+withdrawnAttemptId);
+    assert.equal(hiddenAttempt.status,200);assert.deepEqual(hiddenAttempt.data.questions,[],'hidden results do not expose the submitted question set');
 
     // Coding submissions require administrator marking before results can be released
     result = await admin.request(base, bankPath, data({ title: 'Coding Bank', academicYear: 2, batch: '2025-2029', description: '' }));
     const codingBank = result.data.id;
     result = await admin.request(base, bankPath + '/' + codingBank + '/questions', data({
-      kind: 'coding', prompt: 'Return the sum of two inputs', points: 5, language: 'Python', externalUrl: 'https://www.hackerrank.com/challenges/simple-array-sum'
+      kind: 'coding', prompt: 'Return the sum of two inputs', points: 5, language: 'Python', externalUrl: 'https://www.hackerrank.com/challenges/simple-array-sum',difficulty:'HARD'
     }));
     assert.equal(result.status, 201);
+    assert.equal((await admin.request(base,bankPath+'/'+codingBank+'/questions/'+result.data.id+'/review',{method:'POST',body:{decision:'approved',reason:''}})).status,200);
     
     result = await admin.request(base, adminPath, data(assessmentBody(codingBank, 'coding')));
     assert.equal(result.status, 201);

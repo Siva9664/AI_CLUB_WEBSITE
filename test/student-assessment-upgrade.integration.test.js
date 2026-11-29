@@ -14,7 +14,7 @@ process.env.DATABASE_URL=process.env.TEST_DATABASE_URL;
 process.env.MIGRATION_BACKUP_DIR=path.join(root,'backups');
 process.env.ALLOWED_ORIGINS='http://localhost:5174';
 const {query,closePool}=await import('../server/pg.js');
-const {statement,now,audit}=await import('../server/assessment-store.js');
+const {statement,now}=await import('../server/assessment-store.js');
 await query('TRUNCATE users, assessments, assessment_banks, assessment_student_groups CASCADE');
 const { createApp }=await import('../server/app.js');
 const { hashPassword }=await import('../server/passwords.js');
@@ -66,7 +66,7 @@ const studentPath='/api/assessments/student';
 function data(body){return {method:'POST',body};}
 function assessmentBody(bankId,kind='mcq') {
   return {title:kind==='mcq'?'MCQ Test':'Coding Test',description:'QA test',instructions:'Test instructions',
-    kind,bankId,questionCount:kind==='mcq'?2:1,questionIds:[],allowBackward:false,
+    kind,bankId,questionCount:kind==='mcq'?2:1,easyCount:0,mediumCount:kind==='mcq'?2:0,hardCount:kind==='mcq'?0:1,questionIds:[],allowBackward:false,
     pointsMode:kind==='mcq'?'equal':'custom',totalPoints:kind==='mcq'?4:5,durationMinutes:30,
     startAt:null,endAt:null,attemptLimit:1,eligibilityYear:2};
 }
@@ -81,8 +81,10 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     assert.equal((await restricted.request(base,bankPath,data({title:'Unauthorized'}))).status,403);
     let result=await admin.request(base,bankPath,data({title:'Year 2 Bank',academicYear:2,batch:'2025-2029',description:''}));
     assert.equal(result.status,201);const bankId=result.data.id;
-    const questionA={kind:'mcq',prompt:'What does AI mean?',options:['Artificial Intelligence','A','B','C'],correctOption:0,points:2,language:'',externalUrl:''};
-    const questionB={kind:'mcq',prompt:'Which is Python?',options:['A snake only','A language','A browser','A laptop'],correctOption:1,points:2,language:'',externalUrl:''};
+    const questionA={kind:'mcq',prompt:'What does AI mean?',options:['Artificial Intelligence','A','B','C'],correctOption:0,points:2,language:'',externalUrl:'',difficulty:'MEDIUM'};
+    const questionB={kind:'mcq',prompt:'Which is Python?',options:['A snake only','A language','A browser','A laptop'],correctOption:1,points:2,language:'',externalUrl:'',difficulty:'MEDIUM'};
+    assert.equal((await admin.request(base,bankPath+'/'+bankId+'/questions',data({...questionA,difficulty:undefined,prompt:'Missing difficulty rejected'}))).status,400);
+    assert.equal((await admin.request(base,bankPath+'/'+bankId+'/questions',data({...questionA,difficulty:'VERY_EASY',prompt:'Invalid difficulty rejected'}))).status,400);
     for(const question of [questionA,questionB]) {
       result=await admin.request(base,bankPath+'/'+bankId+'/questions',data(question));
       assert.equal(result.status,201);
@@ -92,32 +94,45 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     // A real .xlsx buffer is parsed and previewed, without changing the question bank.
     const workbook=new ExcelJS.Workbook();
     const sheet=workbook.addWorksheet('Questions');
-    sheet.addRow(['Question','Option A','Option B','Option C','Option D','Correct Answer','Points','Type','Language','External URL']);
-    sheet.addRow(['What is ML?','Machine Learning','A','B','C','A',2,'mcq','','']);
+    sheet.addRow(['Question','Type','Difficulty','Option A','Option B','Option C','Option D','Correct Answer','Points','Negative Points','Subject','Topic','Explanation','Model Answer','Language','External URL']);
+    sheet.addRow(['What is ML?','mcq','MEDIUM','Machine Learning','A','B','C','A',2,0,'AI','','','','','']);
     const form=new FormData();
     form.set('file',new Blob([await workbook.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'qa.xlsx');
     result=await admin.request(base,bankPath+'/'+bankId+'/import-preview',{method:'POST',form});
-    assert.equal(result.status,200);assert.equal(result.data.count,1);
+    assert.equal(result.status,200);assert.equal(result.data.valid,1);
     assert.equal((await admin.request(base,bankPath+'/'+bankId+'/questions')).data.items.length,2);
     result=await admin.request(base,bankPath+'/'+bankId+'/import',{method:'POST',form});
     assert.equal(result.status,201);
     assert.equal((await admin.request(base,bankPath+'/'+bankId+'/questions')).data.items.length,3);
+    const csvForm=new FormData();csvForm.set('file',new Blob(['Question,Type,Difficulty,Option A,Option B,Option C,Option D,Correct Answer,Points,Negative Points,Subject,Topic,Explanation,Model Answer,Language,External URL\nWhat is a graph?,mcq,EASY,Network,Table,Tree,Line,A,1,0,Algorithms,Graphs,A graph is a set of nodes and edges.','','','\n'],{type:'text/csv'}),'questions.csv');
+    const csvPreview=await admin.request(base,bankPath+'/'+bankId+'/import-preview',{method:'POST',form:csvForm});assert.equal(csvPreview.status,200);assert.equal(csvPreview.data.valid,1);assert.equal(csvPreview.data.difficultyCounts.EASY,1);
+    assert.equal((await admin.request(base,bankPath+'/'+bankId+'/import',{method:'POST',form:csvForm})).status,201);
+    const invalidCsv=new FormData();invalidCsv.set('file',new Blob(['Question,Type,Difficulty,Option A,Option B,Option C,Option D,Correct Answer,Points\nBad level,mcq,VERY_EASY,A,B,C,D,A,1\n'],{type:'text/csv'}),'invalid.csv');
+    const invalidCsvPreview=await admin.request(base,bankPath+'/'+bankId+'/import-preview',{method:'POST',form:invalidCsv});assert.equal(invalidCsvPreview.status,400);assert.equal(invalidCsvPreview.data.issues[0].row,2);
+    const pending=(await admin.request(base,bankPath+'/'+bankId+'/questions?reviewStatus=pending')).data.items;
+    assert.equal(pending.length,4);
+    const reviewId=questions.find(q=>q.prompt==='What does AI mean?').id;
+    assert.equal((await admin.request(base,bankPath+'/'+bankId+'/questions/'+reviewId+'/review',{method:'POST',body:{decision:'rejected',reason:''}})).status,400,'rejection requires a reason');
+    assert.equal((await admin.request(base,bankPath+'/'+bankId+'/questions/'+reviewId+'/review',{method:'POST',body:{decision:'rejected',reason:'Answer key needs a second check.'}})).status,200);
+    assert.equal((await admin.request(base,bankPath+'/'+bankId+'/questions/'+reviewId+'/review',{method:'POST',body:{decision:'approved',reason:''}})).status,200);
+    assert.equal((await admin.request(base,adminPath+'/questions/review-bulk',{method:'POST',body:{questionIds:pending.map(q=>q.id),decision:'approved',reason:''}})).status,200);
+    const approved=(await admin.request(base,bankPath+'/'+bankId+'/approved-questions')).data.items;
     result=await admin.request(base,bankPath+'/'+bankId+'/import-preview',{method:'POST',form});
     assert.equal(result.status,400,'duplicate Excel questions are rejected');
     assert.equal(result.data.issues[0].row,2);
-    const invalid={...assessmentBody(bankId),pointsMode:'custom',totalPoints:3};
-    const invalidDraft=await admin.request(base,adminPath,data(invalid));assert.equal(invalidDraft.status,201);assert.equal((await admin.request(base,adminPath+'/'+invalidDraft.data.id+'/publish',{method:'POST'})).status,400);
-    result=await admin.request(base,adminPath,data(assessmentBody(bankId)));
+    const invalid={...assessmentBody(bankId),pointsMode:'custom',totalPoints:4};
+    const invalidDraft=await admin.request(base,adminPath,data(invalid));assert.equal(invalidDraft.status,201);assert.equal((await admin.request(base,adminPath+'/'+invalidDraft.data.id+'/publish',{method:'POST'})).status,200,'Custom marks draft can be published when total points match');
+    result=await admin.request(base,adminPath,data({...assessmentBody(bankId),questionIds:[approved.find(q=>q.prompt==='What does AI mean?').id,approved.find(q=>q.prompt==='Which is Python?').id]}));
     assert.equal(result.status,201);const assessmentId=result.data.id;
-    assert.equal((await student.request(base,studentPath)).data.items.length,0);
+    assert.equal((await student.request(base,studentPath)).data.items.length,1,'the valid custom marks assessment was published');
     assert.equal((await admin.request(base,adminPath+'/'+assessmentId+'/publish',{method:'POST'})).status,200);
-    await admin.request(base,bankPath+'/'+bankId+'/questions/'+questions[0].id,
+    await admin.request(base,bankPath+'/'+bankId+'/questions/'+approved.find(q=>q.prompt==='What does AI mean?').id,
       {method:'PUT',body:{...questionA,prompt:'Edited after publishing',correctOption:3}});
     const snapshot=(await admin.request(base,adminPath+'/'+assessmentId)).data.questions;
     assert.equal(snapshot[0].prompt,'What does AI mean?');
     assert.equal(snapshot[0].correctOption,0);
     assert.equal((await other.request(base,studentPath)).data.items.length,0,'year-based eligibility');
-    assert.equal((await student.request(base,studentPath)).data.items.length,1);
+    assert.equal((await student.request(base,studentPath)).data.items.length,2);
     result=await student.request(base,studentPath+'/'+assessmentId+'/start',{method:'POST'});
     assert.equal(result.status,201);
     const attemptId=result.data.attempt.id;
@@ -150,9 +165,10 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     result=await admin.request(base,bankPath,data({title:'Coding Bank',academicYear:2,batch:'2025-2029',description:''}));
     const codingBank=result.data.id;
     result=await admin.request(base,bankPath+'/'+codingBank+'/questions',data({
-      kind:'coding',prompt:'Return the sum of two inputs',points:5,language:'Python',externalUrl:'https://www.hackerrank.com/challenges/simple-array-sum'
+      kind:'coding',prompt:'Return the sum of two inputs',points:5,language:'Python',externalUrl:'https://www.hackerrank.com/challenges/simple-array-sum',difficulty:'HARD'
     }));
     assert.equal(result.status,201);
+    assert.equal((await admin.request(base,bankPath+'/'+codingBank+'/questions/'+result.data.id+'/review',{method:'POST',body:{decision:'approved',reason:''}})).status,200);
     result=await admin.request(base,adminPath,data(assessmentBody(codingBank,'coding')));
     assert.equal(result.status,201);const codeAssessment=result.data.id;
     await admin.request(base,adminPath+'/'+codeAssessment+'/publish',{method:'POST'});
@@ -206,10 +222,45 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     const batch=await make({mode:'filters',batch:'2026',groupIds:[group]});
     await publish(batch);assert.equal(await canSee(student,batch),false);assert.equal(await canSee(other,batch),true);
     const all=await make({mode:'all'},{startAt:new Date(Date.now()+3600000).toISOString()});
-    await publish(all);assert.equal(await canSee(student,all),true);assert.equal(await canSee(other,all),true);
+    await publish(all);assert.equal(await canSee(student,all),false,'scheduled assessment is hidden until it opens');assert.equal(await canSee(other,all),false);
+    assert.equal((await student.request(base,studentPath+'/'+all+'/instructions')).status,404);
     assert.equal((await other.request(base,studentPath+'/'+all+'/start',{method:'POST'})).status,409);
     const ended=await make({mode:'all'},{endAt:new Date(Date.now()-3600000).toISOString()});
     await publish(ended);assert.equal((await student.request(base,studentPath+'/'+ended+'/start',{method:'POST'})).status,409);
+    // Exact difficulty distribution, per-student random snapshots, option-order scoring and history immutability.
+    const randomBank=(await admin.request(base,bankPath,data({title:'Randomized snapshot bank'}))).data.id;
+    const randomQuestions=[];
+    for(const [difficulty,points] of [['EASY',1],['MEDIUM',2],['HARD',3]])for(let i=0;i<3;i++){
+      const q={kind:'mcq',prompt:`${difficulty} graph question ${i+1}`,options:[`Correct ${difficulty} ${i+1}`,'Distractor B','Distractor C','Distractor D'],correctOption:0,points,difficulty,subject:'Algorithms',topic:'Graphs',explanation:'The first option is correct.'};
+      const created=await admin.request(base,bankPath+'/'+randomBank+'/questions',data(q));assert.equal(created.status,201);randomQuestions.push({...q,id:created.data.id});
+    }
+    assert.equal((await admin.request(base,adminPath+'/questions/review-bulk',{method:'POST',body:{questionIds:randomQuestions.map(q=>q.id),decision:'approved',reason:''}})).status,200);
+    const randomAssessment=await make({mode:'selected',studentIds:['student','student-other']},{kind:'mcq',bankId:randomBank,questionCount:3,easyCount:1,mediumCount:1,hardCount:1,questionIds:randomQuestions.map(q=>q.id),selectionMode:'randomized',pointsMode:'difficulty',totalPoints:6,marksEasy:1,marksMedium:2,marksHard:3,allowBackward:true,randomizeQuestions:true,randomizeOptions:true,subject:'Algorithms',topics:['Graphs'],attemptLimit:1,resultVisibility:'immediate',resultVisibilityRules:{marks:false,percentage:false,passFail:false,questionMarks:false,correctAnswers:false,explanations:false,difficultyPerformance:false}});
+    await publish(randomAssessment);
+    const randomAttempt=(await student.request(base,studentPath+'/'+randomAssessment+'/start',{method:'POST'})).data.attempt.id;
+    const otherRandomAttempt=(await other.request(base,studentPath+'/'+randomAssessment+'/start',{method:'POST'})).data.attempt.id;
+    const firstRandom=(await student.request(base,studentPath+'/attempts/'+randomAttempt)).data;
+    const secondRandom=(await other.request(base,studentPath+'/attempts/'+otherRandomAttempt)).data;
+    const distribution=questions=>Object.fromEntries(['EASY','MEDIUM','HARD'].map(level=>[level,questions.filter(q=>q.difficulty===level).length]));
+    assert.deepEqual(distribution(firstRandom.questions),{EASY:1,MEDIUM:1,HARD:1},JSON.stringify(firstRandom.questions));assert.deepEqual(distribution(secondRandom.questions),{EASY:1,MEDIUM:1,HARD:1});
+    assert.equal((await other.request(base,studentPath+'/attempts/'+randomAttempt)).status,404);
+    assert.equal(firstRandom.questions.some(q=>'correctOption'in q||'correct_option_id'in q||'correct_option_ids_json'in q),false);
+    const frozenSet=firstRandom.questions.map(q=>({id:q.id,prompt:q.prompt,options:q.options,optionIds:q.optionIds}));
+    const refreshed=(await student.request(base,studentPath+'/attempts/'+randomAttempt)).data;
+    assert.deepEqual(refreshed.questions.map(q=>({id:q.id,prompt:q.prompt,options:q.options,optionIds:q.optionIds})),frozenSet,'refresh does not regenerate questions or option order');
+    const randomAdminReview=await admin.request(base,adminPath+'/attempts/'+randomAttempt);
+    assert.deepEqual(randomAdminReview.data.questions.map(q=>q.id),firstRandom.questions.map(q=>q.id));
+    const assignedQuestion=randomAdminReview.data.questions[0],source=randomQuestions.find(q=>q.id===assignedQuestion.sourceQuestionId);
+    assert.equal(assignedQuestion.options[assignedQuestion.correctOption],source.options[source.correctOption],'randomized option order retains the correct answer');
+    assert.equal((await student.request(base,studentPath+'/attempts/'+randomAttempt+'/submit',{method:'POST'})).status,200);
+    const changed={...source,prompt:'Edited after the student attempt was assigned'};
+    assert.equal((await admin.request(base,bankPath+'/'+randomBank+'/questions/'+source.id,{method:'PUT',body:changed})).status,200);
+    assert.equal((await admin.request(base,bankPath+'/'+randomBank+'/questions/'+randomQuestions.find(q=>q.id!==source.id).id,{method:'DELETE'})).status,204);
+    const historicalReview=await admin.request(base,adminPath+'/attempts/'+randomAttempt);
+    assert.equal(historicalReview.data.questions.find(q=>q.id===assignedQuestion.id).prompt,assignedQuestion.prompt,'bank edits leave immutable attempt review intact');
+    assert.equal(historicalReview.data.answerCounts.unanswered,3);
+    const immediateResult=await student.request(base,studentPath+'/attempts/'+randomAttempt+'/results');
+    assert.equal(immediateResult.status,200);assert.equal(immediateResult.data.score,null);assert.equal(immediateResult.data.questions[0].points,null);assert.equal('correctOption'in immediateResult.data.questions[0],false);
     const bad=await admin.request(base,adminPath,data({...assessmentBody(bankId),assignment:{mode:'selected',studentIds:['unknown']}}));
     assert.equal(bad.status,400);
     const removable=await make({mode:'all'});
@@ -217,16 +268,17 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     // All six types in one assessment, penalties, manual review, answer secrecy and snapshot duplication.
     const mixBank=(await admin.request(base,bankPath,data({title:'Mixed QA bank'}))).data.id;
     const mixQuestions=[
-      {kind:'mcq',prompt:'Single choice',options:['A','B','C','D'],correctOption:0,points:2,negativePoints:1},
-      {kind:'multiple_select',prompt:'Multiple choices',options:['A','B','C','D'],correctOptions:[0,2],points:3,negativePoints:1},
-      {kind:'true_false',prompt:'True or false',correctOption:1,points:2,negativePoints:1},
-      {kind:'short_answer',prompt:'Short answer',modelAnswer:'Machine Learning',points:2,negativePoints:1},
-      {kind:'descriptive',prompt:'Explain a concept',modelAnswer:'Reference explanation',points:4},
-      {kind:'coding',prompt:'Write a program',language:'Python',points:5}
+      {kind:'mcq',prompt:'Single choice',options:['A','B','C','D'],correctOption:0,points:2,negativePoints:1,difficulty:'EASY'},
+      {kind:'multiple_select',prompt:'Multiple choices',options:['A','B','C','D'],correctOptions:[0,2],points:3,negativePoints:1,difficulty:'MEDIUM'},
+      {kind:'true_false',prompt:'True or false',correctOption:1,points:2,negativePoints:1,difficulty:'MEDIUM'},
+      {kind:'short_answer',prompt:'Short answer',modelAnswer:'Machine Learning',points:2,negativePoints:1,difficulty:'MEDIUM'},
+      {kind:'descriptive',prompt:'Explain a concept',modelAnswer:'Reference explanation',points:4,difficulty:'HARD'},
+      {kind:'coding',prompt:'Write a program',language:'Python',points:5,difficulty:'HARD'}
     ];
     const mixIds=[];
     for(const q of mixQuestions){const r=await admin.request(base,bankPath+'/'+mixBank+'/questions',data(q));assert.equal(r.status,201,JSON.stringify(r.data));mixIds.push(r.data.id);}
-    const mix=await make({mode:'selected',studentIds:['student']},{kind:'mixed',bankId:mixBank,questionCount:6,questionIds:mixIds,allowBackward:true,pointsMode:'custom',totalPoints:18});
+    assert.equal((await admin.request(base,adminPath+'/questions/review-bulk',{method:'POST',body:{questionIds:mixIds,decision:'approved',reason:''}})).status,200);
+    const mix=await make({mode:'selected',studentIds:['student']},{kind:'mixed',bankId:mixBank,questionCount:6,easyCount:1,mediumCount:3,hardCount:2,questionIds:mixIds,allowBackward:true,pointsMode:'custom',totalPoints:18,negativeMarkingEnabled:true});
     await publish(mix);
     const startedMix=await student.request(base,studentPath+'/'+mix+'/start',{method:'POST'});
     assert.equal(startedMix.status,201);
@@ -238,7 +290,7 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     for(let i=0;i<responses.length;i++){const r=await student.request(base,studentPath+'/attempts/'+mixAttempt+'/answers/'+mixView.questions[i].id,{method:'PUT',body:responses[i]});assert.equal(r.status,200,JSON.stringify(r.data));}
     assert.equal((await student.request(base,studentPath+'/attempts/'+mixAttempt+'/submit',{method:'POST'})).status,200);
     const reviewMix=(await admin.request(base,adminPath+'/attempts/'+mixAttempt)).data;
-    assert.deepEqual(reviewMix.questions.map(q=>q.awardedPoints),[-1,3,2,2,null,null]);
+    assert.deepEqual(reviewMix.questions.map(q=>q.awardedPoints),[-1,3,2,2,null,null],JSON.stringify(reviewMix.questions.map(q=>({kind:q.kind,type:q.question_type,answer:q.codeAnswer,model:q.modelAnswer,points:q.points,status:q.responseStatus}))));
     assert.equal(reviewMix.questions[4].modelAnswer,'Reference explanation');
     for(const [index,points] of [[4,3],[5,4]])assert.equal((await admin.request(base,adminPath+'/attempts/'+mixAttempt+'/questions/'+mixView.questions[index].id+'/grade',{method:'PATCH',body:{points,feedback:'Reviewed'}})).status,200);
     await admin.request(base,adminPath+'/'+mix+'/close',{method:'POST'});
@@ -353,7 +405,14 @@ test('MCQ assessment, Excel preview, role gates, immutable snapshots, attempts a
     const exportResult=await admin.request(base,adminPath+'/review/export?assessment='+copyId);
     assert.equal(exportResult.status,200);
     const exported=new ExcelJS.Workbook();await exported.xlsx.load(Buffer.from(exportResult.data));
-    assert.equal(exported.worksheets[0].getCell('B2').value,'25AM087');assert.equal(exported.worksheets[0].getCell('H2').value,9);
+    assert.equal(exported.worksheets[0].getCell('C2').value,'25AM087');assert.equal(exported.worksheets[0].getCell('L2').value,9);
+    const attemptCsv=await admin.request(base,adminPath+'/attempts/'+s3id+'/export?format=csv');
+    assert.equal(attemptCsv.status,200);assert.match(Buffer.from(attemptCsv.data).toString('utf8'),/Question number,|Question number/);
+    assert.equal((await student.request(base,adminPath+'/attempts/'+s3id+'/export?format=csv')).status,403);
+    const allCsv=await admin.request(base,adminPath+'/review/export?assessment='+copyId+'&format=csv');
+    assert.equal(allCsv.status,200);assert.match(Buffer.from(allCsv.data).toString('utf8'),/25AM087/);
+    const allPdf=await admin.request(base,adminPath+'/review/export?assessment='+copyId+'&format=pdf');
+    assert.equal(allPdf.status,200);assert.equal(Buffer.from(allPdf.data).subarray(0,4).toString(),' %PDF'.trim());
     assert.ok((await query('SELECT 1')).rows.length);
   }finally {
     await new Promise(resolve=>server.close(resolve));

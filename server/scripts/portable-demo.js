@@ -12,12 +12,24 @@ import { runPostgresMigrations } from '../migrations/pg-runner.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const setupOnly=process.argv.includes('--setup-only');
+const credentialFile=path.join(root,'server','data','qa-demo-credentials.json');
+let storedCredentials={};
+if(fs.existsSync(credentialFile)) {
+  try{storedCredentials=JSON.parse(fs.readFileSync(credentialFile,'utf8'))}catch{}
+}
+const adminIdentifier=process.env.DEMO_ADMIN_IDENTIFIER||storedCredentials.adminIdentifier||'DEMO-ADMIN';
+const studentIdentifier=process.env.DEMO_STUDENT_IDENTIFIER||storedCredentials.studentIdentifier||'DEMO-STUDENT';
+const adminEmail=process.env.DEMO_ADMIN_EMAIL||storedCredentials.adminEmail||
+  (adminIdentifier.includes('@')?adminIdentifier:'demo.admin@aiclub.test');
+const studentEmail=process.env.DEMO_STUDENT_EMAIL||storedCredentials.studentEmail||
+  (studentIdentifier.includes('@')?studentIdentifier:'demo.student@aiclub.test');
+const adminPassword=process.env.DEMO_ADMIN_PASSWORD||storedCredentials.adminPassword;
+const studentPassword=process.env.DEMO_STUDENT_PASSWORD||storedCredentials.studentPassword;
 if (process.env.NODE_ENV === 'production' || process.env.DATABASE_URL || process.env.TEST_DATABASE_URL) {
   throw new Error('Portable demo requires a local, isolated database and refuses production/external database settings.');
 }
-if (!process.env.DEMO_ADMIN_PASSWORD || !process.env.DEMO_STUDENT_PASSWORD ||
-    process.env.DEMO_ADMIN_PASSWORD.length < 12 || process.env.DEMO_STUDENT_PASSWORD.length < 12) {
-  throw new Error('Set local demo passwords through environment variables (at least 12 characters).');
+if (!adminPassword || !studentPassword || adminPassword.length < 8 || studentPassword.length < 8) {
+  throw new Error('Set local demo passwords in the ignored local credentials file or environment (at least 8 characters).');
 }
 if (process.env.ADMIN_BOOTSTRAP_ID || process.env.ADMIN_BOOTSTRAP_EMAIL || process.env.ADMIN_BOOTSTRAP_PASSWORD) {
   throw new Error('Portable demo refuses the separate administrator bootstrap configuration.');
@@ -61,14 +73,14 @@ try {
     VITE_WEB_PORT:'5175',
     VITE_API_PORT:'3003',
     VITE_DEMO_MODE:'true',
-    BOOTSTRAP_ADMIN_ID:'DEMO-ADMIN',
-    BOOTSTRAP_ADMIN_EMAIL:'demo.admin@aiclub.test',
+    BOOTSTRAP_ADMIN_ID:adminIdentifier,
+    BOOTSTRAP_ADMIN_EMAIL:adminEmail,
     BOOTSTRAP_ADMIN_NAME:'Demo Administrator',
-    BOOTSTRAP_ADMIN_PASSWORD:process.env.DEMO_ADMIN_PASSWORD,
-    BOOTSTRAP_STUDENT_ID:'DEMO-STUDENT',
-    BOOTSTRAP_STUDENT_EMAIL:'demo.student@aiclub.test',
+    BOOTSTRAP_ADMIN_PASSWORD:adminPassword,
+    BOOTSTRAP_STUDENT_ID:studentIdentifier,
+    BOOTSTRAP_STUDENT_EMAIL:studentEmail,
     BOOTSTRAP_STUDENT_NAME:'Demo Student',
-    BOOTSTRAP_STUDENT_PASSWORD:process.env.DEMO_STUDENT_PASSWORD,
+    BOOTSTRAP_STUDENT_PASSWORD:studentPassword,
   });
   const pool=new pg.Pool({connectionString:connection,max:1});
   try {
@@ -77,8 +89,8 @@ try {
     const {seedDatabase}=await import('../seed.js');
     await seedDatabase();
 
-    const admin=(await pool.query("SELECT id FROM users WHERE member_id='DEMO-ADMIN' AND role='admin'")).rows[0];
-    const student=(await pool.query("SELECT id FROM users WHERE member_id='DEMO-STUDENT' AND role='student'")).rows[0];
+    const admin=(await pool.query('SELECT id FROM users WHERE member_id=$1 AND role=\'admin\'', [adminIdentifier])).rows[0];
+    const student=(await pool.query('SELECT id FROM users WHERE member_id=$1 AND role=\'student\'', [studentIdentifier])).rows[0];
     if(!admin||!student)throw Error('Demo accounts could not be provisioned.');
 
     await pool.query(
@@ -98,20 +110,20 @@ try {
     );
     for(const [id,prompt,options,correct] of sample){
       await pool.query(
-        "INSERT INTO assessment_bank_questions(id,bank_id,kind,prompt,options_json,correct_option,points) VALUES($1,$2,'mcq',$3,$4::jsonb,$5,2) ON CONFLICT(id) DO NOTHING",
-        [id,bankId,prompt,JSON.stringify(options),correct]
+        "INSERT INTO assessment_bank_questions(id,bank_id,kind,prompt,options_json,correct_option,points,difficulty,subject,topic,explanation,review_status,created_by) VALUES($1,$2,'mcq',$3,$4::jsonb,$5,2,'MEDIUM','Artificial Intelligence','Foundations','The approved answer is highlighted in the question bank.','approved',$6) ON CONFLICT(id) DO NOTHING",
+        [id,bankId,prompt,JSON.stringify(options),correct,admin.id]
       );
     }
     await pool.query(
-      "INSERT INTO assessments(id,title,description,instructions,kind,bank_id,question_count,selected_question_ids,points_mode,total_points,duration_minutes,attempt_limit,eligibility_year,status,created_by) VALUES($1,'Demo AI Fundamentals Quiz','Three demo MCQs','Choose one answer per question','mcq',$2,3,$3::jsonb,'equal',6,15,3,2,'published',$4) ON CONFLICT(id) DO NOTHING",
+      "INSERT INTO assessments(id,title,description,instructions,kind,bank_id,question_count,selected_question_ids,points_mode,total_points,duration_minutes,attempt_limit,eligibility_year,status,created_by,selection_mode,easy_count,medium_count,hard_count,marks_easy,marks_medium,marks_hard) VALUES($1,'Demo AI Fundamentals Quiz','Three demo MCQs','Choose one answer per question','mcq',$2,3,$3::jsonb,'equal',6,15,3,2,'published',$4,'fixed',0,3,0,1,2,3) ON CONFLICT(id) DO NOTHING",
       [assessmentId,bankId,JSON.stringify(sample.map(x=>x[0])),admin.id]
     );
     for(let position=0;position<sample.length;position++){
       const [id,prompt,options,correct]=sample[position];
       const snapshotId='20000000-0000-4000-8000-'+String(30+position).padStart(12,'0');
       await pool.query(
-        "INSERT INTO assessment_questions(id,assessment_id,source_question_id,position,kind,prompt,options_json,correct_option,points) VALUES($1,$2,$3,$4,'mcq',$5,$6::jsonb,$7,2) ON CONFLICT(id) DO NOTHING",
-        [snapshotId,assessmentId,id,position,prompt,JSON.stringify(options),correct]
+        "INSERT INTO assessment_questions(id,assessment_id,source_question_id,position,kind,prompt,options_json,correct_option,points,difficulty,subject,topic,explanation,question_version,option_ids_json,correct_option_id) VALUES($1,$2,$3,$4,'mcq',$5,$6::jsonb,$7,2,'MEDIUM','Artificial Intelligence','Foundations','The approved answer is highlighted in the question bank.',1,$8::jsonb,$9) ON CONFLICT(id) DO NOTHING",
+        [snapshotId,assessmentId,id,position,prompt,JSON.stringify(options),correct,JSON.stringify(options.map((_,index)=>`${id}:option:${index+1}`)),`${id}:option:${correct+1}`]
       );
     }
   }finally{await pool.end()}

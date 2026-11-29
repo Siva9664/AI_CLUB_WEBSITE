@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily AI Club backup at 02:00
+Requires=ai-club-backup.service
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

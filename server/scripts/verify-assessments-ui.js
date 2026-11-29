@@ -64,7 +64,7 @@ try {
   const base='http://127.0.0.1:5176';
   async function login(identifier) {
     await page.goto(base+'/login');
-    await page.getByLabel('Roll number, admin ID, or email').fill(identifier);
+    await page.getByLabel('email').fill(identifier);
     await page.getByLabel('Password',{exact:true}).fill(password);
     await page.getByRole('button',{name:/Sign in/i}).click();
   }

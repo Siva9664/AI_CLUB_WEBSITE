@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { isSuperAdmin } from '../../shared/permissions';
 import { api } from '../lib/api';
 import { notificationDestination,notifyInboxChanged } from '../lib/useNotifications';
+import {useStudentAssessments} from '../lib/useStudentAssessments';
 import DashboardShell from '../components/DashboardShell';
 import './Notifications.css';
 
@@ -19,6 +20,7 @@ const icons = {
 
 export default function NotificationsPage() {
   const {session}=useAuth();
+  const {items:accessibleAssessments,loading:assessmentsLoading}=useStudentAssessments(session.role==='student');
   const navigate=useNavigate();
   const [unreadOnly,setUnreadOnly]=useState(false);
   const [items,setItems]=useState([]);
@@ -31,15 +33,17 @@ export default function NotificationsPage() {
   const [notice,setNotice]=useState('');
 
   const refresh=useCallback(async({showLoading=false}={})=>{
+    if(session.role==='student'&&assessmentsLoading)return;
     if(showLoading)setLoading(true);
     try {
       const result=await api('/api/notifications?limit=50&unread='+unreadOnly);
-      setItems(result.items);
+      const visible=session.role==='student'&&!accessibleAssessments.length?result.items.filter(item=>item.type!=='assessment_update'):result.items;
+      setItems(visible);
       setCounts({total:result.total,unread:result.unread});
       setError('');
     }catch(cause){setError(cause.message);}
     finally{setLoading(false);}
-  },[unreadOnly]);
+  },[unreadOnly,session.role,assessmentsLoading,accessibleAssessments.length]);
 
   useEffect(()=>{
     const timer=window.setTimeout(()=>refresh({showLoading:true}),0);

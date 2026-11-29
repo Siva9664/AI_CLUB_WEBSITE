@@ -40,6 +40,7 @@ export async function api(path, options = {}) {
     const error = new Error(data?.error || 'The request could not be completed.');
     error.status = response.status;
     error.issues = data?.issues;
+    error.details = data;
     throw error;
   }
   return data;

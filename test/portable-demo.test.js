@@ -17,8 +17,10 @@ test('portable demo uses isolated PGlite, not any configured production database
 test('clone demo starts its own API/frontend and ships student/admin examples',()=>{
   assert.equal(scripts['demo:setup'],'node server/scripts/portable-demo.js --setup-only');
   assert.equal(scripts['demo:dev'],'node server/scripts/portable-demo.js');
-  assert.match(source,/BOOTSTRAP_ADMIN_ID:'DEMO-ADMIN'/);
-  assert.match(source,/BOOTSTRAP_STUDENT_ID:'DEMO-STUDENT'/);
+  assert.match(source,/adminIdentifier=process\.env\.DEMO_ADMIN_IDENTIFIER\|\|storedCredentials\.adminIdentifier\|\|'DEMO-ADMIN'/);
+  assert.match(source,/studentIdentifier=process\.env\.DEMO_STUDENT_IDENTIFIER\|\|storedCredentials\.studentIdentifier\|\|'DEMO-STUDENT'/);
+  assert.match(source,/BOOTSTRAP_ADMIN_ID:adminIdentifier/);
+  assert.match(source,/BOOTSTRAP_STUDENT_ID:studentIdentifier/);
   assert.match(source,/assessment_questions\(id,assessment_id,source_question_id/);
   assert.match(source,/ON CONFLICT\(id\) DO NOTHING/);
   assert.match(source,/app\.listen\(3003,'127\.0\.0\.1'/);

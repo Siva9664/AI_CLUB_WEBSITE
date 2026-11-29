@@ -18,7 +18,7 @@ export default function DashboardShell({ section='Overview',children }) {
   const { unread } = useUnreadNotifications(session?.id);
   const role = session?.role || 'student';
   const {items:availableAssessments,loading:assessmentsLoading,error:assessmentsError}=useStudentAssessments(role==='student');
-  const showAssessments=role==='student'&&!assessmentsLoading&&!assessmentsError&&availableAssessments.some(a=>(a.status==='published'&&a.availability!=='closed')||a.attemptsUsed>0||a.completedAttempts>0);
+  const showAssessments=role==='student'&&!assessmentsLoading&&!assessmentsError&&availableAssessments.some(a=>(a.status==='published'&&a.availability==='active'&&a.attemptsUsed<a.attemptLimit)||a.latestAttempt?.status==='in_progress'||Boolean(a.latestAttempt?.resultsAvailable));
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen,setMenuOpen] = useState(false);

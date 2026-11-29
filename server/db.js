@@ -12,19 +12,11 @@ import {
   closePool,
 } from './pg.js';
 
-let legacyDb = null;
-if (process.env.DATABASE_PATH && !process.env.DATABASE_URL) {
-  try {
-    const { default: Database } = await import('better-sqlite3');
-    legacyDb = new Database(process.env.DATABASE_PATH);
-    legacyDb.pragma('foreign_keys = ON');
-    legacyDb.pragma('journal_mode = WAL');
-  } catch {
-    legacyDb = null;
-  }
-}
-
-export const db = legacyDb;
+// PostgreSQL is the sole authoritative database for this application.
+// This module re-exports the PostgreSQL connection pool helpers.
+// All application code should import database utilities from this module.
+// The application will fail to start if DATABASE_URL is not configured —
+// see server/index.js and server/config.js for the startup guard.
 
 export {
   pool,

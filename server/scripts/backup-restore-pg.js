@@ -44,6 +44,9 @@ export const ORDERED_TABLES = [
   'community_post_attachments',
   'notification_events',
   'notification_reads',
+  'assessment_question_versions',
+  'assessment_question_review_history',
+  'assessment_attempt_questions',
 ];
 
 export async function backupDatabase(targetDir = defaultBackupDir) {

@@ -1,17 +1,19 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
-import {statement,transaction,mapSequential,filterSequential,findSequential,forEachSequential,atomicHandler,json} from './assessment-store.js';
+import {statement,transaction,mapSequential,filterSequential,json} from './assessment-store.js';
 
 export const assignmentSchema=z.object({
  mode:z.enum(['legacy','all','selected','filters']).default('legacy'),
  studentIds:z.array(z.string().min(1).max(100)).max(10000).default([]),
  department:z.string().trim().max(120).default(''),
  academicYear:z.number().int().min(1).max(6).nullable().default(null),
+ section:z.string().trim().max(80).default(''),
+  team:z.string().trim().max(120).default(''),
  batch:z.string().trim().max(60).default(''),
  groupIds:z.array(z.string().min(1).max(100)).max(200).default([])
 });
 export async function students(){
- return (await statement("SELECT u.id,u.name,u.member_id,u.status,p.department,p.academic_year FROM users u LEFT JOIN student_profiles p ON p.user_id=u.id WHERE u.role='student' ORDER BY u.name,u.member_id").all());
+ return (await statement("SELECT u.id,u.name,u.member_id,u.email,u.status,p.department,p.academic_year,p.batch,p.section,p.team FROM users u LEFT JOIN student_profiles p ON p.user_id=u.id WHERE u.role='student' ORDER BY u.name,u.member_id").all());
 }
 export async function groups(){
  return (await mapSequential(await statement('SELECT * FROM assessment_student_groups ORDER BY name').all(),async g=>({...g,studentIds:(await statement('SELECT student_id FROM assessment_group_members WHERE group_id=?').pluck().all(g.id))})));
@@ -36,9 +38,11 @@ export async function resolveAssignment(input,legacyYear){
  }
  const available=(await groups());
  if(input.groupIds.some(id=>!available.some(g=>g.id===id)))throw new Error('Unknown student group.');
- if(!input.department&&!input.academicYear&&!input.batch&&!input.groupIds.length)throw new Error('Choose at least one assignment filter.');
- const members=new Set(available.filter(g=>(!input.groupIds.length||input.groupIds.includes(g.id))&&(!input.batch||g.batch.toLowerCase()===input.batch.toLowerCase())).flatMap(g=>g.studentIds));
- const ids=active.filter(s=>(!input.department||(s.department||'').toLowerCase()===input.department.toLowerCase())&&(!input.academicYear||s.academic_year===input.academicYear)&&(!(input.batch||input.groupIds.length)||members.has(s.id))).map(s=>s.id);
+ if(!input.department&&!input.academicYear&&!input.section&&!input.team&&!input.batch&&!input.groupIds.length)throw new Error('Choose at least one assignment filter.');
+ const selectedGroups=available.filter(g=>!input.groupIds.length||input.groupIds.includes(g.id));
+ const selectedMembers=new Set(selectedGroups.flatMap(g=>g.studentIds));
+ const batchMembers=new Set(available.filter(g=>g.batch.toLowerCase()===input.batch.toLowerCase()).flatMap(g=>g.studentIds));
+ const ids=active.filter(s=>(!input.department||(s.department||'').toLowerCase()===input.department.toLowerCase())&&(!input.academicYear||s.academic_year===input.academicYear)&&(!input.section||(s.section||'').toLowerCase()===input.section.toLowerCase())&&(!input.team||(s.team||'').toLowerCase()===input.team.toLowerCase())&&(!input.batch||(s.batch||'').toLowerCase()===input.batch.toLowerCase()||batchMembers.has(s.id))&&(!input.groupIds.length||selectedMembers.has(s.id))).map(s=>s.id);
  if(!ids.length)throw new Error('No active students match the assignment filters.');
  return ids;
 }

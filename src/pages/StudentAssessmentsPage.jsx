@@ -1,6 +1,6 @@
 import { ArrowRight,CheckCircle2,Clock3,Code2,FileQuestion,LockKeyhole,Play } from 'lucide-react';
-import { useState } from 'react';
-import { Link,useSearchParams } from 'react-router-dom';
+import { useEffect,useState } from 'react';
+import { Link,useNavigate,useSearchParams } from 'react-router-dom';
 import DashboardShell from '../components/DashboardShell';
 import { api } from '../lib/api';
 import { PageHead,StateMessage } from './StudentDashboardPage';
@@ -13,9 +13,11 @@ export {StudentAssessmentInstructionsPage,StudentAssessmentResultsPage} from './
 
 export default function StudentAssessmentsPage() {
   const {items,loading,error:listError,refresh:load}=useStudentAssessments();const [error,setError]=useState('');
+  const navigate=useNavigate();
   const [history,setHistory]=useState({});
   const [params,setParams]=useSearchParams();
   const filter=assessmentFilters.some(([key])=>key===params.get('filter'))?params.get('filter'):'all';
+  useEffect(()=>{if(!loading&&!listError&&!items.length)navigate('/student/dashboard',{replace:true});},[items.length,loading,listError,navigate]);
   async function openHistory(id) {
     if(history[id]){setHistory(old=>({...old,[id]:null}));return;}
     try{const data=await api('/api/assessments/student/'+id+'/history');setHistory(old=>({...old,[id]:data.items}));}

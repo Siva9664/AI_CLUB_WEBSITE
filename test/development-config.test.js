@@ -17,8 +17,10 @@ function readEnv(filePath) {
     }));
 }
 
-test('original development configuration uses isolated local web/API ports and PostgreSQL', async () => {
-  const env = readEnv(path.join(projectRoot, '.env.development'));
+test('development example uses isolated local web/API ports and the local PostgreSQL fallback', async () => {
+  // .env.development is ignored and machine-specific. Test the committed
+  // template so a private, intentionally unconfigured URL cannot break CI.
+  const env = readEnv(path.join(projectRoot, '.env.example'));
 
   // The original project relies on Vite defaults for optional VITE_* values.
   // Do not require the separate experimental worktree's SQLite/upload settings.
@@ -28,10 +30,10 @@ test('original development configuration uses isolated local web/API ports and P
   assert.equal(env.VITE_API_ORIGIN || 'http://127.0.0.1:3002', 'http://127.0.0.1:3002');
   assert.equal(env.PORT, '3002');
 
-  const databaseUrl = new URL(env.DATABASE_URL);
+  const databaseUrl = new URL(env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/aiclub_db');
   assert.equal(databaseUrl.protocol, 'postgresql:');
   assert.equal(databaseUrl.hostname, '127.0.0.1');
-  assert.equal(databaseUrl.port, '5434');
+  assert.equal(databaseUrl.port, '5432');
   assert.equal(databaseUrl.pathname, '/aiclub_db');
   assert.equal(env.DATABASE_SSL, 'false');
 

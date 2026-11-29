@@ -16,6 +16,8 @@ import { csrfProtection } from './csrf.js';
 import notificationRoutes from './routes/notifications.js';
 import { publicNewsRouter,adminNewsRouter } from './news/routes.js';
 import { schedulerNewsRouter } from './news/scheduler.js';
+import fileRoutes from './routes/files.js';
+
 
 export function createApp() {
   const app = express();
@@ -71,7 +73,9 @@ export function createApp() {
   app.use('/api/members',memberRoutes);
   app.use('/api/assessments',assessmentRoutes);
   app.use('/api/analytics',analyticsRoutes);
+  app.use('/api',fileRoutes);
   app.use('/api',(req,res) => res.status(404).json({ error:'API endpoint not found.' }));
+
 
   app.use((error,req,res,next) => {
     if (error.code === 'COMMUNITY_ERROR' || error.code === 'DISCUSSION_LOCKED' || error.code === 'INVALID_COMMUNITY_IMAGE') {

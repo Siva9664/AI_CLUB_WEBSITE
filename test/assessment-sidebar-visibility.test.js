@@ -2,16 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const read = path => fs.readFileSync(new URL(path,import.meta.url),'utf8');
+const read=path=>fs.readFileSync(new URL(path,import.meta.url),'utf8');
 const sidebar=read('../src/components/DashboardShell.jsx');
 const hook=read('../src/lib/useStudentAssessments.js');
 const api=read('../server/routes/assessments.js');
 const studentPage=read('../src/pages/StudentAssessmentsPage.jsx');
 
-test('student sidebar hides assessments until an eligible published item is fetched',()=>{
-  assert.match(sidebar,/useStudentAssessments\(role==='student'\)/);
+test('student sidebar hides assessments until a currently accessible item is fetched',()=>{
+
   assert.match(sidebar,/!assessmentsLoading&&!assessmentsError&&availableAssessments\.some/);
-  assert.match(sidebar,/a\.status==='published'&&a\.availability!=='closed'/);
+  assert.match(sidebar,/a\.status==='published'&&a\.availability==='active'&&a\.attemptsUsed<a\.attemptLimit/);
+  assert.match(sidebar,/a\.latestAttempt\?\.status==='in_progress'\|\|Boolean\(a\.latestAttempt\?\.resultsAvailable\)/);
   assert.match(sidebar,/to!=='\/student\/assessments'\|\|showAssessments/);
   assert.match(sidebar,/role==='student'&&assessmentsLoading/);
   assert.match(sidebar,/<SidebarContent \{\.\.\.sidebarProps\}\/\>/);

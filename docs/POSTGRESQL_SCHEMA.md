@@ -122,24 +122,31 @@ Images displayed in the public gallery.
 
 ### 2.3 Assessment Engine
 
-#### `assessment_banks` & `assessment_bank_questions`
-Question repositories for building quizzes and tests.
-* Supports both `mcq` and `coding` questions.
-* MCQ questions store 4 options in `options_json` (`JSONB`) and a zero-indexed `correct_option` (0-3).
+Migration `010_assessment_question_bank_and_attempt_snapshots.sql` extends the existing assessment tables and adds immutable question, review, and attempt records. PostgreSQL is authoritative for runtime state and scoring.
 
-#### `assessments` & `assessment_questions`
-Published assessments with immutable question snapshots.
-* `selected_question_ids` (`JSONB`): IDs of chosen questions.
-* `allow_backward` (`BOOLEAN`): Controls whether students can navigate to previous questions.
-* `duration_minutes` (`INTEGER 1-360`).
-* `start_at`, `end_at` (`TIMESTAMPTZ`): Schedule window.
-* `attempt_limit` (`INTEGER 1-10`).
-* `status` (`draft`, `published`, `closed`, `archived`).
+#### Question bank and review history
 
-#### `assessment_attempts` & `assessment_answers`
-Student attempts and responses.
-* Unique constraint: `UNIQUE (assessment_id, student_id, attempt_number)` ensures strictly ordered attempts.
-* `score` (`REAL`), `graded_at` (`TIMESTAMPTZ`), `status` (`in_progress`, `submitted`).
+* `assessment_banks` groups questions by year and batch.
+* `assessment_bank_questions` stores question text, type, options, correct answer, explanation, subject, topic, marks, difficulty, creator/reviewer, review state, and timestamps. Difficulty is constrained to `EASY`, `MEDIUM`, or `HARD`; review state is constrained to `pending`, `approved`, `rejected`, or `archived`.
+* `assessment_question_versions` preserves versioned question and option data after edits.
+* `assessment_question_review_history` records review decisions, actor, previous/new state, reason, and time.
+* Imported questions start pending review. Assessment generation reads approved, active questions only.
+
+#### Published assessment configuration
+
+* `assessments` stores draft/published lifecycle, title and instructions, date window, duration, attempt cap, assignment mode, subject/topic filters, exact difficulty counts, per-difficulty/custom marks, optional passing score, randomization mode, negative marking, and result visibility policy.
+* A database check enforces `easy_count + medium_count + hard_count = question_count` for published assessments. The API also verifies pool availability, difficulty distribution, marks, date ordering, and passing score before publication.
+* `assessment_questions` freezes the published question and scoring versions. A randomized assessment stores the complete approved candidate pool and uses the configured exact distribution for each attempt.
+* `assessment_assigned_students`, `assessment_student_groups`, and `assessment_group_members` persist student/group eligibility. Profile section, team, and batch fields support academic filters.
+
+#### Student attempts and result release
+
+* `assessment_attempts` stores the server-authoritative start/expiry/submission timestamps, attempt number, status, scoring, and result-availability snapshot. Unique `(assessment_id, student_id, attempt_number)` prevents duplicate attempt numbers.
+* `assessment_attempt_questions` stores each student’s exact question version, scoring, and option order. It prevents refreshes or later bank edits from changing that attempt.
+* `assessment_answers` stores the response using stable option IDs, review flags, and backend-awarded marks. Correct-answer data is never returned in the active student attempt response.
+* `assessment_evaluation_history` and assessment audit events record evaluator changes, reason, publication, and result corrections.
+
+All of these tables use PostgreSQL primary/foreign keys and indexes. Attempt creation, answer updates, submission, evaluation, and result publication run through PostgreSQL transactions with server-side authorization.
 
 ---
 
