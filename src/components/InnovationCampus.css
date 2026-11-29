@@ -1,0 +1,34 @@
+/* Static illustration: no movement on hover, pointer, or timer. */
+.innovation-campus {
+  position:absolute; z-index:1; top:49%; right:-9%;
+  width:min(81%,800px); aspect-ratio:820 / 760;
+  pointer-events:none; transform:translateY(-50%);
+  transition:none; isolation:isolate; contain:layout style paint;
+}
+.innovation-campus__image {
+  display:block; width:100%; height:100%; object-fit:contain;
+  user-select:none; transform:none; transition:none;
+  filter:drop-shadow(0 18px 32px rgba(105,118,207,.09));
+}
+.innovation-campus__aura {
+  position:absolute; z-index:-1; inset:12%;
+  border-radius:50%;
+  background:radial-gradient(ellipse at center,rgba(164,178,255,.11),transparent 72%);
+  filter:blur(18px);
+}
+@media(max-width:1350px) {
+  .innovation-campus {right:-15%;width:85%;top:47%;}
+}
+@media(max-width:1023px) {
+  .innovation-campus {right:-20%;width:91%;top:42%;}
+}
+@media(max-width:767px) {
+  .innovation-campus {top:1px;right:-2%;width:158px;transform:none;}
+  .innovation-campus__aura {filter:blur(10px);}
+}
+@media(max-width:430px) {
+  .innovation-campus {width:127px;right:-3%;top:3px;}
+}
+@media (prefers-reduced-motion: reduce) {
+  .innovation-campus, .innovation-campus * {animation:none!important;transition:none!important;}
+}

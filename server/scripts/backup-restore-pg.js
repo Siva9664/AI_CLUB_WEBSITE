@@ -15,6 +15,11 @@ export const ORDERED_TABLES = [
   'student_profiles',
   'profile_skills',
   'content_entries',
+  'news_sources',
+  'news_category_policies',
+  'news_details',
+  'news_ingestion_runs',
+  'news_ingestion_leases',
   'gallery_categories',
   'gallery_items',
   'settings',
@@ -25,6 +30,10 @@ export const ORDERED_TABLES = [
   'assessment_questions',
   'assessment_attempts',
   'assessment_answers',
+  'assessment_student_groups',
+  'assessment_group_members',
+  'assessment_assigned_students',
+  'assessment_evaluation_history',
   'community_media',
   'community_media_variants',
   'community_posts',
@@ -33,6 +42,8 @@ export const ORDERED_TABLES = [
   'community_comment_votes',
   'community_reports',
   'community_post_attachments',
+  'notification_events',
+  'notification_reads',
 ];
 
 export async function backupDatabase(targetDir = defaultBackupDir) {
@@ -48,12 +59,17 @@ export async function backupDatabase(targetDir = defaultBackupDir) {
     tableCounts: {},
   };
 
+  await withTransaction(async(tx)=>{
+  await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+  const actual=(await tx.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' AND table_name<>'schema_migrations' ORDER BY table_name")).rows;
+  if(JSON.stringify(actual.map(r=>r.table_name))!==JSON.stringify([...ORDERED_TABLES].sort()))throw Error('Backup table coverage mismatch; review schema before proceeding.');
   for (const table of ORDERED_TABLES) {
-    const rows = await queryRows(`SELECT * FROM ${table}`);
+    const rows = (await tx.query(`SELECT * FROM ${table}${table==='community_comments'?' ORDER BY depth,id':''}`)).rows;
     backupData.tables[table] = rows;
     backupData.tableCounts[table] = rows.length;
   }
 
+  });
   const rawJson = JSON.stringify(backupData, null, 2);
   const checksum = crypto.createHash('sha256').update(rawJson).digest('hex');
 
@@ -91,6 +107,7 @@ export async function restoreDatabase(filePath) {
     throw new Error(`Backup checksum mismatch! Expected ${checksum}, computed ${computedChecksum}`);
   }
 
+  if(!tables||ORDERED_TABLES.some(t=>!Array.isArray(tables[t])||tables[t].length!==envelope.tableCounts?.[t])||Object.keys(tables).some(t=>!ORDERED_TABLES.includes(t)))throw Error('Incomplete backup table coverage; refusing restore.');
   // Restore within transaction with rollback guarantee
   const reversedTables = [...ORDERED_TABLES].reverse();
   const restoreReport = {};
@@ -98,10 +115,10 @@ export async function restoreDatabase(filePath) {
   await withTransaction(async (tx) => {
     // Disable triggers temporarily or truncate cascade
     const truncateList = ORDERED_TABLES.join(', ');
-    await tx.query(`TRUNCATE ${truncateList} CASCADE;`);
+    await tx.query(`TRUNCATE ${truncateList} RESTART IDENTITY CASCADE;`);
 
     for (const table of ORDERED_TABLES) {
-      const rows = tables[table] || [];
+      const rows = table==='community_comments'?[...tables[table]].sort((a,b)=>a.depth-b.depth):tables[table];
       restoreReport[table] = rows.length;
       if (rows.length === 0) continue;
 
@@ -123,6 +140,7 @@ export async function restoreDatabase(filePath) {
         );
       }
     }
+    await tx.query("SELECT setval(pg_get_serial_sequence('assessment_evaluation_history','id'), COALESCE((SELECT MAX(id) FROM assessment_evaluation_history),1), EXISTS(SELECT 1 FROM assessment_evaluation_history))");
   });
 
   return { ok: true, restoredCounts: restoreReport };

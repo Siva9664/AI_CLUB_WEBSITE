@@ -98,7 +98,7 @@ async function verifyLiveE2E() {
     body: {
       kind: 'mcq',
       prompt: 'What database engine are we now running?',
-      options: ['SQLite', 'MySQL', 'PostgreSQL', 'MongoDB'],
+      options: ['SQLite', 'MySQL', 'PostgreSQL', 'MariaDB'],
       correctOption: 2,
       points: 2,
     },

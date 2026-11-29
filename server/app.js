@@ -9,9 +9,13 @@ import adminRoutes from './routes/admin.js';
 import studentRoutes from './routes/students.js';
 import memberRoutes from './routes/members.js';
 import assessmentRoutes from './routes/assessments.js';
+import analyticsRoutes from './routes/analytics.js';
 import communityRoutes from './routes/community.js';
 import communityModerationRoutes from './routes/community-moderation.js';
 import { csrfProtection } from './csrf.js';
+import notificationRoutes from './routes/notifications.js';
+import { publicNewsRouter,adminNewsRouter } from './news/routes.js';
+import { schedulerNewsRouter } from './news/scheduler.js';
 
 export function createApp() {
   const app = express();
@@ -33,6 +37,17 @@ export function createApp() {
   app.use(express.urlencoded({ extended:false,limit:'2mb' }));
   app.use(cookieParser());
 
+  // Disposable login preview: uploaded files would be lost on the free instance's ephemeral disk.
+  if (process.env.AI_CLUB_PREVIEW_MODE === '1') {
+    app.use((req,res,next) => {
+      if (['POST','PUT','PATCH'].includes(req.method) &&
+          /^multipart\/form-data\b/i.test(req.get('content-type') || '')) {
+        return res.status(503).json({ error:'File uploads are disabled in the temporary login preview.' });
+      }
+      next();
+    });
+  }
+
   app.use((req,res,next) => {
     if (!['POST','PUT','PATCH','DELETE'].includes(req.method)) return next();
     const origin = req.get('origin');
@@ -40,17 +55,22 @@ export function createApp() {
     if (process.env.NODE_ENV === 'production' && origin === `${req.protocol}://${req.get('host')}`) return next();
     return res.status(403).json({ error:'Request origin is not allowed.',code:'ORIGIN_DENIED' });
   });
+  app.use('/api/internal/news',schedulerNewsRouter);
   app.use(csrfProtection);
 
   app.get('/api/health',(req,res) => res.json({ status:'ok',time:new Date().toISOString() }));
   app.use('/api/auth',authRoutes);
+  app.use('/api/notifications',notificationRoutes);
   app.use('/api/public',publicRoutes);
+  app.use('/api/public/news',publicNewsRouter);
+  app.use('/api/admin/news',adminNewsRouter);
   app.use('/api/community',communityRoutes);
   app.use('/api/admin/community',communityModerationRoutes);
   app.use('/api/admin',adminRoutes);
   app.use('/api/students',studentRoutes);
   app.use('/api/members',memberRoutes);
   app.use('/api/assessments',assessmentRoutes);
+  app.use('/api/analytics',analyticsRoutes);
   app.use('/api',(req,res) => res.status(404).json({ error:'API endpoint not found.' }));
 
   app.use((error,req,res,next) => {

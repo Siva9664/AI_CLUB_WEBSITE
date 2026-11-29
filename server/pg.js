@@ -4,15 +4,30 @@ import crypto from 'node:crypto';
 const { Pool } = pg;
 
 function createPoolConfig() {
-  const connectionString = process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/aiclub_db';
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) throw new Error('DATABASE_URL must identify an authorized PostgreSQL database.');
   const isProduction = process.env.NODE_ENV === 'production';
-  const isLocal = connectionString.includes('127.0.0.1') || connectionString.includes('localhost');
+  const dbUrl = new URL(connectionString);
+  if (!['postgres:','postgresql:'].includes(dbUrl.protocol)) throw new Error('PostgreSQL connection URL required.');
+  const isLocal = ['127.0.0.1','localhost','[::1]'].includes(dbUrl.hostname);
   
+  // Render internal Postgres uses a self-signed TLS certificate. The only
+  // exception to CA verification is the isolated, disposable preview DB.
+  const skipCertificateVerification = process.env.PG_REJECT_UNAUTHORIZED === 'false';
+  if (skipCertificateVerification) {
+    let dbHost = '';
+    try { dbHost = new URL(connectionString).hostname; } catch {}
+    const allowedPreviewHost = 'dpg-dbcu193ncjis73dl38mg-a';
+    if (process.env.AI_CLUB_PREVIEW_MODE !== '1' ||
+        dbHost !== allowedPreviewHost ||
+        process.env.RENDER_EXPECTED_DB_HOST !== allowedPreviewHost) {
+      throw new Error('Unverified Postgres TLS is restricted to the isolated Render preview database.');
+    }
+  }
+
   let ssl = false;
   if (process.env.DATABASE_SSL === 'true' || (isProduction && !isLocal)) {
-    ssl = {
-      rejectUnauthorized: process.env.PG_REJECT_UNAUTHORIZED !== 'false',
-    };
+    ssl = { rejectUnauthorized: !skipCertificateVerification };
   }
 
   return {
@@ -114,7 +129,7 @@ export async function query(text, params = []) {
       return res;
     } catch (error) {
       if (process.env.NODE_ENV !== 'production' && process.env.LOG_SQL_ERRORS === 'true') {
-        console.error('Database query error:', error.message, '\nQuery:', pgSql, '\nParams:', params);
+        console.error('Database query failed:', error.code || error.name);
       }
       throw error;
     }

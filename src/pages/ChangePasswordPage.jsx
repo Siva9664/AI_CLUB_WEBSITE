@@ -45,5 +45,5 @@ export default function ChangePasswordPage() {
 }
 
 function PasswordField({ id,label,value,onChange,autoComplete }) {
-  return <label className="portal-field" htmlFor={id}><span>{label}</span><input id={id} type="password" minLength={12} maxLength={200} autoComplete={autoComplete} value={value} onChange={event => onChange(event.target.value)} required/></label>;
+  return <label className="portal-field" htmlFor={id}><span>{label}</span><input id={id} type="password" minLength={autoComplete === 'current-password' ? 1 : 12} maxLength={200} autoComplete={autoComplete} value={value} onChange={event => onChange(event.target.value)} required/></label>;
 }

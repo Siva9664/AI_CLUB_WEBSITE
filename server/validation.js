@@ -2,12 +2,12 @@ import { z } from 'zod';
 
 export const loginSchema = z.object({
   identifier:z.string().trim().min(2).max(160),
-  password:z.string().min(8).max(200),
+  password:z.string().min(1).max(200),
   remember:z.boolean().optional().default(true),
 });
 
 export const changePasswordSchema = z.object({
-  currentPassword:z.string().min(8).max(200),
+  currentPassword:z.string().min(1).max(200),
   newPassword:z.string().min(12).max(200),
 }).refine(input => input.currentPassword !== input.newPassword,{
   message:'The new password must be different from the current password.',
@@ -95,9 +95,9 @@ function requireAdminEmail(input,ctx) {
 export const userSchema = z.object({ ...userFields,profile:studentProfileSchema.optional() }).superRefine(requireAdminEmail);
 export const userCreateSchema = z.object({
   ...userFields,
-  password:z.string().min(12).max(200),
+  password:z.string().min(12).max(200).optional(),
   profile:studentProfileSchema.optional(),
-}).superRefine(requireAdminEmail);
+}).superRefine((input,ctx)=>{requireAdminEmail(input,ctx);if(input.role==='admin'&&!input.password)ctx.addIssue({code:'custom',path:['password'],message:'Administrator password must contain at least 12 characters.'});});
 
 export const studentAccountUpdateSchema = z.object({
   memberId:userFields.memberId,

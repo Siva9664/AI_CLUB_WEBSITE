@@ -2,6 +2,8 @@ import { ArrowRight,Plus } from 'lucide-react';
 import { useEffect,useState } from 'react';
 import { Link } from 'react-router-dom';
 import DashboardShell from '../components/DashboardShell';
+import {AdminAnalyticsOverview} from './AdminAnalyticsPage';
+import {analyticsAllowed} from '../lib/analytics-access';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { hasPermission,PERMISSIONS } from '../../shared/permissions';
@@ -19,6 +21,7 @@ export default function AdminDashboardPage() {
   },[]);
   return <DashboardShell section="Overview">
     <PageHead eyebrow="ADMINISTRATION" title="Club operations." text="A clear view of the club. The right tools to keep it running." action={canManage && <Link className="dash-action" to="/admin/students?create=1"><Plus size={16}/>Create student</Link>}/>
+    {analyticsAllowed(session)&&<AdminAnalyticsOverview/>}
     {error && <StateMessage tone="error">{error}</StateMessage>}
     {!overview && !error && <StateMessage>Loading administration…</StateMessage>}
     {overview && <>

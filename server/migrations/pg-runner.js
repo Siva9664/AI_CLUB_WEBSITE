@@ -78,3 +78,14 @@ export async function runPostgresMigrations(pool) {
     client.release();
   }
 }
+
+
+/** Read-only startup gate: verify every required migration before serving requests. */
+export async function verifyPostgresMigrationHistory(database) {
+  const expected=loadPostgresMigrations();
+  const {rows}=await database.query('SELECT version,name,checksum FROM schema_migrations ORDER BY version');
+  if(rows.length!==expected.length||expected.some((m,i)=>Number(rows[i]?.version)!==m.version||rows[i]?.name!==m.name||rows[i]?.checksum!==m.checksum)){
+    throw new Error('Database migration history differs from the reviewed application schema. Apply only the approved migrations before startup.');
+  }
+  return {version:expected.at(-1)?.version||0,count:expected.length};
+}

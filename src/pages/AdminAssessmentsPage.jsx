@@ -1,6 +1,8 @@
 import { ArrowRight,BookOpen,CheckCircle2,ChevronLeft,ClipboardList,FileSpreadsheet,Plus,ShieldCheck,UploadCloud } from 'lucide-react';
 import { useCallback,useEffect,useMemo,useState } from 'react';
 import DashboardShell from '../components/DashboardShell';
+import {Link} from 'react-router-dom';
+import AssessmentStudentSelector,{emptyAssignment} from '../components/AssessmentStudentSelector';
 import { api } from '../lib/api';
 import { PageHead,StateMessage } from './StudentDashboardPage';
 import { useAuth } from '../context/AuthContext';
@@ -8,10 +10,11 @@ import { hasPermission,PERMISSIONS } from '../../shared/permissions';
 import './Assessments.css';
 
 const blankBank={ title:'',description:'',academicYear:'',batch:'' };
-const blankQuestion={ kind:'mcq',prompt:'',options:['','','',''],correctOption:0,points:1,language:'',externalUrl:'' };
+const blankQuestion={ kind:'mcq',prompt:'',options:['','','',''],correctOption:0,correctOptions:[],modelAnswer:'',points:1,negativePoints:0,language:'',externalUrl:'' };
+const types=[['mcq','MCQ'],['multiple_select','Multiple select'],['true_false','True / False'],['short_answer','Short answer'],['descriptive','Descriptive'],['coding','Coding']];
 const blankAssessment={ title:'',description:'',instructions:'',kind:'mcq',bankId:'',questionCount:1,
   questionIds:[],allowBackward:true,pointsMode:'equal',totalPoints:10,durationMinutes:30,
-  startAt:'',endAt:'',attemptLimit:1,eligibilityYear:'' };
+  startAt:'',endAt:'',attemptLimit:1,eligibilityYear:'',assignment:emptyAssignment,category:'',difficulty:'medium' };
 function dateValue(value) { if (!value) return ''; const time=new Date(value);return Number.isNaN(time.getTime())?'':new Date(time.getTime()-time.getTimezoneOffset()*60000).toISOString().slice(0,16); }
 function dateIso(value) { return value ? new Date(value).toISOString() : null; }
 function selectBankYear(value) { return value ? Number(value) : null; }
@@ -31,7 +34,6 @@ function Button({ children,onClick,disabled,secondary=false,type='button' }) {
 export default function AdminAssessmentsPage() {
   const { session }=useAuth();
   const canManage=hasPermission(session,PERMISSIONS.MANAGE_ASSESSMENTS);
-  const canGrade=hasPermission(session,PERMISSIONS.GRADE_ASSESSMENTS);
   const canRelease=hasPermission(session,PERMISSIONS.RELEASE_ASSESSMENTS);
   const [tab,setTab]=useState('assessments');
   const [filters,setFilters]=useState({search:'',kind:'',status:'',year:'',batch:''});
@@ -39,7 +41,9 @@ export default function AdminAssessmentsPage() {
   const [bank,setBank]=useState(blankBank),[activeBank,setActiveBank]=useState('');
   const [questions,setQuestions]=useState([]),[question,setQuestion]=useState(blankQuestion),[editQuestion,setEditQuestion]=useState('');
   const [form,setForm]=useState(blankAssessment),[editAssessment,setEditAssessment]=useState('');
-  const [expanded,setExpanded]=useState(''),[attempts,setAttempts]=useState([]),[review,setReview]=useState(null);
+  const [expanded,setExpanded]=useState(''),[attempts,setAttempts]=useState([]);
+  const [roster,setRoster]=useState(null);
+  async function viewRoster(id){try{const data=await api('/api/assessments/admin/'+id+'/assigned-students');setRoster({id,items:data.items});}catch(cause){setError(cause.message);}}
   const [preview,setPreview]=useState(null),[file,setFile]=useState(null);
   const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
   const [error,setError]=useState('');
@@ -51,7 +55,7 @@ export default function AdminAssessmentsPage() {
     (!filters.year||String(a.bankYear)===filters.year) &&
     (!filters.batch||(a.bankBatch||'').toLowerCase().includes(filters.batch.toLowerCase()))
   ),[assessments,filters]);
-  const matchingQuestions=useMemo(()=>questions.filter(q=>q.kind===form.kind),[questions,form.kind]);
+  const matchingQuestions=useMemo(()=>questions.filter(q=>form.kind==='mixed'||q.kind===form.kind),[questions,form.kind]);
   const chosenQuestions=useMemo(()=>form.questionIds.length ? form.questionIds.map(id=>matchingQuestions.find(q=>q.id===id)).filter(Boolean) : matchingQuestions.slice(0,Number(form.questionCount)),[form,matchingQuestions]);
   const totalFromQuestions=chosenQuestions.reduce((sum,q)=>sum+Number(q.points),0);
   const load=useCallback(async()=> {
@@ -71,7 +75,7 @@ export default function AdminAssessmentsPage() {
   },[activeBank]);
   async function perform(action,success) {
     setBusy(true);setMessage('');setError('');
-    try { await action();setMessage(success);await load(); }
+    try { await action();setMessage(success);await load();window.dispatchEvent(new Event('aiclub:assessments-changed')); }
     catch(cause){setError(cause.message+(cause.issues?.length?' '+cause.issues.slice(0,8).map(item=>'Row '+item.row+': '+item.error).join('; '):''));}
     finally{setBusy(false);}
   }
@@ -87,7 +91,7 @@ export default function AdminAssessmentsPage() {
     event.preventDefault();
     await perform(async()=>{
       const path='/api/assessments/admin/banks/'+activeBank+'/questions'+(editQuestion?'/'+editQuestion:'');
-      await api(path,{method:editQuestion?'PUT':'POST',body:JSON.stringify({ ...question,points:Number(question.points),correctOption:Number(question.correctOption) })});
+      await api(path,{method:editQuestion?'PUT':'POST',body:JSON.stringify({ ...question,points:Number(question.points),correctOption:Number(question.correctOption??0),negativePoints:Number(question.negativePoints||0) })});
       const data=await api('/api/assessments/admin/banks/'+activeBank+'/questions');setQuestions(data.items);resetQuestion();
     },editQuestion?'Question updated.':'Question added.');
   }
@@ -124,9 +128,10 @@ export default function AdminAssessmentsPage() {
     setForm({ title:item.title,description:item.description,instructions:item.instructions,kind:item.kind,bankId:item.bankId,
       questionCount:item.questionCount,questionIds:item.questionIds,allowBackward:item.allowBackward,pointsMode:item.pointsMode,
       totalPoints:item.totalPoints,durationMinutes:item.durationMinutes,startAt:dateValue(item.startAt),endAt:dateValue(item.endAt),
-      attemptLimit:item.attemptLimit,eligibilityYear:item.eligibilityYear||'' });
+      attemptLimit:item.attemptLimit,eligibilityYear:item.eligibilityYear||'',assignment:item.assignment||emptyAssignment,category:item.category||'',difficulty:item.difficulty||'medium' });
     setEditAssessment(item.id);setActiveBank(item.bankId);setTab('create');setMessage('');
   }
+  async function duplicate(item) {await perform(async()=>{const result=await api('/api/assessments/admin/'+item.id+'/duplicate',{method:'POST'});const detail=await api('/api/assessments/admin/'+result.id);editDraft(detail.assessment);},'Assessment copied as a new draft.');}
   function startNew() {setForm(blankAssessment);setEditAssessment('');setActiveBank('');setTab('create');setMessage('');}
   async function saveAssessment(event) {
     event.preventDefault();
@@ -139,31 +144,19 @@ export default function AdminAssessmentsPage() {
     },'Assessment draft saved. Publish it when ready.');
   }
   async function operate(id,action) {
-    const prompt={publish:'Publish this assessment? Its questions and marks will be locked.',
+    const prompt={publish:'Publish this assessment to the chosen students? Its questions, marks and assigned roster will be locked.',
+      unpublish:'Unpublish this assessment? It will disappear from student pages, in-progress attempts will be submitted, and previous results will be preserved.',
+      delete:'Permanently delete this assessment? Assessments with attempts must be archived instead.',
       close:'Close this assessment and submit all remaining attempts?',
       'release-results':'Make results visible to students?',
       archive:'Archive this assessment?'}[action];
     if (!window.confirm(prompt)) return;
-    await perform(()=>api('/api/assessments/admin/'+id+'/'+action,{method:'POST'}),action==='release-results'?'Results are now published.':'Assessment updated.');
+    await perform(()=>api('/api/assessments/admin/'+id+(action==='delete'?'':'/'+action),{method:action==='delete'?'DELETE':'POST'}),action==='release-results'?'Results are now published.':'Assessment updated.');
     if(expanded===id) await openAttempts(id);
   }
   async function openAttempts(id) {
     setExpanded(current=>current===id?'':id);
     try {const data=await api('/api/assessments/admin/'+id+'/attempts');setAttempts(data.items);}catch(cause){setError(cause.message);}
-  }
-  async function openReview(id) {
-    try{const data=await api('/api/assessments/admin/attempts/'+id);setReview(data);setMessage('');}
-    catch(cause){setError(cause.message);}
-  }
-  async function gradeQuestion(q,points,feedback) {
-    await perform(async()=>{
-      await api('/api/assessments/admin/attempts/'+review.attempt.id+'/questions/'+q.id+'/grade',
-        {method:'PATCH',body:JSON.stringify({points:Number(points),feedback})});
-      const result=await api('/api/assessments/admin/attempts/'+review.attempt.id);
-      setReview(result);
-      const overview=await api('/api/assessments/admin/'+review.attempt.assessment_id+'/attempts');
-      setAttempts(overview.items);
-    },'Grade saved.');
   }
   return <DashboardShell section="Assessments">
     <PageHead eyebrow="ASSESSMENT MANAGEMENT" title="Assessments." text="Create question banks, publish tests, and control when results are released." action={canManage&&<Button onClick={startNew}><Plus size={16}/>New assessment</Button>}/>
@@ -176,8 +169,8 @@ export default function AdminAssessmentsPage() {
     {loading&&<StateMessage>Loading assessment workspace...</StateMessage>}
     {!loading&&tab==='assessments'&&<div className="assessment-stack">
       <div className="dash-card assessment-filters"><label className="assessment-field"><span>Search</span><input value={filters.search} placeholder="Assessment title" onChange={e=>update(setFilters,'search',e.target.value)}/></label>
-        <label className="assessment-field"><span>Type</span><select value={filters.kind} onChange={e=>update(setFilters,'kind',e.target.value)}><option value="">All types</option><option value="mcq">MCQ</option><option value="coding">Coding</option></select></label>
-        <label className="assessment-field"><span>Status</span><select value={filters.status} onChange={e=>update(setFilters,'status',e.target.value)}><option value="">All statuses</option>{['draft','scheduled','active','ended','closed','archived'].map(s=><option key={s} value={s}>{s}</option>)}</select></label>
+        <label className="assessment-field"><span>Type</span><select value={filters.kind} onChange={e=>update(setFilters,'kind',e.target.value)}><option value="">All types</option>{[...types,['mixed','Mixed']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="assessment-field"><span>Status</span><select value={filters.status} onChange={e=>update(setFilters,'status',e.target.value)}><option value="">All statuses</option>{['draft','published','scheduled','active','ended','unpublished','closed','archived'].map(s=><option key={s} value={s}>{s}</option>)}</select></label>
         <label className="assessment-field"><span>Year</span><select value={filters.year} onChange={e=>update(setFilters,'year',e.target.value)}><option value="">All years</option>{[1,2,3,4,5,6].map(y=><option key={y} value={y}>Year {y}</option>)}</select></label>
         <label className="assessment-field"><span>Batch</span><input value={filters.batch} placeholder="Batch" onChange={e=>update(setFilters,'batch',e.target.value)}/></label>
       </div>
@@ -186,18 +179,24 @@ export default function AdminAssessmentsPage() {
       {filteredAssessments.map(a=><article className="dash-card assessment-list-card" key={a.id}>
         <div className="assessment-list-card__top"><div><div className="assessment-kicker">{a.kind.toUpperCase()} · {a.bankTitle||'Question bank unavailable'}</div>
           <h2>{a.title}</h2><p>{a.description||'No description provided.'}</p></div>{tag(displayStatus(a))}</div>
-        <div className="assessment-facts"><span><strong>{a.questionCount}</strong> questions</span><span><strong>{a.totalPoints}</strong> points</span><span><strong>{a.durationMinutes}</strong> min</span><span><strong>{a.attemptCount}</strong> attempts</span></div>
+        <div className="assessment-facts"><span><strong>{a.questionCount}</strong> questions</span><span><strong>{a.totalPoints}</strong> points</span><span><strong>{a.durationMinutes}</strong> min</span><span><strong>{a.attemptCount}</strong> attempts</span><span><strong>{a.assignedCount}</strong> assigned</span><span><strong>{a.completedCount}</strong> completed</span><span><strong>{a.assignedCount-a.completedCount}</strong> pending</span></div>
         <div className="assessment-actions">
-          {canManage&&a.status==='draft'&&<><Button secondary onClick={()=>editDraft(a)}>Edit draft</Button><Button disabled={busy} onClick={()=>operate(a.id,'publish')}><ShieldCheck size={15}/>Publish</Button></>}
-          {canManage&&a.status==='published'&&<Button disabled={busy} secondary onClick={()=>operate(a.id,'close')}>Close assessment</Button>}
+          {canManage&&a.status==='draft'&&<><Button secondary onClick={()=>editDraft(a)}>Edit draft</Button><Button disabled={busy} onClick={()=>operate(a.id,'publish')}><ShieldCheck size={15}/>Publish Assessment</Button></>}
+          {canManage&&a.status==='unpublished'&&<Button disabled={busy} onClick={()=>operate(a.id,'publish')}><ShieldCheck size={15}/>Republish Assessment</Button>}
+          {canManage&&a.status==='published'&&<><Button disabled={busy} secondary onClick={()=>operate(a.id,'close')}>Close assessment</Button><Button disabled={busy} secondary onClick={()=>operate(a.id,'unpublish')}>Unpublish Assessment</Button></>}
+          {canManage&&<Button secondary onClick={()=>duplicate(a)}>Duplicate</Button>}
+          {canManage&&a.status!=='published'&&!a.attemptCount&&<Button secondary disabled={busy} onClick={()=>operate(a.id,'delete')}>Delete</Button>}
+          <Button secondary onClick={()=>roster?.id===a.id?setRoster(null):viewRoster(a.id)}>View assigned students</Button>
           {canRelease&&a.status==='closed'&&!a.resultsPublishedAt&&<Button disabled={busy} onClick={()=>operate(a.id,'release-results')}>Publish results</Button>}
           {a.resultsPublishedAt&&tag('results_published')}
           {canManage&&['draft','closed'].includes(a.status)&&<Button disabled={busy} secondary onClick={()=>operate(a.id,'archive')}>Archive</Button>}
+          <Link className="portal-secondary-button" to={'/admin/assessment-review?assessment='+a.id}>Review dashboard</Link>
           <Button secondary onClick={()=>openAttempts(a.id)}> {expanded===a.id?'Hide':'View'} submissions <ArrowRight size={15}/></Button>
         </div>
+        {roster?.id===a.id&&<section className="assessment-attempts"><h3>Assigned students</h3><div className="assessment-table-wrap"><table className="dash-table"><thead><tr><th>Name / register</th><th>Department / year</th><th>Progress</th></tr></thead><tbody>{roster.items.map(s=><tr key={s.id}><td>{s.name}<small>{s.member_id}</small></td><td>{s.department||'-'} / {s.academic_year||'-'}</td><td>{tag(s.completion)}</td></tr>)}</tbody></table></div>{!roster.items.length&&<p>No students assigned.</p>}</section>}
         {expanded===a.id&&<section className="assessment-attempts"><h3>Student submissions</h3>
           {!attempts.length?<p>No attempts recorded.</p>:<div className="assessment-table-wrap"><table className="dash-table"><thead><tr><th>Member</th><th>Attempt</th><th>Status</th><th>Score</th><th>Review</th></tr></thead><tbody>
-            {attempts.map(item=><tr key={item.id}><td>{item.studentName}<small>{item.memberId}</small></td><td>{item.attemptNumber}</td><td>{tag(item.status)}</td><td>{item.score??'Pending'}</td><td><Button secondary onClick={()=>openReview(item.id)}>Details</Button></td></tr>)}
+            {attempts.map(item=><tr key={item.id}><td>{item.studentName}<small>{item.memberId}</small></td><td>{item.attemptNumber}</td><td>{tag(item.status)}</td><td>{item.score??'Pending'}</td><td><Link className="portal-secondary-button" to={'/admin/assessment-review/attempt/'+item.id}>Details</Link></td></tr>)}
           </tbody></table></div>}
         </section>}
       </article>)}
@@ -230,10 +229,13 @@ export default function AdminAssessmentsPage() {
           </div>}
           {canManage&&<form className="assessment-form" onSubmit={saveQuestion}>
             <div className="assessment-section-top"><h3>{editQuestion?'Edit question':'Add a question'}</h3>{editQuestion&&<Button secondary onClick={resetQuestion}>Cancel edit</Button>}</div>
-            <Field title="Question type"><select value={question.kind} onChange={e=>update(setQuestion,'kind',e.target.value)}><option value="mcq">MCQ</option><option value="coding">Coding / manual review</option></select></Field>
+            <Field title="Question type"><select value={question.kind} onChange={e=>setQuestion(q=>({...q,kind:e.target.value,options:['','','',''],correctOption:0,correctOptions:[],modelAnswer:'',negativePoints:0}))}>{types.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></Field>
             <Field title="Question"><textarea required maxLength={10000} rows={3} value={question.prompt} onChange={e=>update(setQuestion,'prompt',e.target.value)}/></Field>
-            {question.kind==='mcq'&&<><div className="assessment-form-grid">{question.options.map((option,index)=><Field key={index} title={'Option '+String.fromCharCode(65+index)}><input required maxLength={1000} value={option} onChange={e=>setQuestion(old=>({...old,options:old.options.map((v,i)=>i===index?e.target.value:v)}))}/></Field>)}</div>
-              <Field title="Correct answer"><select value={question.correctOption} onChange={e=>update(setQuestion,'correctOption',Number(e.target.value))}>{['A','B','C','D'].map((letter,index)=><option value={index} key={letter}>Option {letter}</option>)}</select></Field></>}
+            {['mcq','multiple_select'].includes(question.kind)&&<><div className="assessment-form-grid">{question.options.map((option,index)=><Field key={index} title={'Option '+String.fromCharCode(65+index)}><input required maxLength={1000} value={option} onChange={e=>setQuestion(old=>({...old,options:old.options.map((v,i)=>i===index?e.target.value:v)}))}/></Field>)}</div>
+              {question.kind==='mcq'&&<Field title="Correct answer"><select value={question.correctOption} onChange={e=>update(setQuestion,'correctOption',Number(e.target.value))}>{['A','B','C','D'].map((letter,index)=><option value={index} key={letter}>Option {letter}</option>)}</select></Field>}{question.kind==='multiple_select'&&<div className="assessment-pick-list">{['A','B','C','D'].map((letter,index)=><label key={letter}><input type="checkbox" checked={question.correctOptions.includes(index)} onChange={e=>update(setQuestion,'correctOptions',e.target.checked?[...question.correctOptions,index]:question.correctOptions.filter(i=>i!==index))}/><span>Correct option {letter}</span></label>)}</div>}</>}
+            {question.kind==='true_false'&&<Field title="Correct answer"><select value={question.correctOption} onChange={e=>update(setQuestion,'correctOption',Number(e.target.value))}><option value={0}>True</option><option value={1}>False</option></select></Field>}
+            {['short_answer','descriptive','coding'].includes(question.kind)&&<Field title={question.kind==='short_answer'?'Expected answer (exact normalized match)':'Reference answer (optional)'}><textarea required={question.kind==='short_answer'} rows={3} value={question.modelAnswer} onChange={e=>update(setQuestion,'modelAnswer',e.target.value)}/></Field>}
+            {!['coding','descriptive'].includes(question.kind)&&<Field title="Negative marks for incorrect answer (optional)"><input type="number" min="0" max={question.points} step="0.01" value={question.negativePoints} onChange={e=>update(setQuestion,'negativePoints',e.target.value)}/></Field>}
             {question.kind==='coding'&&<><Field title="Programming language"><input value={question.language} maxLength={60} onChange={e=>update(setQuestion,'language',e.target.value)} placeholder="Python, JavaScript, any"/></Field>
               <Field title="HackerRank link (optional)"><input type="url" value={question.externalUrl} onChange={e=>update(setQuestion,'externalUrl',e.target.value)} placeholder="https://www.hackerrank.com/..."/></Field></>}
             <Field title="Points"><input required type="number" step="0.01" min="0.01" max="10000" value={question.points} onChange={e=>update(setQuestion,'points',e.target.value)}/></Field>
@@ -249,7 +251,9 @@ export default function AdminAssessmentsPage() {
       <div className="assessment-section-top"><div><span className="assessment-kicker">ASSESSMENT BUILDER</span><h2>{editAssessment?'Edit assessment draft':'Create a new assessment'}</h2><p>Five core settings, schedules and eligibility, with server-side validation.</p></div><Button secondary onClick={()=>setTab('assessments')}><ChevronLeft size={15}/>Back</Button></div>
       <div className="assessment-form-grid">
         <Field title="Title"><input required maxLength={160} value={form.title} onChange={e=>update(setForm,'title',e.target.value)} placeholder="AI Fundamentals Assessment"/></Field>
-        <Field title="Assessment type"><select value={form.kind} onChange={e=>setForm(f=>({...f,kind:e.target.value,questionIds:[]}))}><option value="mcq">MCQ assessment</option><option value="coding">Coding (manual review)</option></select></Field>
+        <Field title="Assessment type"><select value={form.kind} onChange={e=>setForm(f=>({...f,kind:e.target.value,questionIds:[]}))}>{[...types,['mixed','Mixed question types']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></Field>
+        <Field title="Category"><input value={form.category} maxLength={100} onChange={e=>update(setForm,'category',e.target.value)}/></Field>
+        <Field title="Difficulty"><select value={form.difficulty} onChange={e=>update(setForm,'difficulty',e.target.value)}><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select></Field>
         <Field title="Description"><textarea value={form.description} rows={2} onChange={e=>update(setForm,'description',e.target.value)}/></Field>
         <Field title="Instructions"><textarea value={form.instructions} rows={2} onChange={e=>update(setForm,'instructions',e.target.value)} placeholder="Read every question carefully..."/></Field>
       </div>
@@ -281,25 +285,10 @@ export default function AdminAssessmentsPage() {
         <Field title="Attempt limit"><input required type="number" min="1" max="10" value={form.attemptLimit} onChange={e=>update(setForm,'attemptLimit',e.target.value)}/></Field>
         <Field title="Opens at (optional)"><input type="datetime-local" value={form.startAt} onChange={e=>update(setForm,'startAt',e.target.value)}/></Field>
         <Field title="Closes at (optional)"><input type="datetime-local" value={form.endAt} onChange={e=>update(setForm,'endAt',e.target.value)}/></Field>
-        <Field title="Eligible academic year"><select value={form.eligibilityYear} onChange={e=>update(setForm,'eligibilityYear',e.target.value)}><option value="">All academic years</option>{[1,2,3,4,5,6].map(y=><option key={y} value={y}>Year {y}</option>)}</select></Field>
+        {form.assignment?.mode==='legacy'&&<Field title="Eligible academic year"><select value={form.eligibilityYear} onChange={e=>update(setForm,'eligibilityYear',e.target.value)}><option value="">All academic years</option>{[1,2,3,4,5,6].map(y=><option key={y} value={y}>Year {y}</option>)}</select></Field>}
       </div>
+      <AssessmentStudentSelector value={form.assignment} onChange={value=>update(setForm,'assignment',value)}/>
       <div className="assessment-actions assessment-submit"><Button secondary onClick={()=>setTab('assessments')}>Cancel</Button><Button type="submit" disabled={busy}><ClipboardList size={16}/>{busy?'Saving...':'Save draft'}</Button></div>
     </form>}
-    {review&&<div className="assessment-dialog-backdrop" role="presentation"><section className="assessment-review" role="dialog" aria-modal="true" aria-label="Attempt review"><div className="assessment-section-top">
-      <h2>Attempt review</h2><Button secondary onClick={()=>setReview(null)}>Close</Button></div>
-      <p>Status: {review.attempt.status}. Score: {review.attempt.score??'Awaiting grading'}.</p>
-      {review.questions.map(q=><ReviewQuestion key={q.id} question={q} canGrade={canGrade} busy={busy} onGrade={gradeQuestion}/>)}
-    </section></div>}
   </DashboardShell>;
-}
-function ReviewQuestion({question:q,canGrade,busy,onGrade}) {
-  const [points,setPoints]=useState(q.awardedPoints??0),[feedback,setFeedback]=useState(q.feedback||'');
-  return <section className="assessment-review-question"><h3>{q.prompt}</h3><p>Maximum: {q.points} points</p>
-    {q.kind==='mcq'?<p>Student answer: {q.selectedOption===null?'Unanswered':'Option '+String.fromCharCode(65+q.selectedOption)} · Correct: Option {String.fromCharCode(65+q.correctOption)}</p>:<>
-      {q.externalUrl&&<a href={q.externalUrl} target="_blank" rel="noopener noreferrer">Open HackerRank exercise</a>}
-      <pre>{q.codeAnswer||'No answer submitted.'}</pre>
-      {canGrade&&<div className="assessment-form"><Field title="Awarded points"><input type="number" min="0" max={q.points} step="0.01" value={points} onChange={e=>setPoints(e.target.value)}/></Field>
-        <Field title="Feedback"><textarea rows={3} value={feedback} onChange={e=>setFeedback(e.target.value)}/></Field><Button disabled={busy} onClick={()=>onGrade(q,points,feedback)}>Save grade</Button></div>}
-    </>}
-  </section>;
 }

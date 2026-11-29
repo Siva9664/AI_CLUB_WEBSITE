@@ -6,7 +6,9 @@ import { cleanExpiredSessions } from './db.js';
 import { seedDatabase } from './seed.js';
 import { createApp } from './app.js';
 import { cleanupStagedMedia } from './community-media.js';
+import {expireDueAttempts} from './routes/assessments.js';
 
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL must explicitly identify the approved PostgreSQL database.');
 const app = createApp();
 const port = Number(process.env.PORT || 3002);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -26,6 +28,8 @@ await seedDatabase();
 await cleanExpiredSessions();
 setInterval(() => cleanExpiredSessions().catch(error => console.error('Expired sessions cleanup failed.', error.message)), 60 * 60 * 1000).unref();
 await cleanupStagedMedia();
+await expireDueAttempts();
+let sweeping=false;setInterval(async()=>{if(sweeping)return;sweeping=true;try{await expireDueAttempts();}catch(e){console.error("Assessment expiry sweep failed:",e.message);}finally{sweeping=false;}},5000).unref();
 setInterval(() => cleanupStagedMedia().catch(error => console.error('Community cleanup failed.', error.message)), 15 * 60 * 1000).unref();
 
 // Public demo credentials must never be exposed beyond the local computer.

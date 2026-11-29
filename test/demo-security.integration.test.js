@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +18,7 @@ const { createApp } = await import('../server/app.js');
 
 test('fixed public demo identities are refused in production even with correct passwords or existing sessions', async () => {
   await query('TRUNCATE users, sessions, student_profiles, profile_skills, activity_logs CASCADE;');
-  const password = 'DemoAdmin@2026!';
+  const password = crypto.randomBytes(24).toString('base64url');
   const hash = await hashPassword(password);
   const time = now();
   for (const [id, memberId, role, email] of [
