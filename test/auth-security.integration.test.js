@@ -113,6 +113,7 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
     assert.equal(result.response.status, 200, 'students can sign in with email');
     assert.equal(result.data.user.role,'student');
     await student.request(base,'/api/auth/logout',{method:'POST'});
+    await student.csrf(base);
     result = await student.request(base, '/api/auth/login', {
       method: 'POST',
       body: { identifier: ' 25AM087 ', password: passwords.student },
