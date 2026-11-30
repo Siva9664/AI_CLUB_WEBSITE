@@ -229,9 +229,8 @@ try {
   const profile = await api(studentPage, 'GET', '/api/students/me/profile');
   const assessmentList = await api(studentPage, 'GET', '/api/assessments/student');
   const community = await api(studentPage, 'GET', '/api/community/posts');
-  const directory = await api(studentPage, 'GET', '/api/members');
   check('student profile API is available', profile.status === 200, `HTTP ${profile.status}`);
-  check('student member directory API is available', directory.status === 200, `HTTP ${directory.status}`);
+  check('student directory API is removed', (await api(studentPage, 'GET', '/api/members')).status === 404, 'Listing endpoint no longer exists.');
   check('student community API is available', community.status === 200, `HTTP ${community.status}`);
   check('student assessment listing API is available', assessmentList.status === 200, `HTTP ${assessmentList.status}`);
 
@@ -262,7 +261,7 @@ try {
   await screenshotRoutes(studentPage, [
     { path: '/student/dashboard', name: 'dashboard' },
     { path: '/student/profile', name: 'profile' },
-    { path: '/student/members', name: 'members' },
+    { path: '/student/members', name: 'legacy-directory-redirect' },
     { path: '/student/assessments', name: 'assessments' },
     { path: '/student/community', name: 'community' },
   ], 'student');

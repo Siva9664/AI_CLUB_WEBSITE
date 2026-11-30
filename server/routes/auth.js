@@ -9,12 +9,50 @@ import { changePasswordSchema, loginSchema } from '../validation.js';
 
 const router = Router();
 const dummyPasswordHash = await hashPassword(crypto.randomUUID());
-const loginLimit = rateLimit({
+
+// Mark the request so rate limiters can skip counting it as a failure.
+// A correct password with an inactive or demo-blocked account is NOT a brute-force
+// failure — it must not exhaust the student's attempt budget.
+const LOGIN_AUTH_OK = Symbol('login-auth-ok');
+const LOGIN_RATE_KEY = Symbol('login-rate-key');
+
+async function resolveLoginRateKey(req, res, next, expectedRole = null) {
+  const identifier = String(req.body?.identifier || '').trim().toLowerCase().slice(0, 160);
+  try {
+    const matches = identifier ? await queryRows(
+      `SELECT id FROM users
+       WHERE (lower(member_id) = $1 OR lower(email) = $1)
+         AND ($2::text IS NULL OR role = $2) LIMIT 2`,
+      [identifier, expectedRole]
+    ) : [];
+    // Resolve member ID and email aliases to one account bucket. Unknown or
+    // ambiguous identifiers use a stable digest of the submitted identifier.
+    const canonical = matches.length === 1 ? `account:${matches[0].id}` : `identifier:${identifier || 'missing'}`;
+    req[LOGIN_RATE_KEY] = crypto.createHash('sha256').update(canonical).digest('hex');
+    next();
+  } catch (error) { next(error); }
+}
+
+const accountLoginLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
+  skip: (req) => Boolean(req[LOGIN_AUTH_OK]),
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (req, res) => Boolean(req[LOGIN_AUTH_OK]) || res.statusCode < 400,
+  keyGenerator: (req) => req[LOGIN_RATE_KEY] || 'missing-login-key',
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' },
+  message: { error: 'Too many failed sign-in attempts for this account. Try again in 15 minutes.' },
+});
+const ipLoginLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  skip: (req) => Boolean(req[LOGIN_AUTH_OK]),
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (req, res) => Boolean(req[LOGIN_AUTH_OK]) || res.statusCode < 400,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many failed sign-in attempts from this network. Try again in 15 minutes.' },
 });
 
 router.get('/csrf', (req, res) => res.json({ csrfToken: issueCsrfToken(req, res) }));
@@ -23,11 +61,11 @@ async function login(req, res, next, expectedRole = null) {
   try {
     const input = loginSchema.parse(req.body);
     const normalized = input.identifier.toLowerCase();
-    // Role and permissions come only from the stored account. Student emails
-    // are intentionally not login identifiers. Cross-account ambiguity fails closed.
+    // Role and permissions come only from the stored account. Email and member
+    // ID matching is case-insensitive; cross-account ambiguity fails closed.
     const matches = await queryRows(
       `SELECT * FROM users
-       WHERE (lower(member_id) = $1 OR (role = 'admin' AND lower(email) = $1))
+       WHERE (lower(member_id) = $1 OR lower(email) = $1)
          AND ($2::text IS NULL OR role = $2) LIMIT 2`,
       [normalized, expectedRole]
     );
@@ -40,7 +78,14 @@ async function login(req, res, next, expectedRole = null) {
       !(process.env.NODE_ENV === 'production' && /^demo-/i.test(user.member_id))
     );
     if (!valid) return res.status(401).json({ error: 'The identifier or password is incorrect.' });
-    if (user.status !== 'active') return res.status(403).json({ error: 'This account is not active. Contact an administrator.' });
+    // Correct credentials but account is inactive — mark the request so the rate limiters
+    // do not count this as a failed attempt. The student should not have their budget
+    // depleted simply because an administrator has suspended their account.
+    if (user.status !== 'active') {
+      req[LOGIN_AUTH_OK] = true;
+      return res.status(403).json({ error: 'This account is not active. Contact an administrator.' });
+    }
+    req[LOGIN_AUTH_OK] = true;
     await createSession(res, user.id, input.remember);
     res.json({ user: publicUser(user) });
   } catch (error) {
@@ -48,9 +93,9 @@ async function login(req, res, next, expectedRole = null) {
   }
 }
 
-router.post('/login', loginLimit, (req, res, next) => login(req, res, next));
+router.post('/login', ipLoginLimit, (req,res,next)=>resolveLoginRateKey(req,res,next), accountLoginLimit, (req, res, next) => login(req, res, next));
 // Compatibility API only; both routes share one attempt budget.
-router.post('/admin/login', loginLimit, (req, res, next) => login(req, res, next, 'admin'));
+router.post('/admin/login', ipLoginLimit, (req,res,next)=>resolveLoginRateKey(req,res,next,'admin'), accountLoginLimit, (req, res, next) => login(req, res, next, 'admin'));
 
 router.get('/me', requireUser, (req, res) => res.json({ user: req.user }));
 

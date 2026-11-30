@@ -45,3 +45,4 @@
 .dash-notification-badge{position:absolute;right:-7px;top:-7px;display:grid;place-items:center;min-width:19px;height:19px;padding:0 4px;background:#5049e7;border:2px solid white;border-radius:999px;color:white;font-size:10px;font-weight:700;line-height:1;pointer-events:none}
 .dash-notification-link.is-active{background:#eeedff;border-color:#aaa5f6;color:#453dce}
 @media(max-width:900px){.dash-notification-link{margin-left:auto}.dash-user{margin-left:0}}
+.portal-credential-delivery{display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;margin:.65rem 0}.portal-credential-delivery code{display:block;max-width:100%;padding:.55rem .7rem;border-radius:.55rem;background:rgba(4,18,28,.08);font-size:.95rem;overflow-wrap:anywhere;user-select:all}.portal-credential-delivery .portal-secondary-button{min-height:44px}

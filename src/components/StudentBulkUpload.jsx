@@ -41,8 +41,8 @@ export default function StudentBulkUpload({onClose,onCreated,returnFocusRef}) {
         <button className="dash-action" onClick={onClose}>Done</button>
       </div>
     </> : <>
-      <p>Upload up to 500 students. Register number is the login ID and official name is the initial password. Students must change it at first sign-in.</p>
-      <p>Required columns: Student Name, Register Number, Email ID. Optional: Department, Academic Year (1–6). Format register numbers as text to retain leading zeros.</p>
+      <p>Upload up to 500 students. Member ID is the login ID. A random temporary password is generated for every account and delivered in a private credentials workbook after creation. Students must change it at first sign-in.</p>
+      <p>Required columns: Student Name, Member ID, Email ID. Academic Roll Number, Department, and Academic Year (1–6) are optional. Legacy Register Number headers remain accepted. Format identifiers as text to retain leading zeros.</p>
       <a className="portal-secondary-button" href={endpoint+'/import-template'} download>Download Excel template</a>
       <label className="portal-field"><span>Excel or CSV file</span><input type="file" accept=".xlsx,.csv" disabled={busy} onChange={e=>{setFile(e.target.files?.[0]||null);setPreview(null);setIssues([]);setError('');}}/></label>
       {error&&<div className="portal-banner is-error" role="alert">{error}{issues.length>0&&<ul>{issues.map((i,n)=><li key={n}>Row {i.row}: {i.message}</li>)}</ul>}</div>}

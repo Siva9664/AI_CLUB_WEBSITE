@@ -17,8 +17,6 @@ import LoginPage from './pages/LoginPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import StudentDashboardPage from './pages/StudentDashboardPage';
 import StudentProfilePage from './pages/StudentProfilePage';
-import MemberDirectoryPage from './pages/MemberDirectoryPage';
-import MemberProfilePage from './pages/MemberProfilePage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import AdminAnalyticsPage,{AdminAnalyticsDetailPage} from './pages/AdminAnalyticsPage';
 import AdminAssessmentReviewPage,{AdminAssessmentAttemptReviewPage,AdminStudentPerformancePage} from './pages/AdminAssessmentReviewPage';
@@ -99,15 +97,13 @@ function AppRoutes() {
       <Route path="/student/achievements" element={<ProtectedRoute role="student"><StudentAchievementsPage /></ProtectedRoute>} />
       <Route path="/student/gallery" element={<ProtectedRoute role="student"><StudentGalleryPage /></ProtectedRoute>} />
       <Route path="/student/profile" element={<ProtectedRoute role="student"><StudentProfilePage /></ProtectedRoute>} />
-      <Route path="/student/members" element={<ProtectedRoute role="student"><MemberDirectoryPage /></ProtectedRoute>} />
+      <Route path="/student/members/*" element={<ProtectedRoute role="student"><Navigate to="/student/dashboard" replace /></ProtectedRoute>} />
       <Route path="/student/assessments" element={<ProtectedRoute role="student"><StudentAssessmentsPage /></ProtectedRoute>} />
       <Route path="/student/assessments/attempt/:attemptId" element={<ProtectedRoute role="student"><StudentAssessmentAttemptPage /></ProtectedRoute>} />
-      <Route path="/student/members/:id" element={<ProtectedRoute role="student"><MemberProfilePage /></ProtectedRoute>} />
       <Route path="/student/community" element={<ProtectedRoute role="student"><CommunityPage /></ProtectedRoute>} />
       <Route path="/student/community/posts/:postId" element={<ProtectedRoute role="student"><CommunityPostPage /></ProtectedRoute>} />
       <Route path="/admin/community" element={<ProtectedRoute role="admin"><CommunityPage /></ProtectedRoute>} />
       <Route path="/admin/community/posts/:postId" element={<ProtectedRoute role="admin"><CommunityPostPage /></ProtectedRoute>} />
-      <Route path="/admin/members/:id" element={<ProtectedRoute role="admin"><MemberProfilePage /></ProtectedRoute>} />
       <Route path="/admin/moderation" element={<ProtectedRoute role="admin" permission={PERMISSIONS.MODERATE_COMMUNITY}><AdminModerationPage /></ProtectedRoute>} />
       <Route path="/admin/dashboard" element={<ProtectedRoute role="admin"><AdminDashboardPage /></ProtectedRoute>} />
       <Route path="/admin/news" element={<ProtectedRoute role="admin" permission={PERMISSIONS.CONTENT_NEWS}><AdminNewsPage /></ProtectedRoute>} />

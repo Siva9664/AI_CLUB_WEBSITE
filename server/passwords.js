@@ -16,3 +16,7 @@ export async function verifyPassword(password, stored) {
   const expected = Buffer.from(expectedHex,'hex');
   return derived.length === expected.length && crypto.timingSafeEqual(derived,expected);
 }
+
+export function createTemporaryPassword() {
+  return crypto.randomBytes(24).toString('base64url');
+}

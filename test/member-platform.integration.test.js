@@ -19,7 +19,6 @@ const { createApp } = await import('../server/app.js');
 await query('TRUNCATE users, sessions, files, gallery_categories, gallery_items, student_profiles, profile_skills, activity_logs CASCADE;');
 
 const adminPassword = 'Admin-integration-password-42!';
-const temporaryPassword = 'Student-temporary-password-42!';
 const permanentPassword = 'Student-permanent-password-84!';
 
 const time = now();
@@ -71,7 +70,7 @@ class Client {
   }
 }
 
-test('student provisioning, first login, profiles, directory, and private media are protected', async () => {
+test('student provisioning, first login, own profile, and private media are protected without a member directory', async () => {
   const server = createApp().listen(0, '127.0.0.1');
   await new Promise((resolve, reject) => {
     server.once('listening', resolve);
@@ -93,19 +92,23 @@ test('student provisioning, first login, profiles, directory, and private media 
     result = await admin.request(base, '/api/admin/users', {
       method: 'POST',
       body: {
-        memberId: '25AI101', email: null, name: 'Demo Student', password: temporaryPassword,
+        memberId: '25AI101', email: null, name: 'Demo Student', password: 'Student-temporary-password-42!',
         role: 'student', status: 'active', permissions: [],
         profile: { department: 'Artificial Intelligence', academicYear: 2, skills: ['Python', 'Machine Learning'] },
       },
     });
     assert.equal(result.response.status, 201);
     assert.equal('password' in result.data, false);
+    assert.equal(typeof result.data.temporaryPassword, 'string');
+    assert.equal(result.data.temporaryPassword.length >= 24, true);
+    assert.notEqual(result.data.temporaryPassword, 'Demo Student');
+    const initialPassword = result.data.temporaryPassword;
     const studentId = result.data.id;
 
     const student = new Client();
     await student.csrf(base);
     result = await student.request(base, '/api/auth/login', {
-      method: 'POST', body: { identifier: '25ai101', password: temporaryPassword },
+      method: 'POST', body: { identifier: '25ai101', password: initialPassword },
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.user.must_change_password, true);
@@ -114,7 +117,7 @@ test('student provisioning, first login, profiles, directory, and private media 
     assert.equal(result.data.code, 'PASSWORD_CHANGE_REQUIRED');
 
     result = await student.request(base, '/api/auth/change-password', {
-      method: 'POST', body: { currentPassword: temporaryPassword, newPassword: permanentPassword },
+      method: 'POST', body: { currentPassword: initialPassword, newPassword: permanentPassword },
     });
     assert.equal(result.response.status, 200);
     result = await student.request(base, '/api/students/me/profile');
@@ -152,10 +155,9 @@ test('student provisioning, first login, profiles, directory, and private media 
     assert.equal(result.data.profile.department, 'AI & Data Science', 'identity edits must preserve student-managed profile fields');
 
     result = await student.request(base, '/api/members?search=SQLite');
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.total, 1);
-    assert.equal(result.data.items[0].id, studentId);
-    assert.equal('email' in result.data.items[0], false);
+    assert.equal(result.response.status, 404, 'student directory listing is removed');
+    result = await student.request(base, `/api/members/${studentId}`);
+    assert.equal(result.response.status, 404, 'directory profile lookup is removed');
 
     const invalidPhoto = new FormData();
     invalidPhoto.set('photo', new Blob([Buffer.from('not-an-image')], { type: 'image/png' }), 'invalid.png');
@@ -241,25 +243,28 @@ test('student provisioning, first login, profiles, directory, and private media 
     });
     assert.equal(result.response.status, 200);
     result = await admin.request(base, `/api/admin/users/${studentId}/reset-password`, {
-      method: 'POST', body: { temporaryPassword: 'Reset-test-temporary-password-99!' },
+      method: 'POST', body: {},
     });
     assert.equal(result.response.status, 200);
-    assert.deepEqual(result.data, { ok: true });
+    assert.equal(result.data.ok, true);
+    assert.equal(result.data.temporaryPassword.length >= 24, true);
+    assert.match(result.response.headers.get('cache-control'),/no-store/);
+    const resetPassword = result.data.temporaryPassword;
     for (const client of [student, otherSession]) {
       assert.equal((await client.request(base, '/api/auth/me')).response.status, 401);
       assert.equal((await client.request(base, avatarUrl)).response.status, 401);
     }
     result = await student.request(base, '/api/auth/login', {
-      method: 'POST', body: { identifier: '25AI101', password: 'Reset-test-temporary-password-99!' },
+      method: 'POST', body: { identifier: '25AI101', password: resetPassword },
     });
     assert.equal(result.data.user.must_change_password, true);
     assert.equal((await student.request(base, '/api/members')).response.status, 403);
     result = await student.request(base, '/api/auth/change-password', {
-      method: 'POST', body: { currentPassword: 'Reset-test-temporary-password-99!', newPassword: 'New-permanent-test-password-101!' },
+      method: 'POST', body: { currentPassword: resetPassword, newPassword: 'New-permanent-test-password-101!' },
     });
     assert.equal(result.response.status, 200);
 
-    // Status changes preserve profiles, revoke sessions, and remove directory visibility.
+    // Status changes preserve profiles and revoke sessions.
     result = await admin.request(base, `/api/admin/users/${studentId}`, {
       method: 'PUT', body: { memberId: '25AI101', email: null, name: 'Demo Student — Verified Name', role: 'student', status: 'suspended', permissions: [] },
     });
@@ -272,28 +277,9 @@ test('student provisioning, first login, profiles, directory, and private media 
     assert.equal(result.response.status, 200);
     assert.equal((await student.request(base, '/api/auth/me')).response.status, 401, 'reactivation must not revive old sessions');
 
-    // Pagination works beyond 50 entries, with deterministic tie-breaking and search.
-    for (let index = 0; index < 55; index++) {
-      await query(
-        `INSERT INTO users
-         (id,member_id,name,password_hash,role,status,permissions,must_change_password,created_at,updated_at)
-         VALUES ($1,$2,$3,'unused','student','active','[]',false,$4,$5)`,
-        [`page-${index}`, `PAGE-${index}`, 'Pagination Demo Member', time, time]
-      );
-    }
-    const first = (await admin.request(base, '/api/members?search=Pagination&limit=24&offset=0')).data;
-    const second = (await admin.request(base, '/api/members?search=Pagination&limit=24&offset=24')).data;
-    const third = (await admin.request(base, '/api/members?search=Pagination&limit=24&offset=48')).data;
-    assert.equal(first.total, 55);
-    assert.equal(third.items.length, 7);
-    assert.equal(new Set([...first.items, ...second.items, ...third.items].map(item => item.id)).size, 55);
-    assert.equal('memberId' in first.items[0], false, 'other members roll numbers stay private');
-    assert.equal((await admin.request(base, '/api/members?search=No-match')).data.total, 0);
-    assert.equal((await admin.request(base, '/api/members?offset=1.5')).response.status, 400);
-    assert.equal((await admin.request(base, '/api/members?limit=Infinity')).response.status, 400);
     const auditDetails = await queryOne("SELECT details FROM activity_logs WHERE action='user.password_reset'");
     const detailsStr = typeof auditDetails.details === 'string' ? auditDetails.details : JSON.stringify(auditDetails.details);
-    assert.equal(detailsStr.includes('Reset-test-temporary'), false);
+    assert.equal(detailsStr.includes(resetPassword), false);
   } finally {
     await new Promise(resolve => server.close(resolve));
     fs.rmSync(root, { recursive: true, force: true });

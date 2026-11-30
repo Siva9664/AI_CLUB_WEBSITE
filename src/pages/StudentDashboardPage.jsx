@@ -16,23 +16,23 @@ export default function StudentDashboardPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([api('/api/students/me/profile'),api('/api/members?limit=1')])
-      .then(([profile,members]) => { if (active) setData({ profile:profile.profile,total:members.total }); })
+    api('/api/students/me/profile')
+      .then(profile => { if (active) setData({ profile:profile.profile }); })
       .catch(cause => { if (active) setError(cause.message); });
     return () => { active = false; };
   },[]);
 
   return <DashboardShell section="Overview">
-    <PageHead eyebrow="STUDENT WORKSPACE" title="Your workspace." text={`Welcome back, ${session.name}. Make yourself known. Find your people.`}/>
+    <PageHead eyebrow="STUDENT WORKSPACE" title="Your workspace." text={`Welcome back, ${session.name}. Keep your profile and learning progress up to date.`}/>
     {error && <StateMessage tone="error">{error}</StateMessage>}
     {!data && !error && <StateMessage>Loading your workspace…</StateMessage>}
     {data && <>
       <div className="portal-overview-grid">
         <section className="dash-card portal-identity-panel">
-          <div className="portal-identity"><div className="portal-overview-avatar">{data.profile.avatarUrl ? <img src={data.profile.avatarUrl} alt=""/> : <span aria-hidden="true">{session.name.slice(0,1)}</span>}</div><div><span className="portal-eyebrow">YOUR MEMBER PROFILE</span><h2>{data.profile.name}</h2><p className="portal-metadata">{data.profile.memberId}</p><p>{[data.profile.department,data.profile.academicYear ? `Year ${data.profile.academicYear}` : ''].filter(Boolean).join(' · ') || 'Add your academic details'}</p></div></div>
+          <div className="portal-identity"><div className="portal-overview-avatar">{data.profile.avatarUrl ? <img src={data.profile.avatarUrl} alt=""/> : <span aria-hidden="true">{session.name.slice(0,1)}</span>}</div><div><span className="portal-eyebrow">YOUR MEMBER PROFILE</span><h2>{data.profile.name}</h2><p className="portal-metadata">Member ID · {data.profile.memberId}</p><p>Academic roll number · {data.profile.academicRollNumber || 'Not provided'}</p><p>{[data.profile.department,data.profile.academicYear ? `Year ${data.profile.academicYear}` : ''].filter(Boolean).join(' · ') || 'Add your academic details'}</p></div></div>
           <div className="portal-completion"><div className="dash-section__head"><h3>Profile completeness</h3><strong>{profileCompletion(data.profile)}%</strong></div><div className="dash-progress-track" role="progressbar" aria-label="Profile completeness" aria-valuenow={profileCompletion(data.profile)} aria-valuemin={0} aria-valuemax={100}><span style={{ width:`${profileCompletion(data.profile)}%` }}/></div><p>{missingFields(data.profile).length ? `Still to add: ${missingFields(data.profile).join(', ')}.` : 'Your profile is complete. Keep it up to date as you learn and build.'}</p><Link className="dash-action" to="/student/profile">Edit profile <ArrowRight size={16}/></Link></div>
         </section>
-        <section className="dash-card portal-directory-summary"><span className="portal-eyebrow">THE COMMUNITY</span><h2>People worth knowing.</h2><p><strong className="portal-inline-count">{data.total}</strong> active {data.total === 1 ? 'member' : 'members'} in the private directory.</p><p>Discover shared skills and interests through member profiles.</p><Link className="portal-text-link" to="/student/members">Browse members <ArrowRight size={16}/></Link><div className="portal-privacy-note">For signed-in members only.<br/>Your profile and photo stay private.</div></section>
+        <section className="dash-card portal-directory-summary"><span className="portal-eyebrow">YOUR ACCOUNT</span><h2>Keep your identity current.</h2><p>Your official name and member ID are maintained by an administrator. You can update your academic details, profile photo, skills, and links.</p><Link className="portal-text-link" to="/student/profile">Manage your profile <ArrowRight size={16}/></Link><div className="portal-privacy-note">Your profile details and photo are available only to signed-in members.</div></section>
       </div>
 {!assessmentsLoading&&!assessmentsError&&assessments.length>0&&<>      <section className="dash-card assessment-panel student-assessment-overview"><div className="assessment-section-top"><div><span className="assessment-kicker">YOUR LEARNING PROGRESS</span><h2>Assessment overview</h2></div><Link className="portal-secondary-button" to="/student/assessments">View assessments <ArrowRight size={16}/></Link></div>
         <div className="student-assessment-stats">{[['all','Total assigned'],['pending','Pending assessments'],['completed','Completed assessments'],['results','Published results']].map(([key,label])=><Link key={key} to={'/student/assessments?filter='+key} className="student-assessment-stat"><span>{label}</span><strong>{assessments.filter(a=>matchesAssessment(a,key)).length}</strong></Link>)}</div>

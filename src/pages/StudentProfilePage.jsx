@@ -4,7 +4,7 @@ import DashboardShell from '../components/DashboardShell';
 import { api } from '../lib/api';
 import { PageHead,StateMessage } from './StudentDashboardPage';
 
-const emptyProfile = { name:'',memberId:'',email:'',department:'',academicYear:'',githubUrl:'',linkedinUrl:'',hackerrankUrl:'',description:'',skills:[],avatarUrl:null };
+const emptyProfile = { name:'',memberId:'',academicRollNumber:null,email:'',department:'',academicYear:'',githubUrl:'',linkedinUrl:'',hackerrankUrl:'',description:'',skills:[],avatarUrl:null };
 
 export default function StudentProfilePage() {
   const [profile,setProfile] = useState(emptyProfile);
@@ -77,7 +77,8 @@ export default function StudentProfilePage() {
       <section className="dash-card portal-form-card">
         <fieldset className="portal-form-group"><legend>Official identity</legend><div className="portal-form-grid">
           <Field label="Official name" value={profile.name} readOnly help="Only an administrator can change your official name."/>
-          <Field label="Roll number" value={profile.memberId} readOnly/>
+          <Field label="Member ID / login ID" value={profile.memberId} readOnly help="Use this ID or your email address to sign in."/>
+          <Field label="Academic roll number" value={profile.academicRollNumber || 'Not provided'} readOnly/>
         </div></fieldset>
         <fieldset className="portal-form-group"><legend>Academic details</legend><div className="portal-form-grid">
           <Field label="Department" value={profile.department} onChange={value => change('department',value)} maxLength={120}/>

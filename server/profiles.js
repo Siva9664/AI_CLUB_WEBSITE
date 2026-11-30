@@ -60,6 +60,8 @@ export async function profileResponse(row, { includeEmail = false, includeIdenti
     ...(includeEmail ? { email: row.email } : {}),
     department: row.department || '',
     academicYear: row.academic_year ?? null,
+    // academic_roll_number is the official university roll number; display 'Not provided' when absent.
+    academicRollNumber: row.academic_roll_number || null,
     githubUrl: row.github_url || null,
     linkedinUrl: row.linkedin_url || null,
     hackerrankUrl: row.hackerrank_url || null,
@@ -73,7 +75,7 @@ export async function profileResponse(row, { includeEmail = false, includeIdenti
 export async function findStudentProfile(userId) {
   return await queryOne(
     `SELECT u.id, u.member_id, u.email, u.name, u.status, u.created_at, u.updated_at,
-        p.department, p.academic_year, p.github_url, p.linkedin_url, p.hackerrank_url, p.description,
+        p.department, p.academic_year, p.academic_roll_number, p.github_url, p.linkedin_url, p.hackerrank_url, p.description,
         p.avatar_file_id, p.updated_at AS profile_updated_at
      FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id
      WHERE u.id = $1 AND u.role = 'student'`,

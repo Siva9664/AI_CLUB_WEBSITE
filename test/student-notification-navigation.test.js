@@ -24,7 +24,8 @@ test('student sidebar keeps the six requested sections without notifications or 
   assert.doesNotMatch(student,/['"]Notifications['"]|['"]Member directory['"]/);
   assert.match(app,/<Route path="\/student\/achievements" element=\{<ProtectedRoute role="student"><StudentAchievementsPage/);
   assert.match(app,/<Route path="\/student\/gallery" element=\{<ProtectedRoute role="student"><StudentGalleryPage/);
-  assert.match(app,/<Route path="\/student\/members" element=\{<ProtectedRoute role="student"><MemberDirectoryPage/);
+  assert.match(app,/<Route path="\/student\/members\/\*" element=\{<ProtectedRoute role="student"><Navigate to="\/student\/dashboard" replace \/><\/ProtectedRoute>\} \/>/);
+  assert.doesNotMatch(app,/MemberDirectoryPage|MemberProfilePage|\/admin\/members/);
   assert.match(shell,/admin:\[.*\['\/notifications','Notifications',Bell\]/);
 });
 

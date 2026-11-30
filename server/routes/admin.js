@@ -2,10 +2,10 @@ import crypto from 'node:crypto';
 import studentImportRoutes from '../student-import.js';
 import { Router } from 'express';
 import multer from 'multer';
-import { ZodError } from 'zod';
+import { ZodError, z } from 'zod';
 import { query, queryOne, queryRows, withTransaction, now, json, audit } from '../db.js';
 import { requireAdmin, requirePermission, revokeUserSessions } from '../auth.js';
-import { hashPassword } from '../passwords.js';
+import { createTemporaryPassword, hashPassword } from '../passwords.js';
 import { hasPermission, isSuperAdmin, PERMISSIONS } from '../permissions.js';
 import {
   categorySchema,
@@ -462,7 +462,7 @@ router.get('/users', async (req, res, next) => {
     const sql =
       `SELECT users.id, member_id, email, name, role, status, permissions, must_change_password,
           password_changed_at, users.created_at, users.updated_at,
-          p.department, p.academic_year FROM users
+          p.department, p.academic_year, p.academic_roll_number FROM users
           LEFT JOIN student_profiles p ON p.user_id = users.id` +
       (superAdmin ? '' : " WHERE role = 'student'") +
       ' ORDER BY role, name';
@@ -492,7 +492,8 @@ router.post('/users', async (req, res, next) => {
     }
     const id = crypto.randomUUID();
     const time = now();
-    const passwordHash = await hashPassword(input.password || input.name);
+    const temporaryPassword = input.role === 'student' ? createTemporaryPassword() : input.password;
+    const passwordHash = await hashPassword(temporaryPassword);
     await withTransaction(async (tx) => {
       await tx.query(
         `INSERT INTO users (id, member_id, email, name, password_hash, role, status, permissions,
@@ -518,6 +519,7 @@ router.post('/users', async (req, res, next) => {
         if (input.profile) {
           await updateStudentProfile(id, input.profile, time, tx);
         }
+        await tx.query('UPDATE student_profiles SET academic_roll_number = $1, updated_at = $2 WHERE user_id = $3', [input.academicRollNumber || '', time, id]);
       }
       await audit(req.user.id, 'user.created', 'user', id, {
         memberId: input.memberId,
@@ -526,7 +528,8 @@ router.post('/users', async (req, res, next) => {
         mustChangePassword: true,
       });
     });
-    res.status(201).json({ id });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(201).json(input.role === 'student' ? { id, temporaryPassword } : { id });
   } catch (error) {
     next(error);
   }
@@ -582,6 +585,9 @@ router.put('/users/:id', async (req, res, next) => {
         if (input.profile) {
           await updateStudentProfile(req.params.id, input.profile, time, tx);
         }
+        if (input.academicRollNumber !== undefined) {
+          await tx.query('UPDATE student_profiles SET academic_roll_number = $1, updated_at = $2 WHERE user_id = $3', [input.academicRollNumber || '', time, req.params.id]);
+        }
       }
     });
     if (input.status !== 'active') await query('DELETE FROM sessions WHERE user_id = $1', [req.params.id]);
@@ -599,7 +605,7 @@ router.put('/users/:id', async (req, res, next) => {
 
 router.post('/users/:id/reset-password', async (req, res, next) => {
   try {
-    const input = temporaryPasswordSchema.parse(req.body);
+    temporaryPasswordSchema.parse(req.body);
     const existing = await queryOne('SELECT id, member_id, role FROM users WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'User not found.' });
     if (existing.role === 'admin' && !isSuperAdmin(req.user)) {
@@ -609,7 +615,8 @@ router.post('/users/:id/reset-password', async (req, res, next) => {
       return res.status(403).json({ error: 'You do not have permission to reset student passwords.', code: 'PERMISSION_DENIED' });
     }
     const time = now();
-    const passwordHash = await hashPassword(input.temporaryPassword);
+    const temporaryPassword = createTemporaryPassword();
+    const passwordHash = await hashPassword(temporaryPassword);
     await withTransaction(async (tx) => {
       await tx.query(
         `UPDATE users SET password_hash = $1, must_change_password = TRUE,
@@ -619,7 +626,8 @@ router.post('/users/:id/reset-password', async (req, res, next) => {
       await tx.query('DELETE FROM sessions WHERE user_id = $1', [existing.id]);
       await audit(req.user.id, 'user.password_reset', 'user', existing.id, { memberId: existing.member_id }, tx);
     });
-    res.json({ ok: true });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ ok: true, temporaryPassword });
   } catch (error) {
     next(error);
   }
@@ -686,6 +694,206 @@ router.put('/settings/:key', requirePermission(PERMISSIONS.MANAGE_SETTINGS), asy
   } catch (error) {
     next(error);
   }
+});
+
+// ─── Achievement Management ───────────────────────────────────────────────────
+
+const achievementSchema = z.object({
+  title: z.string().trim().min(1).max(300),
+  description: z.string().max(5000).optional().default(''),
+  achievementType: z.enum(['individual','team']).optional().default('individual'),
+  category: z.string().trim().max(100).optional().default(''),
+  eventName: z.string().trim().max(300).optional().default(''),
+  eventDate: z.string().nullable().optional().default(null),
+  awardDetails: z.string().max(2000).optional().default(''),
+  position: z.string().trim().max(100).optional().default(''),
+  isPublic: z.boolean().optional().default(true),
+  status: z.enum(['draft','published','hidden']).optional().default('draft'),
+  fileId: z.string().uuid().nullable().optional().default(null),
+  certificateFileId: z.string().uuid().nullable().optional().default(null),
+  studentIds: z.array(z.object({ id: z.string(), role: z.string().trim().max(100).optional().default('member') })).max(100).optional().default([]),
+});
+
+router.get('/achievements', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
+  try {
+    const items = await queryRows(
+      `SELECT a.*, f.public_url AS photo_url, cf.public_url AS certificate_url,
+          COALESCE(json_agg(json_build_object('id',u.id,'name',u.name,'memberId',u.member_id,'role',acs.role))
+            FILTER (WHERE u.id IS NOT NULL),'[]') AS students
+       FROM achievements a
+       LEFT JOIN files f ON f.id = a.file_id
+       LEFT JOIN files cf ON cf.id = a.certificate_file_id
+       LEFT JOIN achievement_students acs ON acs.achievement_id = a.id
+       LEFT JOIN users u ON u.id = acs.student_id
+       GROUP BY a.id, f.public_url, cf.public_url
+       ORDER BY a.event_date DESC NULLS LAST, a.created_at DESC`
+    );
+    res.json({ items });
+  } catch (error) { next(error); }
+});
+
+router.post('/achievements', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
+  try {
+    const input = achievementSchema.parse(req.body);
+    const id = crypto.randomUUID();
+    const time = now();
+    await withTransaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO achievements (id,title,description,achievement_type,category,event_name,event_date,
+          award_details,position,is_public,status,file_id,certificate_file_id,created_at,updated_at,created_by,updated_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15,$15)`,
+        [id,input.title,input.description,input.achievementType,input.category,input.eventName,
+         input.eventDate||null,input.awardDetails,input.position,input.isPublic,input.status,
+         input.fileId||null,input.certificateFileId||null,time,req.user.id]
+      );
+      for (const s of input.studentIds) {
+        await tx.query('INSERT INTO achievement_students (achievement_id,student_id,role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',[id,s.id,s.role]);
+      }
+      await audit(req.user.id,'achievement.created','achievement',id,{title:input.title,status:input.status},tx);
+    });
+    res.status(201).json({ id });
+  } catch (error) { next(error); }
+});
+
+router.put('/achievements/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
+  try {
+    const input = achievementSchema.parse(req.body);
+    const existing = await queryOne('SELECT id FROM achievements WHERE id = $1', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: 'Achievement not found.' });
+    const time = now();
+    await withTransaction(async (tx) => {
+      await tx.query(
+        `UPDATE achievements SET title=$1,description=$2,achievement_type=$3,category=$4,event_name=$5,event_date=$6,
+          award_details=$7,position=$8,is_public=$9,status=$10,file_id=$11,certificate_file_id=$12,updated_at=$13,updated_by=$14
+         WHERE id=$15`,
+        [input.title,input.description,input.achievementType,input.category,input.eventName,input.eventDate||null,
+         input.awardDetails,input.position,input.isPublic,input.status,input.fileId||null,input.certificateFileId||null,
+         time,req.user.id,req.params.id]
+      );
+      await tx.query('DELETE FROM achievement_students WHERE achievement_id = $1',[req.params.id]);
+      for (const s of input.studentIds) {
+        await tx.query('INSERT INTO achievement_students (achievement_id,student_id,role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',[req.params.id,s.id,s.role]);
+      }
+      await audit(req.user.id,'achievement.updated','achievement',req.params.id,{title:input.title,status:input.status},tx);
+    });
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+router.delete('/achievements/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
+  try {
+    const existing = await queryOne('SELECT id FROM achievements WHERE id = $1', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: 'Achievement not found.' });
+    await query('DELETE FROM achievements WHERE id = $1', [req.params.id]);
+    await audit(req.user.id,'achievement.deleted','achievement',req.params.id);
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+// ─── Guest Management ─────────────────────────────────────────────────────────
+
+const guestSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  designation: z.string().trim().max(300).optional().default(''),
+  organization: z.string().trim().max(300).optional().default(''),
+  bio: z.string().max(5000).optional().default(''),
+  eventName: z.string().trim().max(300).optional().default(''),
+  eventDate: z.string().nullable().optional().default(null),
+  photoFileId: z.string().uuid().nullable().optional().default(null),
+  isPublic: z.boolean().optional().default(true),
+  status: z.enum(['draft','published','hidden']).optional().default('draft'),
+  sortOrder: z.coerce.number().int().min(-10000).max(10000).optional().default(0),
+});
+
+router.get('/guests', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
+  try {
+    const items = await queryRows(
+      `SELECT g.*, f.public_url AS photo_url, f.mime_type AS photo_mime
+       FROM guests g LEFT JOIN files f ON f.id = g.photo_file_id
+       ORDER BY g.sort_order, g.event_date DESC NULLS LAST, g.created_at DESC`
+    );
+    res.json({ items });
+  } catch (error) { next(error); }
+});
+
+router.post('/guests', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
+  try {
+    const input = guestSchema.parse(req.body);
+    const id = crypto.randomUUID();
+    const time = now();
+    await withTransaction(async (tx) => {
+      await tx.query(
+        `INSERT INTO guests (id,name,designation,organization,bio,event_name,event_date,photo_file_id,is_public,status,sort_order,created_at,updated_at,created_by,updated_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13,$13)`,
+        [id,input.name,input.designation,input.organization,input.bio,input.eventName,input.eventDate||null,
+         input.photoFileId||null,input.isPublic,input.status,input.sortOrder,time,req.user.id]
+      );
+      await audit(req.user.id,'guest.created','guest',id,{name:input.name,status:input.status},tx);
+    });
+    res.status(201).json({ id });
+  } catch (error) { next(error); }
+});
+
+router.put('/guests/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
+  try {
+    const input = guestSchema.parse(req.body);
+    const existing = await queryOne('SELECT id FROM guests WHERE id = $1', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: 'Guest not found.' });
+    const time = now();
+    await withTransaction(async (tx) => {
+      await tx.query(
+        `UPDATE guests SET name=$1,designation=$2,organization=$3,bio=$4,event_name=$5,event_date=$6,
+          photo_file_id=$7,is_public=$8,status=$9,sort_order=$10,updated_at=$11,updated_by=$12 WHERE id=$13`,
+        [input.name,input.designation,input.organization,input.bio,input.eventName,input.eventDate||null,
+         input.photoFileId||null,input.isPublic,input.status,input.sortOrder,time,req.user.id,req.params.id]
+      );
+      await audit(req.user.id,'guest.updated','guest',req.params.id,{name:input.name,status:input.status},tx);
+    });
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+router.delete('/guests/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
+  try {
+    const existing = await queryOne('SELECT id FROM guests WHERE id = $1', [req.params.id]);
+    if (!existing) return res.status(404).json({ error: 'Guest not found.' });
+    await query('DELETE FROM guests WHERE id = $1', [req.params.id]);
+    await audit(req.user.id,'guest.deleted','guest',req.params.id);
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+// ─── Activity Log with search/filter/pagination ───────────────────────────────
+
+router.get('/activity-logs', requirePermission(PERMISSIONS.READ_AUDIT), async (req, res, next) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
+    const offset = (page - 1) * limit;
+    const search = req.query.search ? String(req.query.search).trim() : '';
+    const action = req.query.action ? String(req.query.action).trim() : '';
+    const actorId = req.query.actor_id ? String(req.query.actor_id).trim() : '';
+    const filters = [];
+    const values = [];
+    if (search) { values.push(`%${search}%`); filters.push(`(a.action ILIKE $${values.length} OR u.name ILIKE $${values.length} OR a.resource_id ILIKE $${values.length})`); }
+    if (action) { values.push(action); filters.push(`a.action = $${values.length}`); }
+    if (actorId) { values.push(actorId); filters.push(`a.actor_id = $${values.length}`); }
+    const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+    const countRow = await queryOne(`SELECT count(*)::int AS total FROM activity_logs a LEFT JOIN users u ON u.id = a.actor_id ${where}`, values);
+    values.push(limit, offset);
+    const items = await queryRows(
+      `SELECT a.*, u.name AS actor_name FROM activity_logs a
+       LEFT JOIN users u ON u.id = a.actor_id ${where}
+       ORDER BY a.created_at DESC LIMIT $${values.length - 1} OFFSET $${values.length}`,
+      values
+    );
+    res.json({
+      items: items.map((row) => ({ ...row, details: json(row.details, {}) })),
+      total: countRow?.total || 0,
+      page,
+      limit,
+    });
+  } catch (error) { next(error); }
 });
 
 function isStoredSuperAdmin(user) {

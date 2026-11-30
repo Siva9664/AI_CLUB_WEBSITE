@@ -11,7 +11,7 @@ process.env.MIGRATION_BACKUP_DIR = path.join(root, 'backups');
 process.env.ALLOWED_ORIGINS = 'http://127.0.0.1:5174,http://localhost:5174';
 
 const { query, queryOne, now } = await import('../server/pg.js');
-const { hashPassword } = await import('../server/passwords.js');
+const { hashPassword, verifyPassword } = await import('../server/passwords.js');
 const { PERMISSIONS } = await import('../server/permissions.js');
 const { createApp } = await import('../server/app.js');
 
@@ -21,7 +21,6 @@ const passwords = {
   student: 'Student-temporary-42!',
   regular: 'Regular-admin-password-42!',
   super: 'Super-admin-password-42!',
-  reset: 'Reset-student-password-84!',
 };
 
 async function insertUser({ id, memberId, email, name, role, permissions, password, mustChange = false }) {
@@ -92,7 +91,12 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const missingCsrf = new Client();
-    let result = await missingCsrf.request(base, '/api/auth/login', {
+    let result = await missingCsrf.request(base, '/api/health');
+    const csp = result.response.headers.get('content-security-policy');
+    assert.match(csp,/default-src 'self'/);
+    assert.match(csp,/object-src 'none'/);
+    assert.match(csp,/frame-ancestors 'none'/);
+    result = await missingCsrf.request(base, '/api/auth/login', {
       method: 'POST',
       csrf: false,
       body: { identifier: '25AM087', password: passwords.student },
@@ -106,10 +110,12 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
       method: 'POST',
       body: { identifier: 'student@example.edu', password: passwords.student },
     });
-    assert.equal(result.response.status, 401, 'student email must not be accepted for sign-in');
+    assert.equal(result.response.status, 200, 'students can sign in with email');
+    assert.equal(result.data.user.role,'student');
+    await student.request(base,'/api/auth/logout',{method:'POST'});
     result = await student.request(base, '/api/auth/login', {
       method: 'POST',
-      body: { identifier: '25am087', password: passwords.student },
+      body: { identifier: ' 25AM087 ', password: passwords.student },
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.user.role, 'student');
@@ -145,10 +151,15 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
 
     result = await regular.request(base, '/api/admin/users', {
       method: 'POST',
-      body: { memberId: '25AM088', email: null, name: 'Student Without Email', password: 'Student-two-password-42!', role: 'student', status: 'active', permissions: [] },
+      body: { memberId: '25AM088', email: null, name: 'Student Without Email', password: 'Student Without Email', role: 'student', status: 'active', permissions: [] },
     });
     assert.equal(result.response.status, 201);
     assert.equal(Object.keys(result.data).includes('password'), false);
+    assert.equal(typeof result.data.temporaryPassword,'string');
+    assert.notEqual(result.data.temporaryPassword,'Student Without Email');
+    const provisioned = await queryOne('SELECT password_hash,must_change_password FROM users WHERE id=$1',[result.data.id]);
+    assert.equal(await verifyPassword('Student Without Email',provisioned.password_hash),false);
+    assert.equal(await verifyPassword(result.data.temporaryPassword,provisioned.password_hash),true);
 
     const superAdmin = new Client();
     await superAdmin.csrf(base);
@@ -198,7 +209,7 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
 
     result = await temporaryAdmin.request(base, '/api/admin/users/student-1/reset-password', {
       method: 'POST',
-      body: { temporaryPassword: 'Denied-content-admin-reset-42!' },
+      body: {},
     });
     assert.equal(result.response.status, 403);
     assert.equal(result.data.code, 'PERMISSION_DENIED');
@@ -211,10 +222,13 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
 
     result = await superAdmin.request(base, '/api/admin/users/student-1/reset-password', {
       method: 'POST',
-      body: { temporaryPassword: passwords.reset },
+      body: {},
     });
     assert.equal(result.response.status, 200);
-    assert.deepEqual(result.data, { ok: true });
+    assert.equal(result.data.ok, true);
+    assert.match(result.response.headers.get('cache-control'),/no-store/);
+    assert.equal(typeof result.data.temporaryPassword,'string');
+    const resetPassword = result.data.temporaryPassword;
     const sCount = await queryOne(`SELECT count(*)::int as count FROM sessions WHERE user_id='student-1'`);
     assert.equal(sCount.count, 0);
 
@@ -225,7 +239,7 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
     await resetStudent.csrf(base);
     result = await resetStudent.request(base, '/api/auth/login', {
       method: 'POST',
-      body: { identifier: '25AM087', password: passwords.reset },
+      body: { identifier: '25AM087', password: resetPassword },
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.user.must_change_password, true);
@@ -233,7 +247,7 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
     result = await superAdmin.request(base, '/api/admin/users/student-1/reset-password', {
       method: 'POST',
       origin: 'https://evil.example',
-      body: { temporaryPassword: 'Another-reset-password-42!' },
+      body: {},
     });
     assert.equal(result.response.status, 403);
     assert.equal(result.data.code, 'ORIGIN_DENIED');
@@ -241,7 +255,7 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
     result = await superAdmin.request(base, '/api/admin/users/student-1/reset-password', {
       method: 'POST',
       origin: 'http://localhost:5173',
-      body: { temporaryPassword: 'Legacy-origin-password-42!' },
+      body: {},
     });
     assert.equal(result.response.status, 403);
     assert.equal(result.data.code, 'ORIGIN_DENIED');
@@ -249,7 +263,7 @@ test('authentication, CSRF, role boundaries, and reset revocation are enforced',
     const auditDetails = await queryOne(`SELECT details FROM activity_logs WHERE action='user.password_reset'`);
     assert.ok(auditDetails);
     const detailsStr = typeof auditDetails.details === 'string' ? auditDetails.details : JSON.stringify(auditDetails.details);
-    assert.equal(detailsStr.includes(passwords.reset), false);
+    assert.equal(detailsStr.includes(resetPassword), false);
     const adminCount = await queryOne(`SELECT count(*)::int as count FROM users WHERE role='admin'`);
     assert.equal(adminCount.count, 3);
   } finally {

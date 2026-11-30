@@ -7,9 +7,8 @@ import { useAuth } from '../context/AuthContext';
 import { communityPath,COMMUNITY_TAGS } from '../lib/community';
 
 export function Byline({author,createdAt,editedAt}){
- const {session}=useAuth();
  const identity=<><span className="community-avatar">{author.avatarUrl?<img src={author.avatarUrl} alt=""/>:author.name.split(/\s+/).map(w=>w[0]).join('').slice(0,2)}</span><strong>{author.name}</strong></>;
- return <div className="community-byline">{author.id?<Link to={`/${session.role==='admin'?'admin':'student'}/members/${author.id}`}>{identity}</Link>:<span className="community-former">{identity}</span>}<span aria-hidden="true">·</span><time dateTime={createdAt} title={new Date(createdAt).toLocaleString()}>{new Date(createdAt).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</time>{editedAt&&<span className="community-edited">edited</span>}</div>;
+ return <div className="community-byline"><span className="community-former">{identity}</span><span aria-hidden="true">·</span><time dateTime={createdAt} title={new Date(createdAt).toLocaleString()}>{new Date(createdAt).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</time>{editedAt&&<span className="community-edited">edited</span>}</div>;
 }
 export function VoteControl({type='post',item,disabled,onChange}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');

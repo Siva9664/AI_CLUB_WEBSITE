@@ -63,7 +63,7 @@ class Client {
   }
 }
 
-test('unified login derives roles securely and preserves sessions, forced changes, and shared rate limits', async () => {
+test('unified login derives roles securely, preserves sessions, and throttles failed attempts by account and IP', async () => {
   const server = createApp().listen(0, '127.0.0.1');
   await new Promise((resolve, reject) => {
     server.once('listening', resolve);
@@ -110,11 +110,12 @@ test('unified login derives roles securely and preserves sessions, forced change
     result = await login(admin, 'ADMIN@EXAMPLE.EDU');
     assert.equal(result.response.status, 200);
     assert.equal(result.data.user.member_id, 'ADMIN-01');
-    const invalidEmail = await login(anonymous, 'student@example.edu');
-    assert.equal(invalidEmail.response.status, 401, 'student email must remain ineligible');
+    const emailLogin = await login(anonymous, 'STUDENT@example.edu');
+    assert.equal(emailLogin.response.status, 200, 'student email login is case-insensitive');
+    assert.equal(emailLogin.data.user.member_id,'25am087');
     result = await login(anonymous, 'ADMIN-01', { password: 'Incorrect-password-42!' });
     assert.equal(result.response.status, 401);
-    assert.deepEqual(result.data, invalidEmail.data);
+    assert.equal(result.data.error,'The identifier or password is incorrect.');
     assert.equal((await login(anonymous, '25am099')).response.status, 403);
 
     for (const [identifier, role, endpoint] of [['25am088', 'student', '/api/students/me/profile'], ['ADMIN-TEMP', 'admin', '/api/admin/overview']]) {
@@ -136,13 +137,21 @@ test('unified login derives roles securely and preserves sessions, forced change
     }
     result = await login(anonymous, 'collision@example.edu');
     assert.equal(result.response.status, 401, 'ambiguous cross-account identifiers must fail closed');
-    assert.deepEqual(result.data, invalidEmail.data);
+    assert.equal(result.data.error,'The identifier or password is incorrect.');
     result = await anonymous.request(base, '/api/auth/admin/login', { identifier: '25am087', password, role: 'admin' });
     assert.equal(result.response.status, 401, 'legacy API must not grant administrator access to students');
     result = await login(anonymous, '25am087');
-    assert.equal(result.response.status, 429);
+    assert.equal(result.response.status, 200, 'successful login remains available after one failed attempt');
+    for (let attempt = 0; attempt < 9; attempt++) {
+      result = await anonymous.request(base, '/api/auth/login', { identifier: '25am087', password: 'Wrong-password-attempt!' });
+      assert.equal(result.response.status, 401);
+    }
+    result = await anonymous.request(base, '/api/auth/login', { identifier: '25am087', password: 'Wrong-password-attempt!' });
+    assert.equal(result.response.status, 429, 'ten failed attempts exhaust the per-account budget across compatibility routes');
+    result = await anonymous.request(base, '/api/auth/login', { identifier: 'student@example.edu', password: 'Wrong-password-attempt!' });
+    assert.equal(result.response.status, 429, 'the account failure budget is shared across email and member ID aliases');
     result = await anonymous.request(base, '/api/auth/admin/login', { identifier: 'ADMIN-01', password });
-    assert.equal(result.response.status, 429, 'compatibility endpoint must share the same attempt budget');
+    assert.equal(result.response.status, 200, 'a different account sharing the same IP retains its independent allowance');
   } finally {
     await new Promise(resolve => server.close(resolve));
     fs.rmSync(root, { recursive: true, force: true });

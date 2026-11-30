@@ -95,6 +95,42 @@ router.get('/media/:name', async (req, res, next) => {
   }
 });
 
+router.get('/achievements', async (req, res, next) => {
+  try {
+    const items = await queryRows(
+      `SELECT a.*, f.public_url AS photo_url, f.mime_type AS photo_mime,
+          cf.public_url AS certificate_url,
+          COALESCE(json_agg(json_build_object('id',u.id,'name',u.name,'role',acs.role)) FILTER (WHERE u.id IS NOT NULL),'[]') AS students
+       FROM achievements a
+       LEFT JOIN files f ON f.id = a.file_id
+       LEFT JOIN files cf ON cf.id = a.certificate_file_id
+       LEFT JOIN achievement_students acs ON acs.achievement_id = a.id
+       LEFT JOIN users u ON u.id = acs.student_id AND u.role = 'student' AND u.status = 'active'
+       WHERE a.status = 'published' AND a.is_public = TRUE
+       GROUP BY a.id, f.public_url, f.mime_type, cf.public_url
+       ORDER BY a.event_date DESC NULLS LAST, a.created_at DESC`
+    );
+    res.json({ items });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/guests', async (req, res, next) => {
+  try {
+    const items = await queryRows(
+      `SELECT g.*, f.public_url AS photo_url, f.mime_type AS photo_mime
+       FROM guests g
+       LEFT JOIN files f ON f.id = g.photo_file_id
+       WHERE g.status = 'published' AND g.is_public = TRUE
+       ORDER BY g.sort_order, g.event_date DESC NULLS LAST, g.created_at DESC`
+    );
+    res.json({ items });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/files/:id', async (req, res, next) => {
   try {
     const record = await queryOne("SELECT * FROM files WHERE id = $1 AND is_public = TRUE AND purpose = 'cms'", [req.params.id]);

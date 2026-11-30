@@ -12,6 +12,7 @@ const { backupDatabase, restoreDatabase, backupMedia, restoreMedia, ORDERED_TABL
 
 test('PostgreSQL backup, restore, integrity checksum, and transactional rollback', async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-backup-test-'));
+  for (const table of ['achievements','achievement_students','guests']) assert.ok(ORDERED_TABLES.includes(table), `backup must include ${table}`);
 
   try {
     // 1. Seed known data in test db

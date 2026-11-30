@@ -1,18 +1,13 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
+import { loadPostgresMigrations } from '../server/migrations/pg-runner.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const schemaSql = fs.readFileSync(path.join(here, '../server/migrations/pg/001_initial_schema.sql'), 'utf8');
-
-test('PostgreSQL full schema initializes all 24 application tables, indexes, and triggers', async () => {
+test('PostgreSQL migrations initialize the complete application schema, indexes, and triggers', async () => {
   const pg = new PGlite();
 
-  // 1. Execute initial PostgreSQL schema
-  await pg.exec(schemaSql);
+  await pg.exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW());`);
+  for (const migration of loadPostgresMigrations()) await pg.exec(migration.sql);
 
   // 2. Query all tables created
   const tablesRes = await pg.query(`
@@ -25,6 +20,8 @@ test('PostgreSQL full schema initializes all 24 application tables, indexes, and
   const tables = tablesRes.rows.map(r => r.table_name);
   const expectedTables = [
     'activity_logs',
+    'achievements',
+    'achievement_students',
     'assessment_answers',
     'assessment_attempts',
     'assessment_bank_questions',
@@ -43,6 +40,7 @@ test('PostgreSQL full schema initializes all 24 application tables, indexes, and
     'files',
     'gallery_categories',
     'gallery_items',
+    'guests',
     'profile_skills',
     'schema_migrations',
     'sessions',
@@ -51,7 +49,7 @@ test('PostgreSQL full schema initializes all 24 application tables, indexes, and
     'users'
   ];
 
-  assert.deepEqual(tables, expectedTables, 'All 25 tables (24 app + 1 migration) must exist in public schema');
+  assert.deepEqual(tables, expectedTables.sort(), 'All application and migration tables must exist in the public schema');
 
   // 3. Test Trigger: private_files_insert_guard
   await assert.rejects(async () => {

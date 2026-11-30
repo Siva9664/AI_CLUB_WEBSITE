@@ -92,9 +92,14 @@ function requireAdminEmail(input,ctx) {
   }
 }
 
-export const userSchema = z.object({ ...userFields,profile:studentProfileSchema.optional() }).superRefine(requireAdminEmail);
+export const userSchema = z.object({
+  ...userFields,
+  academicRollNumber:z.string().trim().max(80).optional(),
+  profile:studentProfileSchema.optional(),
+}).superRefine(requireAdminEmail);
 export const userCreateSchema = z.object({
   ...userFields,
+  academicRollNumber:z.string().trim().max(80).optional().default(''),
   password:z.string().min(12).max(200).optional(),
   profile:studentProfileSchema.optional(),
 }).superRefine((input,ctx)=>{requireAdminEmail(input,ctx);if(input.role==='admin'&&!input.password)ctx.addIssue({code:'custom',path:['password'],message:'Administrator password must contain at least 12 characters.'});});
@@ -107,9 +112,7 @@ export const studentAccountUpdateSchema = z.object({
   profile:studentProfileSchema.optional(),
 });
 
-export const temporaryPasswordSchema = z.object({
-  temporaryPassword:z.string().min(12).max(200),
-});
+export const temporaryPasswordSchema = z.object({}).strict();
 
 export const settingSchema = z.object({
   value:z.unknown(),

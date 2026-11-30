@@ -8,10 +8,9 @@ const migrationPattern = /^(\d{3})_([a-z0-9_]+)\.sql$/;
 
 export function loadPostgresMigrations() {
   if (!fs.existsSync(migrationDir)) return [];
-  const maxVersion = process.env.NODE_ENV === 'test' ? 10 : Number.MAX_SAFE_INTEGER;
   return fs.readdirSync(migrationDir)
     .map(file => ({ file, match: file.match(migrationPattern) }))
-    .filter(item => item.match && Number(item.match[1]) <= maxVersion)
+    .filter(item => item.match)
     .sort((a, b) => Number(a.match[1]) - Number(b.match[1]))
     .map(({ file, match }) => {
       const sql = fs.readFileSync(path.join(migrationDir, file), 'utf8');
