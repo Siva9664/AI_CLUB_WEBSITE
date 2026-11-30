@@ -33,7 +33,7 @@ let sweeping=false;setInterval(async()=>{if(sweeping)return;sweeping=true;try{aw
 setInterval(() => cleanupStagedMedia().catch(error => console.error('Community cleanup failed.', error.message)), 15 * 60 * 1000).unref();
 
 // Public demo credentials must never be exposed beyond the local computer.
-const listenHost = process.env.AI_CLUB_DEMO_MODE === '1' ? '127.0.0.1' : '0.0.0.0';
+const listenHost = '127.0.0.1';
 app.listen(port,listenHost, () => {
   console.log(`AI Club CMS API running on http://127.0.0.1:${port}`);
 });
