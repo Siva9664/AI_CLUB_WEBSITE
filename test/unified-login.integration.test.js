@@ -142,7 +142,7 @@ test('unified login derives roles securely, preserves sessions, and throttles fa
     assert.equal(result.response.status, 401, 'legacy API must not grant administrator access to students');
     result = await login(anonymous, '25am087');
     assert.equal(result.response.status, 200, 'successful login remains available after one failed attempt');
-    for (let attempt = 0; attempt < 9; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       result = await anonymous.request(base, '/api/auth/login', { identifier: '25am087', password: 'Wrong-password-attempt!' });
       assert.equal(result.response.status, 401);
     }
