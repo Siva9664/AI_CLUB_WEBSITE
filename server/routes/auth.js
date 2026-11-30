@@ -144,6 +144,10 @@ function publicUser(user) {
     status: user.status,
     permissions: json(user.permissions, []),
     must_change_password: Boolean(user.must_change_password),
+    roll_number: user.roll_number || null,
+    department: user.department || '',
+    academic_year: user.academic_year || null,
+    avatar_url: user.avatar_file_id ? `/api/members/media/${user.avatar_file_id}` : null,
   };
 }
 

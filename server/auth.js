@@ -39,8 +39,10 @@ export async function sessionUser(req) {
   if (!token) return null;
   const row = await queryOne(
     `SELECT u.id, u.member_id, u.email, u.name, u.role, u.status, u.permissions,
-        u.must_change_password, u.password_changed_at
+        u.must_change_password, u.password_changed_at, u.roll_number,
+        p.department, p.academic_year, p.avatar_file_id
      FROM sessions s JOIN users u ON u.id = s.user_id
+     LEFT JOIN student_profiles p ON p.user_id = u.id
      WHERE s.token_hash = $1 AND s.expires_at > $2`,
     [tokenHash(token), now()]
   );
