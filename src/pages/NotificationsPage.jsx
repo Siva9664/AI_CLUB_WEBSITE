@@ -1,7 +1,7 @@
 import { useCallback,useEffect,useState } from 'react';
 import { Link,useNavigate } from 'react-router-dom';
 import { Bell,CheckCheck,Inbox,MessageCircle,Megaphone,Newspaper,Send } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { isSuperAdmin } from '../../shared/permissions';
 import { api } from '../lib/api';
 import { notificationDestination,notifyInboxChanged } from '../lib/useNotifications';

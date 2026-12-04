@@ -1,4 +1,4 @@
-import { pool, query, closePool } from '../pg.js';
+import { query, closePool } from '../pg.js';
 
 async function main() {
   console.log('--- Verifying PostgreSQL Tables & Objects ---');

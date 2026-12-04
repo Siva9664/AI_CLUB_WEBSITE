@@ -1,13 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
-from app.core.config import settings
-from app.core.database import get_db
+from fastapi import APIRouter
+
+from app.api.v1.routes import admin, auth, public
 
 router = APIRouter()
+router.include_router(auth.router, prefix="/auth", tags=["authentication"])
+router.include_router(public.router, prefix="/public", tags=["public content"])
+router.include_router(admin.router, prefix="/admin", tags=["administrator accounts"])
 
-# Placeholder health endpoint already in main, add a sample endpoint
-@router.get("/ping", summary="Simple ping")
-async def ping():
-    return {"msg": "pong"}
 
-# More routers will be added here for auth, assessments, etc.
+@router.get("/ping", summary="API liveness")
+async def ping() -> dict[str, str]:
+    return {"ping": "pong", "service": "ai-club-api"}

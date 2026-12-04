@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 
 export default function NeuralCanvas() {
   const canvasRef = useRef(null);
-  const containerRef = useRef(null);
   const [telemetry, setTelemetry] = useState({
     nodes: 0,
     edges: 0,

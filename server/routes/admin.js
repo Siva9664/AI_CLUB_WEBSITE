@@ -4,7 +4,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { ZodError, z } from 'zod';
 import { query, queryOne, queryRows, withTransaction, now, json, audit } from '../db.js';
-import { requireAdmin, requirePermission, revokeUserSessions } from '../auth.js';
+import { requireAdmin, requirePermission } from '../auth.js';
 import { createTemporaryPassword, hashPassword } from '../passwords.js';
 import { hasPermission, isSuperAdmin, PERMISSIONS } from '../permissions.js';
 import {
@@ -17,7 +17,7 @@ import {
   userSchema,
 } from '../validation.js';
 import { classifyMime, deleteStoredFile, sendStoredFile, storeUpload, storageMode } from '../storage.js';
-import { ensureStudentProfile, updateStudentProfile } from '../profiles.js';
+import { updateStudentProfile } from '../profiles.js';
 import { addNotification } from '../notifications.js';
 
 const router = Router();
@@ -67,6 +67,30 @@ const upload = multer({
     callback(allowedMime.has(file.mimetype) ? null : new Error('Unsupported file type.'), allowedMime.has(file.mimetype));
   },
 });
+
+async function syncCmsFileVisibility(fileId, tx) {
+  if (!fileId) return;
+  const refs = await tx.queryOne(
+    `SELECT (
+      EXISTS(SELECT 1 FROM gallery_items WHERE file_id = $1 AND status = 'published') OR
+      EXISTS(SELECT 1 FROM achievements WHERE file_id = $1 AND status = 'published' AND is_public = TRUE) OR
+      EXISTS(SELECT 1 FROM guests WHERE photo_file_id = $1 AND status = 'published' AND is_public = TRUE)
+    ) AS is_public`,
+    [fileId]
+  );
+  await tx.query("UPDATE files SET is_public = $1, updated_at = $2 WHERE id = $3 AND purpose = 'cms'", [Boolean(refs?.is_public), now(), fileId]);
+}
+
+const settingValueTypes = new Map([
+  ...['announcement.enabled','banner.enabled','maintenance.enabled','news.enabled','registration.enabled'].map(key=>[key,'boolean']),
+  ...['navigation.items','footer.quickLinks','footer.socialLinks'].map(key=>[key,'array']),
+  ...['site.name','club.name','institution.name','site.description','site.timezone','site.copyright',
+    'branding.logo','branding.dashboardLogo','branding.favicon','branding.socialImage','branding.themeColor',
+    'contact.email','contact.phone','contact.address','contact.availability','site.url',
+    'social.linkedin','social.instagram','social.github','seo.title','seo.description','seo.openGraphTitle',
+    'seo.openGraphDescription','seo.canonicalBase','gallery.defaultVisibility','announcement.text',
+    'footer.description','footer.contact.email','footer.contact.address','footer.copyright','banner.text'].map(key=>[key,'string']),
+]);
 
 router.get('/overview', async (req, res, next) => {
   try {
@@ -303,10 +327,8 @@ router.post('/gallery', requirePermission(PERMISSIONS.CONTENT_GALLERY), async (r
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10)`,
         [id, input.categoryId || null, input.title, input.caption, input.altText, input.fileId, input.status, input.sortOrder, time, req.user.id]
       );
-      if (input.status === 'published') {
-        await tx.query('UPDATE files SET is_public = TRUE WHERE id = $1', [input.fileId]);
-      }
-      await audit(req.user.id, 'gallery.created', 'gallery', id, { title: input.title, status: input.status });
+      await syncCmsFileVisibility(input.fileId, tx);
+      await audit(req.user.id, 'gallery.created', 'gallery', id, { title: input.title, status: input.status }, tx);
     });
     res.status(201).json({ id });
   } catch (error) {
@@ -321,6 +343,7 @@ router.put('/gallery/:id', requirePermission(PERMISSIONS.CONTENT_GALLERY), async
     if (!file || file.kind !== 'image') return res.status(400).json({ error: 'Select a valid uploaded CMS image.' });
     let updated = false;
     await withTransaction(async (tx) => {
+      const current = await tx.queryOne('SELECT file_id FROM gallery_items WHERE id = $1 FOR UPDATE', [req.params.id]);
       const result = await tx.query(
         `UPDATE gallery_items SET category_id = $1, title = $2, caption = $3, alt_text = $4,
           file_id = $5, status = $6, sort_order = $7, updated_at = $8, updated_by = $9 WHERE id = $10`,
@@ -328,9 +351,8 @@ router.put('/gallery/:id', requirePermission(PERMISSIONS.CONTENT_GALLERY), async
       );
       if (!result.rowCount) return;
       updated = true;
-      if (input.status === 'published') {
-        await tx.query('UPDATE files SET is_public = TRUE WHERE id = $1', [input.fileId]);
-      }
+      await syncCmsFileVisibility(current?.file_id, tx);
+      await syncCmsFileVisibility(input.fileId, tx);
       await audit(req.user.id, 'gallery.updated', 'gallery', req.params.id, { title: input.title, status: input.status });
     });
     if (!updated) return res.status(404).json({ error: 'Gallery item not found.' });
@@ -342,9 +364,16 @@ router.put('/gallery/:id', requirePermission(PERMISSIONS.CONTENT_GALLERY), async
 
 router.delete('/gallery/:id', requirePermission(PERMISSIONS.CONTENT_GALLERY), async (req, res, next) => {
   try {
-    const result = await query('DELETE FROM gallery_items WHERE id = $1', [req.params.id]);
-    if (!result.rowCount) return res.status(404).json({ error: 'Gallery item not found.' });
-    await audit(req.user.id, 'gallery.deleted', 'gallery', req.params.id);
+    let removed = false;
+    await withTransaction(async tx => {
+      const current = await tx.queryOne('SELECT file_id,title FROM gallery_items WHERE id = $1 FOR UPDATE', [req.params.id]);
+      if (!current) return;
+      await tx.query('DELETE FROM gallery_items WHERE id = $1', [req.params.id]);
+      await syncCmsFileVisibility(current.file_id, tx);
+      await audit(req.user.id, 'gallery.deleted', 'gallery', req.params.id, { title:current.title }, tx);
+      removed = true;
+    });
+    if (!removed) return res.status(404).json({ error: 'Gallery item not found.' });
     res.status(204).end();
   } catch (error) {
     next(error);
@@ -354,13 +383,28 @@ router.delete('/gallery/:id', requirePermission(PERMISSIONS.CONTENT_GALLERY), as
 router.get('/files', requireAnyContentPermission, async (req, res, next) => {
   try {
     const items = await queryRows(
-      `SELECT f.*, u.name AS uploaded_by_name FROM files f
-       LEFT JOIN users u ON u.id = f.uploaded_by WHERE f.purpose = 'cms' ORDER BY f.created_at DESC`
+      `SELECT f.*, u.name AS uploaded_by_name,
+         (SELECT count(*)::int FROM gallery_items g WHERE g.file_id=f.id) +
+         (SELECT count(*)::int FROM achievements a WHERE a.file_id=f.id OR a.certificate_file_id=f.id) +
+         (SELECT count(*)::int FROM guests s WHERE s.photo_file_id=f.id) AS reference_count,
+         CASE WHEN EXISTS(SELECT 1 FROM gallery_items g WHERE g.file_id=f.id) THEN 'gallery'
+              WHEN EXISTS(SELECT 1 FROM achievements a WHERE a.file_id=f.id OR a.certificate_file_id=f.id) THEN 'achievements'
+              WHEN EXISTS(SELECT 1 FROM guests s WHERE s.photo_file_id=f.id) THEN 'guests' ELSE 'unassigned' END AS associated_module
+       FROM files f LEFT JOIN users u ON u.id = f.uploaded_by
+       WHERE f.purpose = 'cms' ORDER BY f.created_at DESC`
     );
     res.json({ items });
   } catch (error) {
     next(error);
   }
+});
+
+router.get('/files/:id/preview', requireAnyContentPermission, async (req, res, next) => {
+  try {
+    const record = await queryOne("SELECT * FROM files WHERE id = $1 AND purpose = 'cms'", [req.params.id]);
+    if (!record) return res.status(404).json({ error:'File not found.' });
+    await sendStoredFile(record, res, 'inline');
+  } catch (error) { next(error); }
 });
 
 router.post('/files', requireAnyContentPermission, upload.single('file'), async (req, res, next) => {
@@ -409,13 +453,24 @@ router.put('/files/:id', requireAnyContentPermission, upload.single('file'), asy
     if (!req.file) return res.status(400).json({ error: 'Choose a replacement file.' });
     const existing = await queryOne("SELECT * FROM files WHERE id = $1 AND purpose = 'cms'", [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'File not found.' });
-    const inGallery = await queryOne('SELECT 1 FROM gallery_items WHERE file_id = $1', [existing.id]);
-    if (inGallery && classifyMime(req.file.mimetype) !== 'image') {
-      return res.status(400).json({ error: 'Gallery files must remain images.' });
+    const references = await queryOne(
+      `SELECT
+        EXISTS(SELECT 1 FROM gallery_items WHERE file_id=$1) OR
+        EXISTS(SELECT 1 FROM achievements WHERE file_id=$1) OR
+        EXISTS(SELECT 1 FROM guests WHERE photo_file_id=$1) AS requires_image,
+        EXISTS(SELECT 1 FROM achievements WHERE certificate_file_id=$1) AS is_certificate`,
+      [existing.id]
+    );
+    const newKind=classifyMime(req.file.mimetype);
+    if (references?.requires_image && newKind !== 'image') {
+      return res.status(400).json({ error: 'Files used as gallery, achievement, or guest images must remain images.' });
+    }
+    if (references?.is_certificate && !['image','document'].includes(newKind)) {
+      return res.status(400).json({ error: 'Certificate files must remain images or documents.' });
     }
     const saved = await storeUpload(req.file);
-    await deleteStoredFile(existing);
-    await query(
+    try {
+      await query(
       `UPDATE files SET original_name = $1, stored_name = $2, mime_type = $3, size = $4, storage_key = $5,
         kind = $6, updated_at = $7 WHERE id = $8`,
       [
@@ -424,11 +479,16 @@ router.put('/files/:id', requireAnyContentPermission, upload.single('file'), asy
         req.file.mimetype,
         req.file.size,
         saved.storageKey,
-        classifyMime(req.file.mimetype),
+        newKind,
         now(),
         req.params.id,
       ]
-    );
+      );
+    } catch(error) {
+      await deleteStoredFile({storage_key:saved.storageKey,stored_name:saved.storedName,original_name:req.file.originalname});
+      throw error;
+    }
+    await deleteStoredFile(existing);
     await audit(req.user.id, 'file.replaced', 'file', req.params.id, { name: req.file.originalname });
     res.json({ ok: true });
   } catch (error) {
@@ -440,9 +500,15 @@ router.delete('/files/:id', requireAnyContentPermission, async (req, res, next) 
   try {
     const existing = await queryOne("SELECT * FROM files WHERE id = $1 AND purpose = 'cms'", [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'File not found.' });
-    const inUse = await queryOne('SELECT count(*)::int AS count FROM gallery_items WHERE file_id = $1', [req.params.id]);
+    const inUse = await queryOne(
+      `SELECT
+        (SELECT count(*) FROM gallery_items WHERE file_id=$1) +
+        (SELECT count(*) FROM achievements WHERE file_id=$1 OR certificate_file_id=$1) +
+        (SELECT count(*) FROM guests WHERE photo_file_id=$1) AS count`,
+      [req.params.id]
+    );
     if (Number(inUse?.count) > 0) {
-      return res.status(409).json({ error: 'This file is used by the gallery. Remove the gallery item first.' });
+      return res.status(409).json({ error: 'This file is referenced by content. Remove or replace the reference first.' });
     }
     await deleteStoredFile(existing);
     await query('DELETE FROM files WHERE id = $1', [req.params.id]);
@@ -461,7 +527,7 @@ router.get('/users', async (req, res, next) => {
     }
     const sql =
       `SELECT users.id, member_id, email, name, role, status, permissions, must_change_password,
-          password_changed_at, users.created_at, users.updated_at,
+          password_changed_at, last_login_at, users.created_at, users.updated_at,
           p.department, p.academic_year, p.academic_roll_number FROM users
           LEFT JOIN student_profiles p ON p.user_id = users.id` +
       (superAdmin ? '' : " WHERE role = 'student'") +
@@ -558,11 +624,14 @@ router.put('/users/:id', async (req, res, next) => {
     if (req.params.id === req.user.id && (input.role !== 'admin' || input.status !== 'active')) {
       return res.status(400).json({ error: 'You cannot remove your own active administrator access.' });
     }
-    if (isStoredSuperAdmin(existing) && !willRemainActiveSuperAdmin(input) && (await activeSuperAdminCount()) <= 1) {
-      return res.status(409).json({ error: 'The final active Super Administrator cannot lose access.' });
-    }
     const time = now();
+    let finalAdminViolation = false;
     await withTransaction(async (tx) => {
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext('ai-club-active-super-admin-invariant'))");
+      if (isActiveStoredSuperAdmin(existing) && !willRemainActiveSuperAdmin(input)) {
+        const active = await tx.queryOne("SELECT count(*)::int AS count FROM users WHERE role='admin' AND status='active' AND permissions @> $1::jsonb",[JSON.stringify([PERMISSIONS.SUPER_ADMIN])]);
+        if (Number(active?.count) <= 1) { finalAdminViolation = true; return; }
+      }
       await tx.query(
         `UPDATE users SET member_id = $1, email = $2, name = $3, role = $4, status = $5, permissions = $6, updated_at = $7
           WHERE id = $8`,
@@ -589,14 +658,15 @@ router.put('/users/:id', async (req, res, next) => {
           await tx.query('UPDATE student_profiles SET academic_roll_number = $1, updated_at = $2 WHERE user_id = $3', [input.academicRollNumber || '', time, req.params.id]);
         }
       }
+      if (input.status !== 'active') await tx.query('DELETE FROM sessions WHERE user_id = $1', [req.params.id]);
+      await audit(req.user.id, 'user.updated', 'user', req.params.id, {
+        memberId: input.memberId,
+        role: { from: existing.role, to: input.role },
+        status: { from: existing.status, to: input.status },
+        permissions: { from: existingPermissions, to: input.role === 'student' ? [] : input.permissions },
+      },tx);
     });
-    if (input.status !== 'active') await query('DELETE FROM sessions WHERE user_id = $1', [req.params.id]);
-    await audit(req.user.id, 'user.updated', 'user', req.params.id, {
-      memberId: input.memberId,
-      role: { from: existing.role, to: input.role },
-      status: { from: existing.status, to: input.status },
-      permissions: { from: existingPermissions, to: input.role === 'student' ? [] : input.permissions },
-    });
+    if (finalAdminViolation) return res.status(409).json({ error: 'The final active Super Administrator cannot lose access.' });
     res.json({ ok: true });
   } catch (error) {
     next(error);
@@ -636,7 +706,7 @@ router.post('/users/:id/reset-password', async (req, res, next) => {
 router.delete('/users/:id', async (req, res, next) => {
   try {
     if (req.params.id === req.user.id) return res.status(400).json({ error: 'You cannot delete your own account.' });
-    const existing = await queryOne('SELECT role, member_id, permissions FROM users WHERE id = $1', [req.params.id]);
+    const existing = await queryOne('SELECT role, status, member_id, permissions FROM users WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'User not found.' });
     if (existing.role === 'admin' && !isSuperAdmin(req.user)) {
       return res.status(403).json({ error: 'Only a Super Administrator can delete an administrator.', code: 'SUPER_ADMIN_REQUIRED' });
@@ -644,13 +714,17 @@ router.delete('/users/:id', async (req, res, next) => {
     if (existing.role === 'student' && !isSuperAdmin(req.user) && !hasPermission(req.user, PERMISSIONS.MANAGE_STUDENTS)) {
       return res.status(403).json({ error: 'You do not have permission to delete students.', code: 'PERMISSION_DENIED' });
     }
-    if (existing.role === 'admin') {
-      if (isStoredSuperAdmin(existing) && (await activeSuperAdminCount()) <= 1) {
-        return res.status(409).json({ error: 'The final active Super Administrator cannot be deleted.' });
+    let finalAdminViolation = false;
+    await withTransaction(async tx => {
+      await tx.query("SELECT pg_advisory_xact_lock(hashtext('ai-club-active-super-admin-invariant'))");
+      if (isActiveStoredSuperAdmin(existing)) {
+        const active = await tx.queryOne("SELECT count(*)::int AS count FROM users WHERE role='admin' AND status='active' AND permissions @> $1::jsonb",[JSON.stringify([PERMISSIONS.SUPER_ADMIN])]);
+        if (Number(active?.count) <= 1) { finalAdminViolation = true; return; }
       }
-    }
-    await query('DELETE FROM users WHERE id = $1', [req.params.id]);
-    await audit(req.user.id, 'user.deleted', 'user', req.params.id, { memberId: existing.member_id });
+      await tx.query('DELETE FROM users WHERE id = $1', [req.params.id]);
+      await audit(req.user.id, 'user.deleted', 'user', req.params.id, { memberId: existing.member_id },tx);
+    });
+    if (finalAdminViolation) return res.status(409).json({ error: 'The final active Super Administrator cannot be deleted.' });
     res.status(204).end();
   } catch (error) {
     next(error);
@@ -672,7 +746,47 @@ router.get('/settings', requirePermission(PERMISSIONS.MANAGE_SETTINGS), async (r
 
 router.put('/settings/:key', requirePermission(PERMISSIONS.MANAGE_SETTINGS), async (req, res, next) => {
   try {
+    const key=String(req.params.key || '');
+    if (!/^[a-z][a-z0-9_.-]{1,99}$/.test(key) || /(password|secret|smtp|session|token|credential|private.?key)/i.test(key) || !settingValueTypes.has(key)) {
+      return res.status(400).json({error:'Invalid settings key. Secrets must remain in server environment configuration.'});
+    }
     const input = settingSchema.parse(req.body);
+    const value=input.value;
+    const expectedType=settingValueTypes.get(key);
+    if ((expectedType==='boolean'&&typeof value!=='boolean') || (expectedType==='array'&&!Array.isArray(value)) || (expectedType==='string'&&typeof value!=='string')) {
+      return res.status(400).json({error:'This setting has an invalid value type.'});
+    }
+    if (expectedType==='array'&&value.length>12) return res.status(400).json({error:'Settings arrays can contain at most 12 entries.'});
+    if (/(\.enabled|registration\.enabled|news\.enabled)$/.test(key) && typeof value !== 'boolean') {
+      return res.status(400).json({error:'This setting must be true or false.'});
+    }
+    if (typeof value === 'string' && value.length > 4000) return res.status(400).json({error:'Setting value is too long.'});
+    if (/\.email$/.test(key) && value && (typeof value !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))) {
+      return res.status(400).json({error:'Enter a valid email address.'});
+    }
+    if (/(\.url|\.image|\.logo|\.favicon|canonicalBase)$/.test(key) && value) {
+      if (typeof value !== 'string' || !(value.startsWith('/') && !value.startsWith('//')) && !/^https:\/\//i.test(value)) {
+        return res.status(400).json({error:'Enter a safe HTTPS URL or same-site path.'});
+      }
+    }
+    if (/^(navigation\.items|footer\.quickLinks)$/.test(key)) {
+      const allowedPaths=new Set(['/','/gallery','/news','/about','/events','/achievements','/guests','/contact','/chat','/login']);
+      if (!Array.isArray(value) || value.length > 12 || value.some(item=>!item||typeof item.label!=='string'||item.label.trim().length<1||item.label.length>40||!allowedPaths.has(item.to))) {
+        return res.status(400).json({error:'Links must be a JSON array with approved same-site routes.'});
+      }
+    }
+    if (key==='footer.socialLinks') {
+      if (!Array.isArray(value) || value.length > 8 || value.some(item=>{
+        try { return !item||typeof item.label!=='string'||item.label.trim().length<1||item.label.length>40||new URL(item.url).protocol!=='https:'; }
+        catch { return true; }
+      })) return res.status(400).json({error:'Social links must use HTTPS URLs and have a label.'});
+    }
+    if(key==='gallery.defaultVisibility'&&!['PUBLIC','STUDENTS_ONLY','BOTH','PRIVATE'].includes(value)) return res.status(400).json({error:'Choose an allowed gallery visibility.'});
+    if(key==='branding.themeColor'&&!/^#[0-9a-f]{6}$/i.test(value)) return res.status(400).json({error:'Theme color must be a six-digit hexadecimal value.'});
+    if(key==='site.timezone'){
+      try{new Intl.DateTimeFormat('en-US',{timeZone:value});}
+      catch{return res.status(400).json({error:'Enter a supported timezone.'});}
+    }
     const time = now();
     await withTransaction(async tx => {
     await tx.query(
@@ -714,6 +828,12 @@ const achievementSchema = z.object({
   studentIds: z.array(z.object({ id: z.string(), role: z.string().trim().max(100).optional().default('member') })).max(100).optional().default([]),
 });
 
+async function cmsFileWithKind(fileId, allowedKinds) {
+  if (!fileId) return true;
+  const file = await queryOne("SELECT id,kind,purpose FROM files WHERE id=$1 AND purpose='cms'", [fileId]);
+  return Boolean(file && allowedKinds.includes(file.kind));
+}
+
 router.get('/achievements', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
   try {
     const items = await queryRows(
@@ -735,6 +855,9 @@ router.get('/achievements', requirePermission(PERMISSIONS.CONTENT_SITE), async (
 router.post('/achievements', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
   try {
     const input = achievementSchema.parse(req.body);
+    if (!(await cmsFileWithKind(input.fileId, ['image'])) || !(await cmsFileWithKind(input.certificateFileId, ['image','document']))) {
+      return res.status(400).json({ error:'Choose a valid CMS image and certificate file.' });
+    }
     const id = crypto.randomUUID();
     const time = now();
     await withTransaction(async (tx) => {
@@ -749,6 +872,7 @@ router.post('/achievements', requirePermission(PERMISSIONS.CONTENT_SITE), async 
       for (const s of input.studentIds) {
         await tx.query('INSERT INTO achievement_students (achievement_id,student_id,role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',[id,s.id,s.role]);
       }
+      await syncCmsFileVisibility(input.fileId,tx);
       await audit(req.user.id,'achievement.created','achievement',id,{title:input.title,status:input.status},tx);
     });
     res.status(201).json({ id });
@@ -758,7 +882,10 @@ router.post('/achievements', requirePermission(PERMISSIONS.CONTENT_SITE), async 
 router.put('/achievements/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
   try {
     const input = achievementSchema.parse(req.body);
-    const existing = await queryOne('SELECT id FROM achievements WHERE id = $1', [req.params.id]);
+    if (!(await cmsFileWithKind(input.fileId, ['image'])) || !(await cmsFileWithKind(input.certificateFileId, ['image','document']))) {
+      return res.status(400).json({ error:'Choose a valid CMS image and certificate file.' });
+    }
+    const existing = await queryOne('SELECT id,file_id FROM achievements WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Achievement not found.' });
     const time = now();
     await withTransaction(async (tx) => {
@@ -774,6 +901,8 @@ router.put('/achievements/:id', requirePermission(PERMISSIONS.CONTENT_SITE), asy
       for (const s of input.studentIds) {
         await tx.query('INSERT INTO achievement_students (achievement_id,student_id,role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',[req.params.id,s.id,s.role]);
       }
+      await syncCmsFileVisibility(existing.file_id,tx);
+      await syncCmsFileVisibility(input.fileId,tx);
       await audit(req.user.id,'achievement.updated','achievement',req.params.id,{title:input.title,status:input.status},tx);
     });
     res.json({ ok: true });
@@ -782,10 +911,13 @@ router.put('/achievements/:id', requirePermission(PERMISSIONS.CONTENT_SITE), asy
 
 router.delete('/achievements/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
   try {
-    const existing = await queryOne('SELECT id FROM achievements WHERE id = $1', [req.params.id]);
+    const existing = await queryOne('SELECT id,file_id FROM achievements WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Achievement not found.' });
-    await query('DELETE FROM achievements WHERE id = $1', [req.params.id]);
-    await audit(req.user.id,'achievement.deleted','achievement',req.params.id);
+    await withTransaction(async tx => {
+      await tx.query('DELETE FROM achievements WHERE id = $1', [req.params.id]);
+      await syncCmsFileVisibility(existing.file_id,tx);
+      await audit(req.user.id,'achievement.deleted','achievement',req.params.id,{},tx);
+    });
     res.status(204).end();
   } catch (error) { next(error); }
 });
@@ -819,6 +951,7 @@ router.get('/guests', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, r
 router.post('/guests', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
   try {
     const input = guestSchema.parse(req.body);
+    if (!(await cmsFileWithKind(input.photoFileId, ['image']))) return res.status(400).json({ error:'Choose a valid CMS photograph.' });
     const id = crypto.randomUUID();
     const time = now();
     await withTransaction(async (tx) => {
@@ -828,6 +961,7 @@ router.post('/guests', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, 
         [id,input.name,input.designation,input.organization,input.bio,input.eventName,input.eventDate||null,
          input.photoFileId||null,input.isPublic,input.status,input.sortOrder,time,req.user.id]
       );
+      await syncCmsFileVisibility(input.photoFileId,tx);
       await audit(req.user.id,'guest.created','guest',id,{name:input.name,status:input.status},tx);
     });
     res.status(201).json({ id });
@@ -837,7 +971,8 @@ router.post('/guests', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, 
 router.put('/guests/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
   try {
     const input = guestSchema.parse(req.body);
-    const existing = await queryOne('SELECT id FROM guests WHERE id = $1', [req.params.id]);
+    if (!(await cmsFileWithKind(input.photoFileId, ['image']))) return res.status(400).json({ error:'Choose a valid CMS photograph.' });
+    const existing = await queryOne('SELECT id,photo_file_id FROM guests WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Guest not found.' });
     const time = now();
     await withTransaction(async (tx) => {
@@ -847,6 +982,8 @@ router.put('/guests/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (re
         [input.name,input.designation,input.organization,input.bio,input.eventName,input.eventDate||null,
          input.photoFileId||null,input.isPublic,input.status,input.sortOrder,time,req.user.id,req.params.id]
       );
+      await syncCmsFileVisibility(existing.photo_file_id,tx);
+      await syncCmsFileVisibility(input.photoFileId,tx);
       await audit(req.user.id,'guest.updated','guest',req.params.id,{name:input.name,status:input.status},tx);
     });
     res.json({ ok: true });
@@ -855,10 +992,13 @@ router.put('/guests/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (re
 
 router.delete('/guests/:id', requirePermission(PERMISSIONS.CONTENT_SITE), async (req, res, next) => {
   try {
-    const existing = await queryOne('SELECT id FROM guests WHERE id = $1', [req.params.id]);
+    const existing = await queryOne('SELECT id,photo_file_id FROM guests WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Guest not found.' });
-    await query('DELETE FROM guests WHERE id = $1', [req.params.id]);
-    await audit(req.user.id,'guest.deleted','guest',req.params.id);
+    await withTransaction(async tx => {
+      await tx.query('DELETE FROM guests WHERE id = $1', [req.params.id]);
+      await syncCmsFileVisibility(existing.photo_file_id,tx);
+      await audit(req.user.id,'guest.deleted','guest',req.params.id,{},tx);
+    });
     res.status(204).end();
   } catch (error) { next(error); }
 });
@@ -873,11 +1013,22 @@ router.get('/activity-logs', requirePermission(PERMISSIONS.READ_AUDIT), async (r
     const search = req.query.search ? String(req.query.search).trim() : '';
     const action = req.query.action ? String(req.query.action).trim() : '';
     const actorId = req.query.actor_id ? String(req.query.actor_id).trim() : '';
+    const moduleName = req.query.module ? String(req.query.module).trim() : '';
+    const status = req.query.status ? String(req.query.status).trim() : '';
+    const from = req.query.from ? String(req.query.from).trim() : '';
+    const to = req.query.to ? String(req.query.to).trim() : '';
+    const validDate=value=>!value||(/^\d{4}-\d{2}-\d{2}$/.test(value)&&!Number.isNaN(Date.parse(`${value}T00:00:00Z`)));
+    if(!validDate(from)||!validDate(to)||from&&to&&from>to) return res.status(400).json({error:'Enter a valid ordered date range.'});
+    if(status&&!['success','failure','blocked'].includes(status)) return res.status(400).json({error:'Invalid audit status filter.'});
     const filters = [];
     const values = [];
-    if (search) { values.push(`%${search}%`); filters.push(`(a.action ILIKE $${values.length} OR u.name ILIKE $${values.length} OR a.resource_id ILIKE $${values.length})`); }
+    if (search) { values.push(`%${search}%`); filters.push(`(a.action ILIKE $${values.length} OR u.name ILIKE $${values.length} OR a.entity_id ILIKE $${values.length})`); }
     if (action) { values.push(action); filters.push(`a.action = $${values.length}`); }
     if (actorId) { values.push(actorId); filters.push(`a.actor_id = $${values.length}`); }
+    if (moduleName) { values.push(moduleName); filters.push(`a.entity_type = $${values.length}`); }
+    if (status) { values.push(status); filters.push(`a.status = $${values.length}`); }
+    if (from) { values.push(from); filters.push(`a.created_at >= $${values.length}::date`); }
+    if (to) { values.push(to); filters.push(`a.created_at < ($${values.length}::date + INTERVAL '1 day')`); }
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
     const countRow = await queryOne(`SELECT count(*)::int AS total FROM activity_logs a LEFT JOIN users u ON u.id = a.actor_id ${where}`, values);
     values.push(limit, offset);
@@ -900,13 +1051,12 @@ function isStoredSuperAdmin(user) {
   return user?.role === 'admin' && json(user.permissions, []).includes(PERMISSIONS.SUPER_ADMIN);
 }
 
-function willRemainActiveSuperAdmin(input) {
-  return input.role === 'admin' && input.status === 'active' && input.permissions.includes(PERMISSIONS.SUPER_ADMIN);
+function isActiveStoredSuperAdmin(user) {
+  return isStoredSuperAdmin(user) && user?.status === 'active';
 }
 
-async function activeSuperAdminCount() {
-  const rows = await queryRows("SELECT role, status, permissions FROM users WHERE role = 'admin' AND status = 'active'");
-  return rows.filter(isStoredSuperAdmin).length;
+function willRemainActiveSuperAdmin(input) {
+  return input.role === 'admin' && input.status === 'active' && input.permissions.includes(PERMISSIONS.SUPER_ADMIN);
 }
 
 router.use((error, req, res, next) => {

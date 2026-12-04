@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
-import { queryOne, queryRows, withTransaction, now, audit } from '../db.js';
+import { queryRows, withTransaction, now, audit } from '../db.js';
 import { requireAdmin, requirePermission } from '../auth.js';
 import { PERMISSIONS } from '../permissions.js';
 import {

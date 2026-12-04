@@ -1,20 +1,56 @@
-import { BarChart3,ClipboardCheck,Bell,ClipboardList,Images,Trophy,Home,LayoutDashboard,LogOut,Menu,UserRound,UsersRound,MessagesSquare,ShieldCheck,Newspaper } from 'lucide-react';
+import { Activity,BarChart3,CalendarDays,ClipboardCheck,Bell,ClipboardList,FileStack,FolderKanban,Globe2,Home,Images,LayoutDashboard,LogOut,Menu,Megaphone,Newspaper,ScrollText,Settings,ShieldCheck,SlidersHorizontal,Trophy,UserRound,UsersRound,MessagesSquare } from 'lucide-react';
 import { useEffect,useRef,useState } from 'react';
 import { Link,useLocation,useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { hasPermission,PERMISSIONS } from '../../shared/permissions';
 import { useUnreadNotifications } from '../lib/useNotifications';
 import { useStudentAssessments } from '../lib/useStudentAssessments';
+import { usePublicSettings } from '../lib/useCms';
 import DashboardSheet from './DashboardSheet';
 import './Dashboard.css';
 
-const navigation = {
-  student:[['/student/dashboard','Overview',LayoutDashboard],['/student/community','Community',MessagesSquare],['/student/assessments','Assessments',ClipboardList],['/student/achievements','Achievements',Trophy],['/student/gallery','Gallery',Images],['/student/profile','My profile',UserRound]],
-  admin:[['/admin/dashboard','Overview',LayoutDashboard],['/notifications','Notifications',Bell],['/admin/news','News management',Newspaper,PERMISSIONS.CONTENT_NEWS],['/admin/community','Community',MessagesSquare],['/admin/moderation','Moderation',ShieldCheck,PERMISSIONS.MODERATE_COMMUNITY],['/admin/assessments','Assessments',ClipboardList],['/admin/analytics','Analytics & reports',BarChart3,[PERMISSIONS.MANAGE_ASSESSMENTS,PERMISSIONS.GRADE_ASSESSMENTS,PERMISSIONS.RELEASE_ASSESSMENTS]],['/admin/assessment-review','Assessment review',ClipboardCheck,[PERMISSIONS.MANAGE_ASSESSMENTS,PERMISSIONS.GRADE_ASSESSMENTS,PERMISSIONS.RELEASE_ASSESSMENTS]],['/admin/students','Students',UsersRound,PERMISSIONS.MANAGE_STUDENTS]],
-};
+const studentNavigation = [['/student/dashboard','Overview',LayoutDashboard],['/student/community','Community',MessagesSquare],['/student/assessments','Assessments',ClipboardList],['/student/achievements','Achievements',Trophy],['/student/gallery','Gallery',Images],['/student/news','News',Newspaper],['/student/profile','My profile',UserRound]];
+const adminGroups = [
+  { label:'Dashboard', items:[['/admin/dashboard','Overview',LayoutDashboard],['/admin/system-health','System Health',Activity]] },
+  { label:'Website Management', items:[
+    ['/admin/content','Site Content',Globe2,[PERMISSIONS.CONTENT_SITE,PERMISSIONS.CONTENT_ABOUT,PERMISSIONS.CONTENT_GALLERY,PERMISSIONS.CONTENT_NEWS]],
+    ['/admin/events','Events',CalendarDays,PERMISSIONS.CONTENT_SITE],
+    ['/admin/news','News Management',Newspaper,PERMISSIONS.CONTENT_NEWS],
+    ['/admin/gallery','Gallery and Albums',Images,PERMISSIONS.CONTENT_GALLERY],
+    ['/admin/achievements','Achievements',Trophy,PERMISSIONS.CONTENT_SITE],
+    ['/admin/guests','Guests',UserRound,PERMISSIONS.CONTENT_SITE],
+    ['/admin/projects','Projects',FolderKanban,PERMISSIONS.CONTENT_SITE],
+    ['/admin/announcements','Announcements',Megaphone,PERMISSIONS.CONTENT_SITE],
+    ['/admin/contact','Contact Details',Globe2,PERMISSIONS.MANAGE_SETTINGS],
+    ['/admin/navigation-footer','Navigation and Footer',SlidersHorizontal,PERMISSIONS.MANAGE_SETTINGS],
+    ['/admin/website-preview','Website Preview',Globe2,[PERMISSIONS.CONTENT_SITE,PERMISSIONS.CONTENT_ABOUT,PERMISSIONS.CONTENT_GALLERY,PERMISSIONS.CONTENT_NEWS]],
+  ] },
+  { label:'Academic Management', items:[
+    ['/admin/students','Students',UsersRound,PERMISSIONS.MANAGE_STUDENTS],
+    ['/admin/assessments','Assessments',ClipboardList,[PERMISSIONS.MANAGE_ASSESSMENTS,PERMISSIONS.GRADE_ASSESSMENTS,PERMISSIONS.RELEASE_ASSESSMENTS]],
+    ['/admin/assessments','Question Bank',ClipboardList,PERMISSIONS.MANAGE_ASSESSMENTS],
+    ['/admin/assessment-review','Assessment Review',ClipboardCheck,[PERMISSIONS.MANAGE_ASSESSMENTS,PERMISSIONS.GRADE_ASSESSMENTS,PERMISSIONS.RELEASE_ASSESSMENTS]],
+    ['/admin/analytics','Analytics',BarChart3,[PERMISSIONS.MANAGE_ASSESSMENTS,PERMISSIONS.GRADE_ASSESSMENTS,PERMISSIONS.RELEASE_ASSESSMENTS]],
+    ['/admin/analytics','Results and Reports',BarChart3,[PERMISSIONS.MANAGE_ASSESSMENTS,PERMISSIONS.GRADE_ASSESSMENTS,PERMISSIONS.RELEASE_ASSESSMENTS]],
+  ] },
+  { label:'Community Management', items:[
+    ['/admin/community','Community',MessagesSquare],
+    ['/admin/moderation','Moderation',ShieldCheck,PERMISSIONS.MODERATE_COMMUNITY],
+    ['/admin/moderation','Reports',ShieldCheck,PERMISSIONS.MODERATE_COMMUNITY],
+  ] },
+  { label:'Communication', items:[['/notifications','Notifications',Bell,PERMISSIONS.SEND_NOTIFICATIONS]] },
+  { label:'System Administration', items:[
+    ['/admin/admins','Admin Accounts',UsersRound,PERMISSIONS.SUPER_ADMIN],
+    ['/admin/roles','Roles and Permissions',ShieldCheck,PERMISSIONS.SUPER_ADMIN],
+    ['/admin/activity','Activity Logs',ScrollText,PERMISSIONS.READ_AUDIT],
+    ['/admin/files','File Manager',FileStack,[PERMISSIONS.CONTENT_SITE,PERMISSIONS.CONTENT_ABOUT,PERMISSIONS.CONTENT_GALLERY,PERMISSIONS.CONTENT_NEWS]],
+    ['/admin/settings','Site Settings',Settings,PERMISSIONS.MANAGE_SETTINGS],
+  ] },
+];
 
 export default function DashboardShell({ section='Overview',children }) {
   const { session,signOut } = useAuth();
+  const settings=usePublicSettings();
   const { unread } = useUnreadNotifications(session?.id);
   const role = session?.role || 'student';
   const {items:availableAssessments,loading:assessmentsLoading,error:assessmentsError}=useStudentAssessments(role==='student');
@@ -33,7 +69,10 @@ export default function DashboardShell({ section='Overview',children }) {
     await signOut();
     navigate('/login',{ replace:true });
   }
-  const sidebarProps = { role,session,unread,pathname:location.pathname,logout,onNavigate:() => setMenuOpen(false),showAssessments,assessmentsLoading };
+  const configuredLogo=typeof settings['branding.dashboardLogo']==='string'?settings['branding.dashboardLogo']:'';
+  const brandLogo=configuredLogo.startsWith('/')&&!configuredLogo.startsWith('//')?configuredLogo:'/ai-club-new-logo.png';
+  const clubName=typeof settings['club.name']==='string'&&settings['club.name'].trim()?settings['club.name'].trim():'AI CLUB';
+  const sidebarProps = { role,session,unread,pathname:location.pathname,logout,onNavigate:() => setMenuOpen(false),showAssessments,assessmentsLoading,brandLogo,clubName };
   return <div className={`dash-app dash-app--${role}`}>
     <a className="dash-skip" href="#workspace-content">Skip to workspace</a>
     <aside className="dash-sidebar"><SidebarContent {...sidebarProps}/></aside>
@@ -50,13 +89,28 @@ export default function DashboardShell({ section='Overview',children }) {
   </div>;
 }
 
-function SidebarContent({ role,session,unread,pathname,logout,onNavigate,showAssessments,assessmentsLoading }) {
+function SidebarContent({ role,session,unread,pathname,logout,onNavigate,showAssessments,assessmentsLoading,brandLogo,clubName }) {
+  const active = to => pathname === to || pathname.startsWith(`${to}/`);
+  const permitted = permission => !permission || (Array.isArray(permission)
+    ? permission.some(item => hasPermission(session,item))
+    : hasPermission(session,permission));
+  const renderLink = ([to,label,Icon,permission]) => {
+    if (!permitted(permission) || !(to!=='/student/assessments'||showAssessments)) return null;
+    const selected = active(to);
+    return <Link key={`${to}-${label}`} to={to} aria-current={selected ? 'page' : undefined} className={selected ? 'active' : ''} onClick={onNavigate}><Icon size={18} aria-hidden="true"/><span>{label}</span>{label==='Notifications'&&unread>0&&<span className="dash-notification-count">{unread>99?'99+':unread}</span>}</Link>;
+  };
   return <>
-    <Link to={role === 'admin' ? '/admin/dashboard' : '/student/dashboard'} className="dash-brand" onClick={onNavigate}><img src="/ai-club-new-logo.png" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = "/ai-club-emblem.png"; }} alt=""/><span><strong>AI CLUB</strong><small>{role === 'admin' ? 'ADMINISTRATION' : 'STUDENT PORTAL'}</small></span></Link>
-    <nav aria-label={role === 'admin' ? 'Administrator dashboard' : 'Student dashboard'}><span className="dash-nav-label">WORKSPACE</span>{navigation[role].filter(([to,,,permission]) => (to!=='/student/assessments'||showAssessments)&&(!permission||(Array.isArray(permission)?permission.some(p=>hasPermission(session,p)):hasPermission(session,permission)))).map(([to,label,Icon]) => {
-      const active = pathname === to || ((to.endsWith('/community') || to.endsWith('/analytics') || to.endsWith('/assessment-review') || to==='/student/assessments') && pathname.startsWith(to+'/'));
-      return <Link key={to} to={to} aria-current={active ? 'page' : undefined} className={active ? 'active' : ''} onClick={onNavigate}><Icon size={18} aria-hidden="true"/><span>{label}</span>{label==='Notifications'&&unread>0&&<span className="dash-notification-count">{unread>99?'99+':unread}</span>}</Link>;
-    })}{role==='student'&&assessmentsLoading&&<span className="dash-assessment-loading" role="status">Checking assessments...</span>}</nav>
+    <Link to={role === 'admin' ? '/admin/dashboard' : '/student/dashboard'} className="dash-brand" onClick={onNavigate}><img src={brandLogo} onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = "/ai-club-emblem.png"; }} alt=""/><span><strong>{clubName}</strong><small>{role === 'admin' ? 'ADMINISTRATION' : 'STUDENT PORTAL'}</small></span></Link>
+    <nav aria-label={role === 'admin' ? 'Administrator dashboard' : 'Student dashboard'}>
+      {role==='admin' ? adminGroups.map(group => {
+        const visible = group.items.filter(item => permitted(item[3]));
+        if (!visible.length) return null;
+        return <details className="dash-nav-group" key={group.label} open={visible.some(item => active(item[0]))}>
+          <summary>{group.label}</summary>
+          <div>{visible.map(renderLink)}</div>
+        </details>;
+      }) : <><span className="dash-nav-label">WORKSPACE</span>{studentNavigation.map(renderLink)}{assessmentsLoading&&<span className="dash-assessment-loading" role="status">Checking assessments...</span>}</>}
+    </nav>
     <div className="dash-sidebar__bottom"><div className="dash-sidebar__identity"><span className="dash-nav-label">{role === 'admin' ? 'ADMINISTRATOR' : 'STUDENT MEMBER'}</span><strong>{session?.member_id}</strong></div><Link to="/" onClick={onNavigate}><Home size={17} aria-hidden="true"/> Public website</Link><button onClick={logout}><LogOut size={17} aria-hidden="true"/> Sign out</button></div>
   </>;
 }

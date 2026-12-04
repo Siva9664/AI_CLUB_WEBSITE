@@ -2,7 +2,7 @@ import { useEffect,useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus,Search,ShieldCheck,MessagesSquare,ArrowUpRight,LockKeyhole } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { api } from '../lib/api';
 import { hasPermission,PERMISSIONS } from '../../shared/permissions';
 import { PostCard,PostEditor } from '../components/CommunityComponents';

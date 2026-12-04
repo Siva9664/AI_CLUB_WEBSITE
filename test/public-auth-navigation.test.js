@@ -31,7 +31,7 @@ test('already authenticated members bypass the login form', () => {
 });
 
 test('public notifications remain mounted on every public route', () => {
-  assert.match(app, /!standalone && <><Navbar\/><SiteAnnouncement\/><\/>/);
+  assert.match(app, /!standalone && !maintenance && <><Navbar\/><SiteAnnouncement\/><\/>/);
   const banner = fs.readFileSync(new URL('../src/components/SiteAnnouncement.jsx', import.meta.url), 'utf8');
   assert.match(banner, /announcement\.enabled/);
   assert.match(banner, /announcement\.text/);

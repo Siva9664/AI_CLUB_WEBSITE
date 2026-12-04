@@ -7,18 +7,18 @@ test('production readiness requires exact complete PostgreSQL migration history 
  const database=await PGlite.create();
  try{
   const migrations=loadPostgresMigrations();
-  assert.deepEqual(migrations.map(m=>m.version),Array.from({length:12},(_,i)=>i+1));
+  assert.deepEqual(migrations.map(m=>m.version),Array.from({length:14},(_,i)=>i+1));
   await database.exec('CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,name TEXT NOT NULL,checksum TEXT NOT NULL)');
   for(const m of migrations.slice(0,3))await database.query('INSERT INTO schema_migrations VALUES ($1,$2,$3)',[m.version,m.name,m.checksum]);
   await assert.rejects(()=>verifyPostgresMigrationHistory(database),/migration history differs/);
   for(const m of migrations.slice(3))await database.query('INSERT INTO schema_migrations VALUES ($1,$2,$3)',[m.version,m.name,m.checksum]);
   const before=(await database.query('SELECT * FROM schema_migrations ORDER BY version')).rows;
-  assert.deepEqual(await verifyPostgresMigrationHistory(database),{version:12,count:12});
+  assert.deepEqual(await verifyPostgresMigrationHistory(database),{version:14,count:14});
   assert.deepEqual((await database.query('SELECT * FROM schema_migrations ORDER BY version')).rows,before);
-  await database.query("UPDATE schema_migrations SET checksum='invalid' WHERE version=12");
+  await database.query("UPDATE schema_migrations SET checksum='invalid' WHERE version=14");
   await assert.rejects(()=>verifyPostgresMigrationHistory(database),/migration history differs/);
-  await database.query('UPDATE schema_migrations SET checksum=$1 WHERE version=12',[migrations.at(-1).checksum]);
-  await database.query("INSERT INTO schema_migrations VALUES(13,'future','future')");
+  await database.query('UPDATE schema_migrations SET checksum=$1 WHERE version=14',[migrations.at(-1).checksum]);
+  await database.query("INSERT INTO schema_migrations VALUES(15,'future','future')");
   await assert.rejects(()=>verifyPostgresMigrationHistory(database),/migration history differs/);
  }finally{await database.close();}
 });

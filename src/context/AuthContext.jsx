@@ -1,7 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, clearClientCsrfToken } from '../lib/api';
-
-const AuthContext = createContext(null);
+import { AuthContext } from './auth-context';
 
 // Render's free preview can take time to wake up. A temporary network error
 // must not be confused with a wrong password or an expired saved session.
@@ -77,10 +76,4 @@ export function AuthProvider({ children }) {
     session,loading,connectionError,signIn,signOut,changePassword,refreshSession,
   }),[session,loading,connectionError,signIn,signOut,changePassword,refreshSession]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth() {
-  const value=useContext(AuthContext);
-  if(!value)throw new Error('useAuth must be used inside AuthProvider');
-  return value;
 }

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowUp,ArrowDown,MessageSquare,Pin,Lock,ImagePlus,Trash2,ChevronUp,ChevronDown,ExternalLink,Flag,ShieldCheck,Pencil } from 'lucide-react';
 import DashboardSheet from './DashboardSheet';
 import { api } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { communityPath,COMMUNITY_TAGS } from '../lib/community';
 
 export function Byline({author,createdAt,editedAt}){

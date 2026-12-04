@@ -9,9 +9,10 @@ const css=fs.readFileSync(new URL('../src/components/Dashboard.css',import.meta.
 const notifications=fs.readFileSync(new URL('../src/lib/useNotifications.js',import.meta.url),'utf8');
 const achievementsPage=fs.readFileSync(new URL('../src/pages/StudentAchievementsPage.jsx',import.meta.url),'utf8');
 const studentGalleryPage=fs.readFileSync(new URL('../src/pages/StudentGalleryPage.jsx',import.meta.url),'utf8');
+const studentNewsPage=fs.readFileSync(new URL('../src/pages/StudentNewsPage.jsx',import.meta.url),'utf8');
 
-test('student sidebar keeps the six requested sections without notifications or directory',()=>{
-  const student=shell.match(/student:\[(.*?)\],\s*admin:/s)?.[1];
+test('student sidebar keeps the requested sections without notifications or directory',()=>{
+  const student=shell.match(/const studentNavigation = \[(.*?)\];/s)?.[1];
   assert.ok(student,'Student navigation is defined');
   assert.deepEqual(Array.from(student.matchAll(/\['([^']+)','([^']+)'/g),x=>[x[1],x[2]]),[
     ['/student/dashboard','Overview'],
@@ -19,23 +20,29 @@ test('student sidebar keeps the six requested sections without notifications or 
     ['/student/assessments','Assessments'],
     ['/student/achievements','Achievements'],
     ['/student/gallery','Gallery'],
+    ['/student/news','News'],
     ['/student/profile','My profile'],
   ]);
   assert.doesNotMatch(student,/['"]Notifications['"]|['"]Member directory['"]/);
   assert.match(app,/<Route path="\/student\/achievements" element=\{<ProtectedRoute role="student"><StudentAchievementsPage/);
   assert.match(app,/<Route path="\/student\/gallery" element=\{<ProtectedRoute role="student"><StudentGalleryPage/);
+  assert.match(app,/<Route path="\/student\/news" element=\{<ProtectedRoute role="student"><StudentNewsPage/);
   assert.match(app,/<Route path="\/student\/members\/\*" element=\{<ProtectedRoute role="student"><Navigate to="\/student\/dashboard" replace \/><\/ProtectedRoute>\} \/>/);
   assert.doesNotMatch(app,/MemberDirectoryPage|MemberProfilePage|\/admin\/members/);
-  assert.match(shell,/admin:\[.*\['\/notifications','Notifications',Bell\]/);
+  assert.match(shell,/\['\/notifications','Notifications',Bell,PERMISSIONS\.SEND_NOTIFICATIONS\]/);
 });
 
-test('student achievements and gallery are two independent protected pages',()=>{
+test('student achievements, gallery and news are protected data-backed pages',()=>{
   assert.match(achievementsPage,/<DashboardShell section="Achievements">/);
   assert.match(studentGalleryPage,/<DashboardShell section="Gallery">/);
-  assert.match(achievementsPage,/No student achievements yet/);
-  assert.match(studentGalleryPage,/No student gallery photos yet/);
-  for (const page of [achievementsPage,studentGalleryPage]) {
-    assert.doesNotMatch(page,/<GalleryPage|from ['"]\.\/GalleryPage|Navigate|usePublishedContent|\/api\/public\/|\/gallery\?tab=/);
+  assert.match(studentNewsPage,/<DashboardShell section="News">/);
+  assert.match(achievementsPage,/No published achievements yet/);
+  assert.match(studentGalleryPage,/No published gallery photos yet/);
+  assert.match(achievementsPage,/\/api\/students\/achievements/);
+  assert.match(studentGalleryPage,/\/api\/public\/gallery/);
+  assert.match(studentNewsPage,/useNews\(\{filter,search,archived:false\}\)/);
+  for (const page of [achievementsPage,studentGalleryPage,studentNewsPage]) {
+    assert.doesNotMatch(page,/<GalleryPage|from ['"]\.\/GalleryPage|Navigate|usePublishedContent|\/gallery\?tab=/);
   }
   assert.match(app,/<Route path="\/gallery" element=\{<GalleryPage/);
 });

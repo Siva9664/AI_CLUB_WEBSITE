@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { pool, query, queryRows, withTransaction, closePool } from '../pg.js';
+import { withTransaction } from '../pg.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverDir = path.resolve(here, '..');
@@ -115,7 +115,6 @@ export async function restoreDatabase(filePath) {
 
   if(!tables||ORDERED_TABLES.some(t=>!Array.isArray(tables[t])||tables[t].length!==envelope.tableCounts?.[t])||Object.keys(tables).some(t=>!ORDERED_TABLES.includes(t)))throw Error('Incomplete backup table coverage; refusing restore.');
   // Restore within transaction with rollback guarantee
-  const reversedTables = [...ORDERED_TABLES].reverse();
   const restoreReport = {};
 
   await withTransaction(async (tx) => {

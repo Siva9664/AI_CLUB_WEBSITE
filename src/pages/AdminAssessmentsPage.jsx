@@ -2,14 +2,17 @@ import { ArrowRight,BookOpen,CheckCircle2,ChevronLeft,ClipboardList,FileSpreadsh
 import { useCallback,useEffect,useMemo,useState } from 'react';
 import DashboardShell from '../components/DashboardShell';
 import {Link} from 'react-router-dom';
-import AssessmentStudentSelector,{emptyAssignment} from '../components/AssessmentStudentSelector';
+import AssessmentStudentSelector from '../components/AssessmentStudentSelector';
+import { emptyAssignment } from '../lib/assessment-assignment';
+import { scheduleAfterEffect } from '../lib/scheduleAfterEffect';
 import { api } from '../lib/api';
 import { PageHead,StateMessage } from './StudentDashboardPage';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { hasPermission,PERMISSIONS } from '../../shared/permissions';
 import './Assessments.css';
 
 const blankBank={ title:'',description:'',academicYear:'',batch:'' };
+const NO_ITEMS=Object.freeze([]);
 const blankQuestion={ kind:'mcq',prompt:'',options:['','','',''],correctOption:0,correctOptions:[],modelAnswer:'',points:1,negativePoints:0,language:'',externalUrl:'',subject:'',topic:'',difficulty:'MEDIUM',explanation:'' };
 const types=[['mcq','MCQ'],['multiple_select','Multiple select'],['true_false','True / False'],['short_answer','Short answer'],['descriptive','Descriptive'],['coding','Coding']];
 const blankAssessment={ title:'',description:'',instructions:'',kind:'mcq',bankId:'',questionCount:1,
@@ -42,8 +45,8 @@ export default function AdminAssessmentsPage() {
   const [filters,setFilters]=useState({search:'',kind:'',status:'',year:'',batch:''});
   const [banks,setBanks]=useState([]),[assessments,setAssessments]=useState([]);
   const [bank,setBank]=useState(blankBank),[activeBank,setActiveBank]=useState('');
-  const [questions,setQuestions]=useState([]),[approvedQuestions,setApprovedQuestions]=useState([]),[question,setQuestion]=useState(blankQuestion),[editQuestion,setEditQuestion]=useState('');
-  const [questionFilters,setQuestionFilters]=useState({search:'',difficulty:'',reviewStatus:'',subject:'',topic:''}),[questionPage,setQuestionPage]=useState(1),[questionMeta,setQuestionMeta]=useState({total:0,pages:1}),[selectedReview,setSelectedReview]=useState([]);
+  const [questionState,setQuestionState]=useState({bankId:'',items:[],approved:[],meta:{total:0,pages:1}}),[question,setQuestion]=useState(blankQuestion),[editQuestion,setEditQuestion]=useState('');
+  const [questionFilters,setQuestionFilters]=useState({search:'',difficulty:'',reviewStatus:'',subject:'',topic:''}),[questionPage,setQuestionPage]=useState(1),[selectedReview,setSelectedReview]=useState([]);
   const [questionRefresh,setQuestionRefresh]=useState(0);
   const [questionHistory,setQuestionHistory]=useState(null);
   const [form,setForm]=useState(blankAssessment),[editAssessment,setEditAssessment]=useState('');
@@ -56,6 +59,9 @@ export default function AdminAssessmentsPage() {
   const [error,setError]=useState('');
   const update=(setter,key,value)=>setter(current=>({ ...current,[key]:value }));
   const activeBankData=useMemo(()=>banks.find(item=>item.id===activeBank),[banks,activeBank]);
+  const questions=questionState.bankId===activeBank?questionState.items:NO_ITEMS;
+  const approvedQuestions=questionState.bankId===activeBank?questionState.approved:NO_ITEMS;
+  const questionMeta=questionState.bankId===activeBank?questionState.meta:{total:0,pages:1};
   const filteredAssessments=useMemo(()=>assessments.filter(a=>
     (!filters.search||a.title.toLowerCase().includes(filters.search.toLowerCase())) &&
     (!filters.kind||a.kind===filters.kind) && (!filters.status||displayStatus(a)===filters.status) &&
@@ -70,21 +76,20 @@ export default function AdminAssessmentsPage() {
     return sum+count*per;
   },0):chosenQuestions.reduce((sum,q)=>sum+Number(form.questionMarkOverrides?.[q.id]??(form.pointsMode==='custom'?q.points:form.pointsMode==='equal'?Number(form.totalPoints)/Math.max(1,Number(form.questionCount)):({EASY:form.marksEasy,MEDIUM:form.marksMedium,HARD:form.marksHard})[q.difficulty])),0);
   const exactDistribution=Number(form.easyCount||0)+Number(form.mediumCount||0)+Number(form.hardCount||0)===Number(form.questionCount);
-  useEffect(()=>{if(['custom','difficulty'].includes(form.pointsMode))setForm(current=>current.totalPoints===Math.round(calculatedTotal*100)/100?current:{...current,totalPoints:Math.round(calculatedTotal*100)/100});},[form.pointsMode,calculatedTotal]);
+  const totalPointsValue=['custom','difficulty'].includes(form.pointsMode)?Math.round(calculatedTotal*100)/100:Number(form.totalPoints);
   const load=useCallback(async()=> {
-    setLoading(true);
     try {
       const [b,a]=await Promise.all([api('/api/assessments/admin/banks'),api('/api/assessments/admin')]);
       setBanks(b.items);setAssessments(a.items);setError('');
     } catch(cause) { setError(cause.message); }
     finally { setLoading(false); }
   },[]);
-  useEffect(()=>{ load(); },[load]);
+  useEffect(()=>scheduleAfterEffect(load),[load]);
   useEffect(()=>{
     let active=true;
-    if (!activeBank) { setQuestions([]);return; }
+    if (!activeBank) return undefined;
     const query=new URLSearchParams({...Object.fromEntries(Object.entries(questionFilters).filter(([,value])=>value)),page:String(questionPage),pageSize:'25'});
-    Promise.all([api('/api/assessments/admin/banks/'+activeBank+'/questions?'+query),api('/api/assessments/admin/banks/'+activeBank+'/approved-questions')]).then(([data,approved])=>{if(active){setQuestions(data.items);setQuestionMeta({total:data.total,pages:data.pages});setApprovedQuestions(approved.items);}}).catch(cause=>{if(active)setError(cause.message);});
+    Promise.all([api('/api/assessments/admin/banks/'+activeBank+'/questions?'+query),api('/api/assessments/admin/banks/'+activeBank+'/approved-questions')]).then(([data,approved])=>{if(active){setQuestionState({bankId:activeBank,items:data.items,meta:{total:data.total,pages:data.pages},approved:approved.items});}}).catch(cause=>{if(active)setError(cause.message);});
     return ()=>{active=false;};
   },[activeBank,questionFilters,questionPage,questionRefresh]);
   async function perform(action,success) {
@@ -170,7 +175,7 @@ export default function AdminAssessmentsPage() {
       setEditAssessment(result.id);setTab('assessments');
     },'Assessment draft saved. Publish it when ready.');
   }
-  function assessmentPayload(){return {...form,questionCount:Number(form.questionCount),totalPoints:Number(form.totalPoints),easyCount:Number(form.easyCount),mediumCount:Number(form.mediumCount),hardCount:Number(form.hardCount),marksEasy:Number(form.marksEasy),marksMedium:Number(form.marksMedium),marksHard:Number(form.marksHard),passingMarks:form.passingMarks===''?null:Number(form.passingMarks),passingPercentage:form.passingPercentage===''?null:Number(form.passingPercentage),durationMinutes:Number(form.durationMinutes),attemptLimit:Number(form.attemptLimit),startAt:dateIso(form.startAt),endAt:dateIso(form.endAt),eligibilityYear:selectBankYear(form.eligibilityYear)};}
+  function assessmentPayload(){return {...form,questionCount:Number(form.questionCount),totalPoints:totalPointsValue,easyCount:Number(form.easyCount),mediumCount:Number(form.mediumCount),hardCount:Number(form.hardCount),marksEasy:Number(form.marksEasy),marksMedium:Number(form.marksMedium),marksHard:Number(form.marksHard),passingMarks:form.passingMarks===''?null:Number(form.passingMarks),passingPercentage:form.passingPercentage===''?null:Number(form.passingPercentage),durationMinutes:Number(form.durationMinutes),attemptLimit:Number(form.attemptLimit),startAt:dateIso(form.startAt),endAt:dateIso(form.endAt),eligibilityYear:selectBankYear(form.eligibilityYear)};}
   async function previewAssessment(){setBusy(true);setError('');setAssessmentPreview(null);try{const result=await api('/api/assessments/admin/preview',{method:'POST',body:JSON.stringify(assessmentPayload())});setAssessmentPreview(result);}catch(cause){setError(cause.message);}finally{setBusy(false);}}
   async function operate(id,action) {
     const item=assessments.find(a=>a.id===id);
@@ -314,8 +319,8 @@ export default function AdminAssessmentsPage() {
         <Field title="Marks per Medium question"><input type="number" min="0.01" step="0.01" value={form.marksMedium} onChange={e=>update(setForm,'marksMedium',e.target.value)}/></Field>
         <Field title="Marks per Hard question"><input type="number" min="0.01" step="0.01" value={form.marksHard} onChange={e=>update(setForm,'marksHard',e.target.value)}/></Field>
         <Field title="Mark calculation"><select value={form.pointsMode} onChange={e=>update(setForm,'pointsMode',e.target.value)}><option value="difficulty">Difficulty marks</option><option value="equal">Equal marks across questions</option><option value="custom">Question-bank marks</option></select></Field>
-        <Field title="Total marks" help={form.pointsMode==='equal'?'Marks are divided evenly across all questions.':'Calculated from the configured difficulty marks or question marks.'}><input required type="number" step="0.01" min="0.01" value={form.pointsMode==='equal'?form.totalPoints:Math.round(calculatedTotal*100)/100} readOnly={form.pointsMode!=='equal'} onChange={e=>update(setForm,'totalPoints',e.target.value)}/></Field>
-        <Field title="Passing marks (optional)"><input type="number" min="0" step="0.01" max={form.totalPoints} value={form.passingMarks} onChange={e=>setForm(f=>({...f,passingMarks:e.target.value,passingPercentage:''}))}/></Field>
+        <Field title="Total marks" help={form.pointsMode==='equal'?'Marks are divided evenly across all questions.':'Calculated from the configured difficulty marks or question marks.'}><input required type="number" step="0.01" min="0.01" value={totalPointsValue} readOnly={form.pointsMode!=='equal'} onChange={e=>update(setForm,'totalPoints',e.target.value)}/></Field>
+        <Field title="Passing marks (optional)"><input type="number" min="0" step="0.01" max={totalPointsValue} value={form.passingMarks} onChange={e=>setForm(f=>({...f,passingMarks:e.target.value,passingPercentage:''}))}/></Field>
         <Field title="Passing percentage (optional)"><input type="number" min="0" max="100" step="0.01" value={form.passingPercentage} onChange={e=>setForm(f=>({...f,passingPercentage:e.target.value,passingMarks:''}))}/></Field>
         <div className="assessment-calculation"><span>Distribution check</span><strong>{form.easyCount} + {form.mediumCount} + {form.hardCount} = {Number(form.easyCount||0)+Number(form.mediumCount||0)+Number(form.hardCount||0)} / {form.questionCount}</strong><span>Approved pool</span><strong>{matchingQuestions.length} questions · Easy {matchingQuestions.filter(q=>q.difficulty==='EASY').length} · Medium {matchingQuestions.filter(q=>q.difficulty==='MEDIUM').length} · Hard {matchingQuestions.filter(q=>q.difficulty==='HARD').length}</strong><span>Fixed selection</span><strong>{chosenQuestions.length} questions · {Math.round(calculatedTotal*100)/100} marks</strong></div>
       </div>

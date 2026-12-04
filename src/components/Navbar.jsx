@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, ChevronDown, LayoutDashboard, LogOut, Menu, UserRound, X } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { workspacePath } from '../lib/auth-routing';
 import { useUnreadNotifications } from '../lib/useNotifications';
+import { safeInternalLinks,usePublicSettings } from '../lib/useCms';
 import useHeroEntrance from './useHeroEntrance';
 import './PublicAccount.css';
 
-const links = [['/', 'Home'], ['/gallery', 'Gallery'], ['/news', 'News'], ['/about', 'About']];
+const fallbackLinks = [{to:'/',label:'Home'},{to:'/about',label:'About'},{to:'/events',label:'Events'},{to:'/gallery',label:'Gallery'},{to:'/achievements',label:'Achievements'},{to:'/guests',label:'Guests'},{to:'/news',label:'News'},{to:'/contact',label:'Contact'}];
 
 function initials(name) {
   return String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase() || 'AI';
@@ -17,10 +18,15 @@ export default function Navbar() {
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const { session, signOut } = useAuth();
+  const settings=usePublicSettings();
   const { unread } = useUnreadNotifications(session?.id);
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const home = pathname === '/';
+  const links=safeInternalLinks(settings['navigation.items'],fallbackLinks);
+  const configuredLogo=typeof settings['branding.logo']==='string'?settings['branding.logo']:'';
+  const logo=configuredLogo.startsWith('/')&&!configuredLogo.startsWith('//')?configuredLogo:'/ai-club-new-logo.png';
+  const clubName=typeof settings['club.name']==='string'&&settings['club.name'].trim()?settings['club.name'].trim():'AI CLUB';
   const headerRef = useRef(null);
   const accountRef = useRef(null);
   useHeroEntrance(headerRef, home);
@@ -63,10 +69,10 @@ export default function Navbar() {
 
   return <header ref={headerRef} className="site-nav site-nav--reference">
     <Link to="/" className={'site-brand' + (home ? ' hero-appear hero-appear--scale' : '')} style={home ? { '--d': '.08s' } : undefined} onClick={() => { setOpen(false); setAccountOpen(false); }} aria-label="AI Club home">
-      <span className="site-brand-mark"><img src="/ai-club-new-logo.png" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/ai-club-emblem.png'; }} alt="" aria-hidden="true"/></span><span><strong>AI CLUB</strong><small>SRI SHAKTHI</small></span>
+      <span className="site-brand-mark"><img src={logo} onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/ai-club-emblem.png'; }} alt="" aria-hidden="true"/></span><span><strong>{clubName}</strong><small>SRI SHAKTHI</small></span>
     </Link>
     <nav id="site-primary-nav" className={open ? 'site-nav-links open' : 'site-nav-links'} aria-label="Primary navigation">
-      {links.map(([to, label], index) => <Link key={to} to={to} className={(pathname === to ? 'active' : '') + (home ? ' hero-appear ' + (index % 2 ? 'hero-appear--soft' : 'hero-appear--scale') : '')} style={home ? { '--d': (.16 + index * .12).toFixed(2) + 's' } : undefined} onClick={() => { setOpen(false); setAccountOpen(false); }}>{label}</Link>)}
+      {links.map(({to,label}, index) => <Link key={to} to={to} className={(pathname === to ? 'active' : '') + (home ? ' hero-appear ' + (index % 2 ? 'hero-appear--soft' : 'hero-appear--scale') : '')} style={home ? { '--d': (.16 + index * .12).toFixed(2) + 's' } : undefined} onClick={() => { setOpen(false); setAccountOpen(false); }}>{label}</Link>)}
       <Link className="site-nav__mobile-workspace" to={dashboardPath} onClick={() => {setOpen(false);setAccountOpen(false);}}>{session ? (session.must_change_password ? 'Update password' : 'Dashboard') : 'Login'}</Link>
     </nav>
     {session ? (

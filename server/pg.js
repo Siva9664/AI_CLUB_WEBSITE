@@ -179,12 +179,12 @@ export async function withTransaction(callback) {
   });
 }
 
-export async function audit(actorId, action, entityType, entityId = null, details = {}, tx = null) {
+export async function audit(actorId, action, entityType, entityId = null, details = {}, tx = null, status = 'success') {
   try {
     const q = tx ? tx.query.bind(tx) : query;
     await q(
-      `INSERT INTO activity_logs (id, actor_id, action, entity_type, entity_id, details, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      `INSERT INTO activity_logs (id, actor_id, action, entity_type, entity_id, details, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [
         crypto.randomUUID(),
         actorId || null,
@@ -192,10 +192,12 @@ export async function audit(actorId, action, entityType, entityId = null, detail
         entityType,
         entityId || null,
         typeof details === 'string' ? details : JSON.stringify(details),
+        status,
         now(),
       ]
     );
   } catch (error) {
+    if (tx) throw error;
     if (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test') {
       console.error('Activity audit log failed:', error.message);
     }
