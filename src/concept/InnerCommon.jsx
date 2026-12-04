@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { safeExternalLinks,safeInternalLinks,usePublicSettings } from '../lib/useCms';
 import './InnerPages.css';
+import '../styles/UnifiedTheme.css';
 
 const COPYRIGHT_YEAR = new Date().getFullYear();
 
