@@ -7,6 +7,7 @@ import { useUnreadNotifications } from '../lib/useNotifications';
 import { useStudentAssessments } from '../lib/useStudentAssessments';
 import { usePublicSettings } from '../lib/useCms';
 import DashboardSheet from './DashboardSheet';
+import ThemeToggle from './ThemeToggle';
 import './Dashboard.css';
 
 const studentNavigation = [['/student/dashboard','Overview',LayoutDashboard],['/student/community','Community',MessagesSquare],['/student/assessments','Assessments',ClipboardList],['/student/achievements','Achievements',Trophy],['/student/gallery','Gallery',Images],['/student/news','News',Newspaper],['/student/profile','My profile',UserRound]];
@@ -80,6 +81,7 @@ export default function DashboardShell({ section='Overview',children }) {
       <header className="dash-topbar">
         <button ref={menuTrigger} className="dash-menu portal-icon-button" onClick={() => setMenuOpen(true)} aria-label="Open dashboard menu" aria-haspopup="dialog" aria-expanded={menuOpen}><Menu size={20}/></button>
         <div className="dash-breadcrumb"><span>{role === 'admin' ? 'Administration' : 'Member workspace'}</span><span aria-hidden="true">/</span><strong>{section}</strong></div>
+        <ThemeToggle />
         <Link to="/notifications" className={`dash-notification-link${location.pathname === '/notifications' ? ' is-active' : ''}`} aria-current={location.pathname === '/notifications' ? 'page' : undefined} aria-label={unread > 0 ? `Open notifications, ${unread} unread` : 'Open notifications'}><Bell size={19} aria-hidden="true"/>{unread>0&&<span className="dash-notification-badge" aria-hidden="true">{unread>99?'99+':unread}</span>}</Link>
         <div className="dash-user"><div><strong>{session?.name}</strong><small>{session?.member_id}</small></div><span className="dash-avatar" aria-hidden="true">{session?.name?.split(/\s+/).map(word => word[0]).join('').slice(0,2).toUpperCase()}</span></div>
       </header>

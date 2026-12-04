@@ -5,6 +5,7 @@ import { useAuth } from '../context/useAuth';
 import { workspacePath } from '../lib/auth-routing';
 import { useUnreadNotifications } from '../lib/useNotifications';
 import { safeInternalLinks,usePublicSettings } from '../lib/useCms';
+import ThemeToggle from './ThemeToggle';
 import useHeroEntrance from './useHeroEntrance';
 import './PublicAccount.css';
 
@@ -17,6 +18,7 @@ function initials(name) {
 export default function Navbar() {
   const [open, setOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const { session, signOut } = useAuth();
   const settings=usePublicSettings();
   const { unread } = useUnreadNotifications(session?.id);
@@ -30,6 +32,13 @@ export default function Navbar() {
   const headerRef = useRef(null);
   const accountRef = useRef(null);
   useHeroEntrance(headerRef, home);
+
+  useEffect(() => {
+    const updateScrollState = () => setScrolled(window.scrollY > 24);
+    updateScrollState();
+    window.addEventListener('scroll', updateScrollState, { passive: true });
+    return () => window.removeEventListener('scroll', updateScrollState);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -67,12 +76,13 @@ export default function Navbar() {
   const displayName = session?.name?.trim() || session?.member_id || 'Member';
   const dashboardPath = session ? workspacePath(session) : '/login';
 
-  return <header ref={headerRef} className="site-nav site-nav--reference">
+  return <header ref={headerRef} className={'site-nav site-nav--reference' + (scrolled ? ' is-scrolled' : '')}>
     <Link to="/" className={'site-brand' + (home ? ' hero-appear hero-appear--scale' : '')} style={home ? { '--d': '.08s' } : undefined} onClick={() => { setOpen(false); setAccountOpen(false); }} aria-label="AI Club home">
       <span className="site-brand-mark"><img src={logo} onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = '/ai-club-emblem.png'; }} alt="" aria-hidden="true"/></span><span><strong>{clubName}</strong><small>SRI SHAKTHI</small></span>
     </Link>
     <nav id="site-primary-nav" className={open ? 'site-nav-links open' : 'site-nav-links'} aria-label="Primary navigation">
       {links.map(({to,label}, index) => <Link key={to} to={to} className={(pathname === to ? 'active' : '') + (home ? ' hero-appear ' + (index % 2 ? 'hero-appear--soft' : 'hero-appear--scale') : '')} style={home ? { '--d': (.16 + index * .12).toFixed(2) + 's' } : undefined} onClick={() => { setOpen(false); setAccountOpen(false); }}>{label}</Link>)}
+      <ThemeToggle />
       <Link className="site-nav__mobile-workspace" to={dashboardPath} onClick={() => {setOpen(false);setAccountOpen(false);}}>{session ? (session.must_change_password ? 'Update password' : 'Dashboard') : 'Login'}</Link>
     </nav>
     {session ? (

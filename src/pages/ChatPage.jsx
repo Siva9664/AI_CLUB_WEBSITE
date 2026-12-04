@@ -9,7 +9,7 @@ const greeting=()=>({id:0,who:'bot',text:"Hi! I'm the AI Club website assistant.
 export default function ChatPage(){
   const [params]=useSearchParams();
   const knowledge=useClubKnowledge();
-  const [messages,setMessages]=useState([greeting]);
+  const [messages,setMessages]=useState([greeting()]);
   const [input,setInput]=useState('');
   const id=useRef(1),end=useRef(null),initial=useRef(false);
   const answer=text=>{
@@ -39,7 +39,7 @@ export default function ChatPage(){
         <div className="bubble">{m.text}{m.link&&<div className="b-action"><Link className="btn" to={m.link.href}><ArrowUpRight size={14}/> {m.link.label}</Link></div>}
         <span className="b-time">{m.who==='bot'?'AI CLUB ASSISTANT':'YOU'} · {m.time}</span></div>
       </div>)}
-      <div ref={end}/>
+      <div key="message-end-anchor" ref={end}/>
     </div>
     <div className="sugs" aria-label="Suggested questions">{SUGGESTIONS.map(s=><button className="sug" type="button" key={s} onClick={()=>answer(s)}>{s}</button>)}</div>
     <form className="inp-row" onSubmit={e=>{e.preventDefault();answer(input);}}>
