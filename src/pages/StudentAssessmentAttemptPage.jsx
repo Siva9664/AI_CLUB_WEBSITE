@@ -2,8 +2,9 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,CheckCircle2,Clock3,Flag,LockKeyhole,Send} from 'lucide-react';
 import {Link,useParams} from 'react-router-dom';
 import DashboardShell from '../components/DashboardShell';
-import {useAuth} from '../context/AuthContext';
+import {useAuth} from '../context/useAuth';
 import {api} from '../lib/api';
+import { scheduleAfterEffect } from '../lib/scheduleAfterEffect';
 import {PageHead,StateMessage} from './StudentDashboardPage';
 import {answerBody,answerPresent} from '../lib/student-assessments';
 import './Assessments.css';
@@ -83,7 +84,7 @@ function Attempt({attemptId,userId}){
  useEffect(()=>{
   mounted.current=true;
   try{const draft=JSON.parse(sessionStorage.getItem(storageKey)||'{}');if(draft&&typeof draft==='object'&&!Array.isArray(draft))pending.current=draft;}catch{}
-  load().then(()=>{if(Object.keys(pending.current).length)flush();});
+  const cancelInitial=scheduleAfterEffect(()=>load().then(()=>{if(Object.keys(pending.current).length)flush();}));
   const tick=setInterval(()=>{
    if(!clock.current)return;
    const c=clock.current;
@@ -97,7 +98,7 @@ function Attempt({attemptId,userId}){
   const hide=()=>{if(document.visibilityState==='hidden'&&Object.keys(pending.current).length)flush();};
   const unload=e=>{if(Object.keys(pending.current).length){e.preventDefault();e.returnValue='';}};
   window.addEventListener('online',online);window.addEventListener('beforeunload',unload);document.addEventListener('visibilitychange',hide);
-  return()=>{mounted.current=false;clearInterval(tick);clearInterval(retry);clearInterval(poll);clearTimeout(debounce.current);window.removeEventListener('online',online);window.removeEventListener('beforeunload',unload);document.removeEventListener('visibilitychange',hide);};
+  return()=>{mounted.current=false;cancelInitial();clearInterval(tick);clearInterval(retry);clearInterval(poll);clearTimeout(debounce.current);window.removeEventListener('online',online);window.removeEventListener('beforeunload',unload);document.removeEventListener('visibilitychange',hide);};
  },[storageKey,load,flush,syncStatus]);
  const assessment=payload?.assessment,attempt=payload?.attempt,current=payload?.questions[position];
  const locked=busy||remaining===0||attempt?.status!=='in_progress';

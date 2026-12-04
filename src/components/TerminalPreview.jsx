@@ -1,23 +1,22 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageSquare, ArrowRight } from 'lucide-react';
+import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
+
+const dialog = [
+  { who: 'u', prefix: '> user      :', text: 'What does the AI Club do?' },
+  { who: 'b', prefix: '> assistant :', text: 'We build AI/ML projects, run hackathons and host weekly workshops. Ask me about events, projects or how to join.' }
+];
 
 export default function TerminalPreview() {
   const [lines, setLines] = useState([]);
+  const reducedMotion = usePrefersReducedMotion();
   const hasStartedRef = useRef(false);
   const containerRef = useRef(null);
 
   useEffect(() => {
-    const dialog = [
-      { who: 'u', prefix: '> user      :', text: 'What does the AI Club do?' },
-      { who: 'b', prefix: '> assistant :', text: 'We build AI/ML projects, run hackathons and host weekly workshops. Ask me about events, projects or how to join.' }
-    ];
-
-    const isReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (isReduced) {
-      setLines(dialog.map(d => ({ ...d, current: d.text })));
-      return;
-    }
+    if (reducedMotion) return undefined;
+    let interval;
 
     const observer = new IntersectionObserver((entries) => {
       if (entries[0].isIntersecting && !hasStartedRef.current) {
@@ -37,7 +36,7 @@ export default function TerminalPreview() {
 
       setLines([{ who: dialog[0].who, prefix: dialog[0].prefix, current: '' }]);
 
-      const interval = setInterval(() => {
+      interval = setInterval(() => {
         const item = dialog[currentLineIdx];
         if (!item) {
           clearInterval(interval);
@@ -66,8 +65,13 @@ export default function TerminalPreview() {
 
     return () => {
       observer.disconnect();
+      if (interval) clearInterval(interval);
     };
-  }, []);
+  }, [reducedMotion]);
+
+  const visibleLines = reducedMotion
+    ? dialog.map(line => ({ ...line, current: line.text }))
+    : lines;
 
   return (
     <div className="term rv" ref={containerRef}>
@@ -78,7 +82,7 @@ export default function TerminalPreview() {
         <span>AICLUB-ASSISTANT · DEMO</span>
       </div>
       <div className="term-body" id="term">
-        {lines.map((l, idx) => (
+        {visibleLines.map((l, idx) => (
           <div key={idx} className={`tl-${l.who}`}>
             <span className="pfx">{l.prefix}</span> {l.current}
           </div>

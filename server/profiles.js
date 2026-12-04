@@ -1,4 +1,4 @@
-import { query, queryOne, queryRows, now, json } from './db.js';
+import { query, queryOne, queryRows, now } from './db.js';
 
 const resolveRunner = (runner) => (typeof runner === 'function' ? runner : (runner?.query ? runner.query.bind(runner) : query));
 

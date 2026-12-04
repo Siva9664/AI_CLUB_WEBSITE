@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import DashboardShell from '../components/DashboardShell';
 import DashboardSheet from '../components/DashboardSheet';
 import { api } from '../lib/api';
+import { scheduleAfterEffect } from '../lib/scheduleAfterEffect';
 import { PageHead, StateMessage } from './StudentDashboardPage';
 
 const PAGE_OPTIONS = [
@@ -13,18 +14,17 @@ const PAGE_OPTIONS = [
   { key: 'events',   label: 'Events' },
   { key: 'gallery',  label: 'Gallery' },
   { key: 'news',     label: 'News' },
-  { key: 'contact',  label: 'Contact' },
   { key: 'guests',   label: 'Our Guests' },
   { key: 'achievements', label: 'Achievements' },
 ];
 
 const SECTION_OPTIONS = [
   'hero','about','vision','mission','faculty','leadership','announcement',
-  'event','contact','social','stats','team','partner','highlight','feature',
+  'event','projects','contact','social','stats','team','partner','highlight','feature',
 ];
 
 const emptyForm = {
-  type: 'section',
+  type: 'page-section',
   pageKey: 'home',
   sectionKey: 'hero',
   title: '',
@@ -39,12 +39,12 @@ function payloadObj(str) {
   try { return JSON.parse(str); } catch { return {}; }
 }
 
-export default function AdminContentPage() {
+export default function AdminContentPage({ pageKey:lockedPageKey=null, contentType=null, sectionKey:lockedSectionKey=null, pageTitle=null, previewOnly=false }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState(null);
-  const [filterPage, setFilterPage] = useState('all');
+  const [filterPage, setFilterPage] = useState(lockedPageKey || 'all');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
@@ -54,18 +54,22 @@ export default function AdminContentPage() {
   const uid = useId();
 
   const load = useCallback(async () => {
-    setLoading(true); setError('');
     try {
       const data = await api('/api/admin/content');
       setItems(data.items);
+      setError('');
     } catch (cause) { setError(cause.message); }
     finally { setLoading(false); }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => scheduleAfterEffect(load), [load]);
 
   function change(field, value) { setForm(c => ({ ...c, [field]: value })); }
-  function beginCreate() { setEditingId(null); setForm(emptyForm); setShowForm(true); setMessage(null); }
+  function beginCreate() {
+    setEditingId(null);
+    setForm({ ...emptyForm, ...(lockedPageKey ? { pageKey:lockedPageKey } : {}), ...(contentType ? { type:contentType } : {}), ...(lockedSectionKey ? { sectionKey:lockedSectionKey } : {}) });
+    setShowForm(true); setMessage(null);
+  }
   function beginEdit(item) {
     setEditingId(item.id);
     setForm({
@@ -138,20 +142,21 @@ export default function AdminContentPage() {
     }
   }
 
-  const filtered = filterPage === 'all' ? items : items.filter(i => i.page_key === filterPage);
+  const filtered = items.filter(item => (filterPage === 'all' || item.page_key === filterPage) && (!contentType || item.type === contentType) && (!lockedSectionKey || item.section_key === lockedSectionKey));
 
   return (
     <DashboardShell section="Content Management">
       <PageHead
         eyebrow="ADMINISTRATION"
-        title="Website content."
-        text="Manage all public-facing content entries — hero, about, events, announcements and more."
+        title={`${pageTitle || 'Website content'}.`}
+        text={previewOnly ? 'Preview the currently published public website in a separate view.' : 'Manage database-backed public content. Drafts remain unpublished until you publish them.'}
         action={
-          <button className="dash-action" ref={panelTrigger} onClick={beginCreate}>
+          !previewOnly && <button className="dash-action" ref={panelTrigger} onClick={beginCreate}>
             <Plus size={16} /> New entry
           </button>
         }
       />
+      {previewOnly && <section className="dash-card dash-section"><div className="dash-section__head"><h2>Published website</h2><a className="portal-secondary-button" href="/" target="_blank" rel="noreferrer">Open public site</a></div><iframe className="admin-site-preview" title="Published AI Club website preview" src="/" loading="lazy"/></section>}
       {message && (
         <StateMessage tone={message.type === 'error' ? 'error' : 'success'}>
           {message.text}
@@ -159,7 +164,7 @@ export default function AdminContentPage() {
       )}
 
       {/* Filter by page */}
-      <div className="dash-tabs" role="tablist" aria-label="Filter by page">
+      {!previewOnly && !lockedPageKey && <div className="dash-tabs" role="tablist" aria-label="Filter by page">
         <button
           role="tab"
           aria-selected={filterPage === 'all'}
@@ -175,18 +180,18 @@ export default function AdminContentPage() {
             onClick={() => setFilterPage(p.key)}
           >{p.label}</button>
         ))}
-      </div>
+      </div>}
 
       {error && <StateMessage tone="error">{error}</StateMessage>}
       {loading && <StateMessage>Loading content…</StateMessage>}
 
-      {!loading && !error && filtered.length === 0 && (
+      {!previewOnly && !loading && !error && filtered.length === 0 && (
         <StateMessage>
           No content entries yet for this page. Create the first one to populate the public website.
         </StateMessage>
       )}
 
-      {!loading && filtered.length > 0 && (
+      {!previewOnly && !loading && filtered.length > 0 && (
         <section className="dash-card dash-section" aria-label="Content entries">
           <table className="admin-table">
             <thead>
@@ -242,7 +247,7 @@ export default function AdminContentPage() {
         </section>
       )}
 
-      {showForm && (
+      {showForm && !previewOnly && (
         <DashboardSheet
           title={editingId ? 'Edit content entry' : 'New content entry'}
           returnFocusRef={panelTrigger}
@@ -252,7 +257,7 @@ export default function AdminContentPage() {
             <div className="dash-form__row">
               <label htmlFor={`${uid}-page`}>Page</label>
               <select id={`${uid}-page`} value={form.pageKey} onChange={e => change('pageKey', e.target.value)} required>
-                {PAGE_OPTIONS.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+                {(lockedPageKey ? PAGE_OPTIONS.filter(page => page.key === lockedPageKey) : PAGE_OPTIONS).map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
               </select>
             </div>
             <div className="dash-form__row">
@@ -266,18 +271,20 @@ export default function AdminContentPage() {
                 required
               />
               <datalist id={`${uid}-section-list`}>
-                {SECTION_OPTIONS.map(s => <option key={s} value={s} />)}
+                {SECTION_OPTIONS.filter(section => !lockedSectionKey || section === lockedSectionKey).map(s => <option key={s} value={s} />)}
               </datalist>
             </div>
             <div className="dash-form__row">
               <label htmlFor={`${uid}-type`}>Entry type</label>
               <select id={`${uid}-type`} value={form.type} onChange={e => change('type', e.target.value)} required>
-                <option value="section">Section</option>
+                {contentType ? <option value={contentType}>{contentType}</option> : <option value="page-section">Page section</option>}
+                {!contentType && <>
                 <option value="article">Article</option>
                 <option value="announcement">Announcement</option>
                 <option value="event">Event</option>
                 <option value="gallery">Gallery</option>
                 <option value="news">News</option>
+                </>}
               </select>
             </div>
             <div className="dash-form__row">

@@ -207,6 +207,33 @@ test('student provisioning, first login, own profile, and private media are prot
     result = await admin.request(base, '/api/admin/files', { method: 'POST', form: cmsUpload });
     assert.equal(result.response.status, 201);
     const cmsId = result.data.id;
+    result = await admin.request(base, '/api/admin/achievements', {
+      method: 'POST',
+      body: {
+        title: 'Private synthetic linked achievement', category: 'Integration test',
+        status: 'published', isPublic: false, fileId: cmsId,
+        studentIds: [{ id: studentId, role: 'winner' }],
+      },
+    });
+    assert.equal(result.response.status, 201);
+    result = await anonymous.request(base, '/api/students/achievements');
+    assert.equal(result.response.status, 401, 'achievement details require student authentication');
+    result = await admin.request(base, '/api/students/achievements');
+    assert.equal(result.response.status, 403, 'the student achievement feed rejects administrator sessions');
+    result = await student.request(base, '/api/students/achievements');
+    assert.equal(result.response.status, 200);
+    const linkedAchievement = result.data.items.find(item => item.title === 'Private synthetic linked achievement');
+    assert.ok(linkedAchievement, 'a student can see a published private achievement linked to their account');
+    assert.equal(linkedAchievement.is_linked, true);
+    assert.equal(linkedAchievement.photo_url, `/api/students/achievement-files/${cmsId}`);
+    assert.equal('certificate_file_id' in linkedAchievement, false);
+    result = await anonymous.request(base, '/api/public/achievements');
+    assert.equal(result.data.items.some(item => item.title === 'Private synthetic linked achievement'), false);
+    result = await anonymous.request(base, `/api/public/files/${cmsId}`);
+    assert.equal(result.response.status, 404, 'private achievement imagery is not exposed through the anonymous file route');
+    result = await student.request(base, linkedAchievement.photo_url);
+    assert.equal(result.response.status, 200, 'linked students can load private achievement imagery');
+    assert.equal(result.response.headers.get('cache-control'), 'private, no-store');
     result = await admin.request(base, '/api/admin/gallery', {
       method: 'POST', body: { ...galleryInput, fileId: cmsId },
     });

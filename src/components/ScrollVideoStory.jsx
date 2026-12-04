@@ -13,6 +13,7 @@ const backgroundVideos = [
 function SharedStoryBackground({ chapterRefs }) {
   const layerRefs = useRef([]);
   useEffect(() => {
+    const layers = layerRefs.current;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let frame = 0;
     const update = () => {
@@ -40,7 +41,7 @@ function SharedStoryBackground({ chapterRefs }) {
           break;
         }
       }
-      layerRefs.current.forEach((layer, index) => {
+      layers.forEach((layer, index) => {
         if (!layer) return;
         const opacity = index === from ? 1 - progress : index === to ? progress : 0;
         layer.style.opacity = String(opacity);
@@ -65,7 +66,7 @@ function SharedStoryBackground({ chapterRefs }) {
       if (frame) cancelAnimationFrame(frame);
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
-      layerRefs.current.forEach(layer => layer?.querySelector('video')?.pause());
+      layers.forEach(layer => layer?.querySelector('video')?.pause());
     };
   }, [chapterRefs]);
 

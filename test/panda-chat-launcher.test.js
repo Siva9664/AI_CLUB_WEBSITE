@@ -40,7 +40,7 @@ test('the panda is available on authenticated student and admin routes without a
   assert.match(app,/pathname\.startsWith\('\/student\/'\) && session\?\.role === 'student'/);
   assert.match(app,/pathname\.startsWith\('\/admin\/'\) && pathname !== '\/admin\/login' && session\?\.role === 'admin'/);
   assert.match(app,/!session\?\.must_change_password/);
-  assert.match(app,/const showChat = !standalone \|\| canChatInWorkspace/);
-  assert.match(app,/\{!standalone && <><Navbar\/><SiteAnnouncement\/><\/>\}/);
+  assert.match(app,/const showChat = \(!standalone \|\| canChatInWorkspace\) && !maintenance/);
+  assert.match(app,/\{!standalone && !maintenance && <><Navbar\/><SiteAnnouncement\/><\/>\}/);
   assert.match(app,/\{showChat && <>/);
 });

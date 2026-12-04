@@ -11,8 +11,7 @@
 
 import express from 'express';
 import { queryOne } from '../db.js';
-import { sendStoredFile, resolveStoragePath } from '../storage.js';
-import fs from 'node:fs';
+import { sendStoredFile } from '../storage.js';
 
 const router = express.Router();
 
@@ -57,7 +56,7 @@ router.get('/files/:year/:category/:filename', async (req, res) => {
     }
 
     await sendStoredFile(record, res, 'inline');
-  } catch (error) {
+  } catch {
     if (!res.headersSent) {
       res.status(500).json({ error: 'File could not be served.' });
     }
@@ -101,7 +100,7 @@ router.get('/media/:mediaId/:variant', async (req, res) => {
     };
 
     await sendStoredFile(fakeRecord, res, 'inline');
-  } catch (error) {
+  } catch {
     if (!res.headersSent) {
       res.status(500).json({ error: 'Media could not be served.' });
     }

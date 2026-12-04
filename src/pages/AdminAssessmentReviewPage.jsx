@@ -2,9 +2,10 @@ import {useCallback,useEffect,useState,useRef,useMemo} from 'react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom';
 import {ClipboardCheck,Download,ArrowLeft,ArrowRight} from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
-import {useAuth} from '../context/AuthContext';
+import {useAuth} from '../context/useAuth';
 import {hasPermission,PERMISSIONS} from '../../shared/permissions';
 import {api} from '../lib/api';
+import { scheduleAfterEffect } from '../lib/scheduleAfterEffect';
 import {prettyDate} from '../lib/student-assessments';
 import {PageHead,StateMessage} from './StudentDashboardPage';
 import './Assessments.css';
@@ -22,8 +23,8 @@ function Stat({title,value}){return <div className="student-assessment-stat"><sp
 function useData(url){
  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
  const seq=useRef(0);
- const load=useCallback(async()=>{const n=++seq.current;setLoading(true);try{const r=await api(url);if(n===seq.current){setData(r);setError('');}return r;}catch(e){if(n===seq.current){setData(null);setError(e.message);}return null;}finally{if(n===seq.current)setLoading(false);}},[url]);
- useEffect(()=>{load();return()=>{seq.current++;};},[load]);
+ const load=useCallback(async(effectIsActive)=>{const isActive=typeof effectIsActive==='function'?effectIsActive:()=>true;const n=++seq.current;setLoading(true);try{const r=await api(url);if(isActive()&&n===seq.current){setData(r);setError('');}return r;}catch(e){if(isActive()&&n===seq.current){setData(null);setError(e.message);}return null;}finally{if(isActive()&&n===seq.current)setLoading(false);}},[url]);
+ useEffect(()=>{let active=true;const cancel=scheduleAfterEffect(()=>load(()=>active));return()=>{active=false;cancel();};},[load]);
  return {data,error,loading,load};
 }
 function AccessDenied(){return <DashboardShell section="Assessment review"><StateMessage tone="error">Assessment administration permission required.</StateMessage></DashboardShell>;}
@@ -109,7 +110,7 @@ function AttemptReview({attemptId}){
  const {session}=useAuth(),navigate=useNavigate(),{data,error:loadError,loading,load}=useData(base+'/attempts/'+attemptId);
  const [draft,setDraft]=useState({}),[feedback,setFeedback]=useState(''),[reason,setReason]=useState(''),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),[qSearch,setQSearch]=useState(''),[qStatus,setQStatus]=useState(''),[qDifficulty,setQDifficulty]=useState(''),[flaggedOnly,setFlaggedOnly]=useState(false),[exportFormat,setExportFormat]=useState('xlsx');
  const canGrade=hasPermission(session,PERMISSIONS.GRADE_ASSESSMENTS);
- useEffect(()=>{if(data){setDraft(Object.fromEntries(data.questions.map(q=>[q.id,{points:q.rawPoints==null?'':String(q.rawPoints),feedback:q.feedback,override:q.manualOverride}])));setFeedback(data.attempt.evaluation_feedback||'');setReason('');setDirty(false);}},[data]);
+ useEffect(()=>{if(!data)return undefined;return scheduleAfterEffect(()=>{setDraft(Object.fromEntries(data.questions.map(q=>[q.id,{points:q.rawPoints==null?'':String(q.rawPoints),feedback:q.feedback,override:q.manualOverride}])));setFeedback(data.attempt.evaluation_feedback||'');setReason('');setDirty(false);});},[data]);
  useEffect(()=>{const warn=e=>{if(dirty){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
  const editable=canGrade&&data?.attempt.status==='submitted'&&!busy;
  const visibleQuestions=useMemo(()=>{const contains=(value)=>String(value||'').toLowerCase().includes(qSearch.trim().toLowerCase());return (data?.questions||[]).filter(q=>(!qStatus||q.responseStatus===qStatus)&&(!qDifficulty||q.difficulty===qDifficulty)&&(!flaggedOnly||q.flaggedForReview)&&(!qSearch||contains(q.prompt)||contains(q.sourceQuestionId)||contains(q.subject)||contains(q.topic)||contains(q.codeAnswer)||contains(q.options?.join(' '))));},[data,qSearch,qStatus,qDifficulty,flaggedOnly]);

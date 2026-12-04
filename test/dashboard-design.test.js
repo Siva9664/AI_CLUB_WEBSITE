@@ -41,7 +41,7 @@ test('AI Club reference-inspired light sign-in keeps contrast, access and respon
   assert.match(portalCss,/pointer-events:none/);
   assert.match(portalCss,/transform:translateY\(-50%\)/);
   assert.doesNotMatch(portalJsx,/addEventListener|useEffect/);
-  assert.match(portalJsx,/aria-hidden=\"true\"/);
+  assert.match(portalJsx,/aria-hidden="true"/);
   assert.match(portalJsx,/aria-hidden="true"/);
   assert.match(authJsx,/<InnovationCampus\s*\/>/);
   assert.match(authJsx,/autoComplete="username"/);

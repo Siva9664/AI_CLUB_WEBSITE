@@ -6,45 +6,6 @@ import { Link } from 'react-router-dom';
 import ScrollVideoStory from '../components/ScrollVideoStory';
 import { usePublishedContent } from '../lib/useCms';
 
-const fallbackPanels = [
-  {
-    id: 'home',
-    index: '01',
-    eyebrow: 'AI CLUB · SRI SHAKTHI',
-    title: <><span className="hero-intro__line"><span className="hero-appear hero-appear--mask" style={{ "--d": ".42s" }}>Build with <em className="hero-appear hero-appear--em" style={{ "--d": ".72s" }}>AI.</em></span></span><span className="hero-intro__line"><span className="hero-appear hero-appear--mask" style={{ "--d": ".62s" }}>Shape what comes next.</span></span></>,
-    body: 'Learn, build, research and create with a student community exploring what artificial intelligence can become.',
-    align: 'left',
-    tone: 'hero',
-  },
-  {
-    id: 'discover',
-    index: '02',
-    eyebrow: 'DISCOVER',
-    title: <>Curiosity becomes<br/><em>capability.</em></>,
-    body: 'Workshops, paper discussions and hands-on sessions help members move from curiosity to practical understanding.',
-    align: 'left',
-    tone: 'cyan',
-  },
-  {
-    id: 'create',
-    index: '03',
-    eyebrow: 'CREATE',
-    title: <>Ideas become<br/><em>working systems.</em></>,
-    body: 'Student teams experiment with models, agents, computer vision and generative AI — turning concepts into things people can use.',
-    align: 'right',
-    tone: 'teal',
-  },
-  {
-    id: 'connect',
-    index: '04',
-    eyebrow: 'CONNECT',
-    title: <>Grow together.<br/><em>Build what comes next.</em></>,
-    body: 'Projects, events, research and people come together as one open network for students who want to shape the future of AI.',
-    align: 'left',
-    tone: 'gold',
-  },
-];
-
 export function ChatPanel({ open, onClose }) {
   const [messages, setMessages] = useState([
     { role: 'assistant', text: "Hi — I'm the AI Club assistant. Ask me about projects, events, workshops or the club." }
@@ -84,8 +45,8 @@ export function ChatPanel({ open, onClose }) {
 }
 
 export default function HomePage() {
-  const { items } = usePublishedContent({ page:'home',type:'page-section' });
-  const panels = items.length ? items.map(item => ({
+  const { items,loading } = usePublishedContent({ page:'home',type:'page-section' });
+  const panels = items.map(item => ({
     id:item.section_key,
     index:item.payload.index || String(item.sort_order + 1).padStart(2,'0'),
     eyebrow:item.excerpt,
@@ -93,7 +54,9 @@ export default function HomePage() {
     body:item.body,
     align:item.payload.align || 'left',
     tone:item.payload.tone || 'cyan',
-  })) : fallbackPanels;
+  }));
+  if(loading)return <main className="cin-page video-home"><section className="home-content-empty" aria-busy="true"><span>AI CLUB · SRI SHAKTHI</span><p>Loading…</p></section></main>;
+  if(!panels.length)return <main className="cin-page video-home"><section className="home-content-empty"><span>AI CLUB · SRI SHAKTHI</span><h1>Welcome to AI Club.</h1><p>Updates from the club will appear here.</p></section></main>;
   return (
     <main className="cin-page video-home">
       <ScrollVideoStory panels={panels} onChat={() => window.dispatchEvent(new Event('aiclub:open-chat'))} />

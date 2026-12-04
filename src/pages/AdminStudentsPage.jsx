@@ -5,7 +5,8 @@ import DashboardShell from '../components/DashboardShell';
 import DashboardSheet from '../components/DashboardSheet';
 import StudentBulkUpload from '../components/StudentBulkUpload';
 import { api } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
+import { scheduleAfterEffect } from '../lib/scheduleAfterEffect';
+import { useAuth } from '../context/useAuth';
 import { hasPermission,PERMISSIONS } from '../../shared/permissions';
 import { PageHead,StateMessage } from './StudentDashboardPage';
 
@@ -16,7 +17,7 @@ export default function AdminStudentsPage() {
   const canManage = hasPermission(session,PERMISSIONS.MANAGE_STUDENTS);
   const [searchParams,setSearchParams] = useSearchParams();
   const [items,setItems] = useState([]);
-  const [loading,setLoading] = useState(true);
+  const [loading,setLoading] = useState(canManage);
   const [error,setError] = useState('');
   const [showForm,setShowForm] = useState(canManage && searchParams.get('create') === '1');
   const [editingId,setEditingId] = useState(null);
@@ -32,15 +33,15 @@ export default function AdminStudentsPage() {
   const filteredItems=items.filter(item=>[item.name,item.member_id,item.academic_roll_number,item.email,item.department].some(value=>String(value||'').toLowerCase().includes(search.trim().toLowerCase())));
 
   const load = useCallback(async () => {
-    if (!canManage) { setLoading(false); return; }
-    setLoading(true); setError('');
+    if (!canManage) return;
     try {
       const data = await api('/api/admin/users');
       setItems(data.items.filter(item => item.role === 'student'));
+      setError('');
     } catch (cause) { setError(cause.message); }
     finally { setLoading(false); }
   },[canManage]);
-  useEffect(() => { load(); },[load]);
+  useEffect(() => scheduleAfterEffect(load),[load]);
 
   function change(field,value) { setForm(current => ({ ...current,[field]:value })); }
   function closeForm() { setShowForm(false); setEditingId(null); setForm(emptyForm); if (searchParams.has('create')) setSearchParams({}, { replace:true }); }

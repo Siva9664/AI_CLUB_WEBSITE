@@ -2,12 +2,12 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import multer from 'multer';
 import { ZodError } from 'zod';
-import { audit, query, queryOne, withTransaction, now } from '../db.js';
+import { audit, queryOne, queryRows, withTransaction, now } from '../db.js';
 import { requirePasswordChanged, requireUser } from '../auth.js';
 import { findStudentProfile, profileResponse, updateStudentProfile, ensureStudentProfile } from '../profiles.js';
 import { studentProfileSchema } from '../validation.js';
 import { profileImageMimeTypes, verifyProfileImage } from '../image-security.js';
-import { deleteStoredFile, storeUpload } from '../storage.js';
+import { deleteStoredFile, sendStoredFile, storeUpload } from '../storage.js';
 
 const router = Router();
 router.use(requireUser, requirePasswordChanged, (req, res, next) => {
@@ -22,6 +22,54 @@ const upload = multer({
     const allowed = profileImageMimeTypes.has(file.mimetype);
     callback(allowed ? null : new Error('Profile photos must be JPEG, PNG, or WebP images.'), allowed);
   },
+});
+
+router.get('/achievements', async (req, res, next) => {
+  try {
+    const items = await queryRows(
+      `SELECT a.id, a.title, a.description, a.category, a.event_name, a.event_date,
+          a.award_details, a.position, a.achievement_type,
+          CASE WHEN f.is_public THEN f.public_url
+            WHEN f.id IS NOT NULL AND own.student_id IS NOT NULL THEN '/api/students/achievement-files/' || f.id
+            ELSE NULL END AS photo_url,
+          f.mime_type AS photo_mime,
+          EXISTS (
+            SELECT 1 FROM achievement_students own
+            WHERE own.achievement_id = a.id AND own.student_id = $1
+          ) AS is_linked
+       FROM achievements a
+       LEFT JOIN files f ON f.id = a.file_id AND f.purpose = 'cms' AND f.kind = 'image'
+       LEFT JOIN achievement_students own ON own.achievement_id = a.id AND own.student_id = $1
+       WHERE a.status = 'published' AND (
+         a.is_public = TRUE OR EXISTS (
+           SELECT 1 FROM achievement_students own
+           WHERE own.achievement_id = a.id AND own.student_id = $1
+         )
+       )
+       ORDER BY a.event_date DESC NULLS LAST, a.created_at DESC`,
+      [req.user.id]
+    );
+    res.json({ items });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/achievement-files/:id', async (req, res, next) => {
+  try {
+    const file = await queryOne(
+      `SELECT f.* FROM files f
+       JOIN achievements a ON a.file_id = f.id AND a.status = 'published'
+       JOIN achievement_students own ON own.achievement_id = a.id AND own.student_id = $1
+       WHERE f.id = $2 AND f.kind = 'image' AND f.purpose = 'cms'`,
+      [req.user.id, req.params.id]
+    );
+    if (!file) return res.status(404).json({ error: 'Achievement image not found.' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    await sendStoredFile(file, res, 'inline');
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.get('/me/profile', async (req, res, next) => {

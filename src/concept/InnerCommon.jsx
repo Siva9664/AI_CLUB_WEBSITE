@@ -1,31 +1,28 @@
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { safeExternalLinks,safeInternalLinks,usePublicSettings } from '../lib/useCms';
 import './InnerPages.css';
 
-export const conceptPhotos = [
-  '/concept/club-event.jpg',
-  '/concept/club-workshop.jpg',
-  '/concept/club-talk.jpg',
-  '/concept/club-project.jpg',
-  '/concept/club-learning.jpg',
-  '/concept/club-collaboration.jpg',
-  '/concept/club-team.jpg',
-  '/concept/club-discussion.jpg',
-  '/concept/club-presentation.jpg',
-  '/concept/club-innovation.jpg',
-];
+const COPYRIGHT_YEAR = new Date().getFullYear();
 
 export function ConceptFooter() {
+  const settings=usePublicSettings();
+  const clubName=typeof settings['club.name']==='string'&&settings['club.name'].trim()?settings['club.name'].trim():'AI CLUB';
+  const links=safeInternalLinks(settings['footer.quickLinks'],[{label:'Home',to:'/'},{label:'Events',to:'/events'},{label:'Gallery',to:'/gallery'},{label:'Achievements',to:'/achievements'},{label:'Guests',to:'/guests'},{label:'About',to:'/about'},{label:'News',to:'/news'},{label:'Contact',to:'/contact'}]);
+  const socials=safeExternalLinks(settings['footer.socialLinks']);
+  const configuredLogo=typeof settings['branding.logo']==='string'?settings['branding.logo']:'';
+  const logo=configuredLogo.startsWith('/')&&!configuredLogo.startsWith('//')?configuredLogo:'/ai-club-new-logo.png';
+  const description=typeof settings['footer.description']==='string'&&settings['footer.description'].trim()?settings['footer.description'].trim():'Ideas, people and impact through responsible AI learning.';
+  const copyright=typeof settings['footer.copyright']==='string'&&settings['footer.copyright'].trim()?settings['footer.copyright'].trim():`© ${COPYRIGHT_YEAR} ${clubName} · Sri Shakthi Institute of Engineering and Technology`;
   return <footer className="concept-footer">
     <div className="concept-wrap concept-footer__inner">
       <Link to="/" className="concept-footer__brand">
-        <span className="concept-footer__symbol"><img src="/ai-club-new-logo.png" alt="" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = "/ai-club-emblem.png"; }}/></span>
-        <span><strong>AI CLUB</strong><small>Ideas. People. Impact.</small></span>
+        <span className="concept-footer__symbol"><img src={logo} alt="" onError={event => { event.currentTarget.onerror = null; event.currentTarget.src = "/ai-club-emblem.png"; }}/></span>
+        <span><strong>{clubName}</strong><small>Ideas. People. Impact.</small></span>
       </Link>
-      <nav aria-label="Footer navigation">
-        <Link to="/">Home</Link><Link to="/gallery">Gallery</Link><Link to="/about">About</Link><Link to="/news">News</Link>
-      </nav>
-      <span className="concept-footer__note">Built by curious minds, for a brighter tomorrow.</span>
+      <div className="concept-footer__links"><nav aria-label="Footer navigation">{links.map(link=><Link key={link.to} to={link.to}>{link.label}</Link>)}</nav>{socials.length>0&&<nav aria-label="Social links">{socials.map(link=><a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>)}</nav>}</div>
+      <span className="concept-footer__note">{description}{settings['contact.email']&&<> · <a href={`mailto:${settings['contact.email']}`}>{settings['contact.email']}</a></>}</span>
+      <span className="concept-footer__note">{copyright}</span>
     </div>
   </footer>;
 }

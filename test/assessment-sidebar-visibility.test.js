@@ -14,8 +14,8 @@ test('student sidebar hides assessments until a currently accessible item is fet
   assert.match(sidebar,/a\.status==='published'&&a\.availability==='active'&&a\.attemptsUsed<a\.attemptLimit/);
   assert.match(sidebar,/a\.latestAttempt\?\.status==='in_progress'\|\|Boolean\(a\.latestAttempt\?\.resultsAvailable\)/);
   assert.match(sidebar,/to!=='\/student\/assessments'\|\|showAssessments/);
-  assert.match(sidebar,/role==='student'&&assessmentsLoading/);
-  assert.match(sidebar,/<SidebarContent \{\.\.\.sidebarProps\}\/\>/);
+  assert.match(sidebar,/assessmentsLoading&&<span className="dash-assessment-loading"/);
+  assert.match(sidebar,/<SidebarContent \{\.\.\.sidebarProps\}\/>/);
   assert.match(hook,/if \(!enabled\) return;/);
   assert.match(hook,/\[refresh,enabled\]/);
 });
