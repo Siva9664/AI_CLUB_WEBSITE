@@ -1,13 +1,14 @@
 import {useEffect,useState} from 'react';
 import {api} from '../lib/api';
-export const emptyAssignment={mode:'all',studentIds:[],department:'',academicYear:null,section:'',team:'',batch:'',groupIds:[]};
+import { emptyAssignment } from '../lib/assessment-assignment';
+import { scheduleAfterEffect } from '../lib/scheduleAfterEffect';
 export default function AssessmentStudentSelector({value,onChange}){
  const [students,setStudents]=useState([]),[groups,setGroups]=useState([]),[search,setSearch]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[bulkFile,setBulkFile]=useState(null),[bulkResult,setBulkResult]=useState(null);
  const [groupName,setGroupName]=useState(''),[groupBatch,setGroupBatch]=useState(''),[saving,setSaving]=useState(false);
  const data=value||emptyAssignment;
  const change=(key,v)=>onChange({...data,[key]:v});
  async function load(){try{const r=await api('/api/assessments/admin/assignment-options');setStudents(r.students);setGroups(r.groups);setError('');}catch(e){setError(e.message);}finally{setLoading(false);}}
- useEffect(()=>{load();},[]);
+ useEffect(()=>scheduleAfterEffect(load),[]);
  const visible=students.filter(s=>[s.name,s.member_id,s.email,s.department,s.batch,s.section,s.team,String(s.academic_year||'')].some(v=>String(v||'').toLowerCase().includes(search.trim().toLowerCase())));
  const active=students.filter(s=>s.status==='active');
  const filtered=active.filter(s=>(!data.department||s.department===data.department)&&(!data.academicYear||s.academic_year===data.academicYear)&&(!data.section||s.section===data.section)&&(!data.team||s.team===data.team)&&(!data.batch||s.batch===data.batch||groups.some(g=>g.batch===data.batch&&g.studentIds.includes(s.id)))&&(!data.groupIds.length||groups.some(g=>data.groupIds.includes(g.id)&&g.studentIds.includes(s.id))));

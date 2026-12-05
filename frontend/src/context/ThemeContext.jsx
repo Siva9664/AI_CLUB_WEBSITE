@@ -1,12 +1,13 @@
-import { createContext, useContext, useState, useEffect } from 'react';
-
-const ThemeContext = createContext();
+import { useState, useEffect } from 'react';
+import { ThemeContext } from './theme-context';
 
 export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(() => {
     try {
       const saved = localStorage.getItem('aiclub-theme');
-      return saved ? saved : 'dark';
+      if (saved === 'dark' || saved === 'light') return saved;
+      if (window.location.pathname.startsWith('/admin')) return 'light';
+      return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
     } catch {
       return 'dark';
     }
@@ -22,7 +23,7 @@ export function ThemeProvider({ children }) {
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#0b0d09' : '#f3f1f7');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0b0d12' : '#e6eaf2');
     }
 
     window.dispatchEvent(new CustomEvent('themechange', { detail: { theme } }));
@@ -37,12 +38,4 @@ export function ThemeProvider({ children }) {
       {children}
     </ThemeContext.Provider>
   );
-}
-
-export function useTheme() {
-  const context = useContext(ThemeContext);
-  if (!context) {
-    throw new Error('useTheme must be used within a ThemeProvider');
-  }
-  return context;
 }

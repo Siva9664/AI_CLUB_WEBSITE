@@ -1,66 +1,43 @@
-import { ArrowRight, BookOpen, Box, Lightbulb, Users, Sparkles } from 'lucide-react';
+import { ArrowRight, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { PROJECTS } from '../data/projectsData';
 import { usePublishedContent } from '../lib/useCms';
 import { ConceptCTA, ConceptFooter, ConceptHeading } from '../concept/InnerCommon';
-
-const fallbackFaculty = [
-  { mark:'FC', role:'Faculty Coordinator', text:'Official faculty details can be added after verification.' },
-  { mark:'FM', role:'Faculty Mentor', text:'Academic guidance, collaboration and mentorship for student projects.' },
-];
-const fallbackTeams = [
-  { mark:'CV',role:'Computer Vision',text:'Visual intelligence, image recognition and real-time systems.' },
-  { mark:'NL',role:'NLP & GenAI',text:'Language models, retrieval and creative AI applications.' },
-  { mark:'ML',role:'Machine Learning',text:'Applied models, prediction and problem solving.' },
-  { mark:'OP',role:'Outreach & Operations',text:'Events, connections and a welcoming community.' },
-];
 
 export default function AboutPage() {
   const { items } = usePublishedContent({ page:'about' });
   const facultyItems = items.filter(item => item.type === 'page-section' && item.payload.group === 'faculty');
   const teamItems = items.filter(item => item.type === 'page-section' && item.payload.group === 'students');
   const projectItems = items.filter(item => item.type === 'project');
-  const faculty = facultyItems.length ? facultyItems.map(item=>({
+  const faculty = facultyItems.map(item=>({
     mark:item.payload.mark || 'FC',role:item.title,text:item.body,
-  })) : fallbackFaculty;
-  const teams = teamItems.length ? teamItems.map(item=>({
-    mark:item.payload.mark || 'AI',role:item.title,text:item.body,
-  })) : fallbackTeams;
-  const projects = projectItems.length ? projectItems.map(item=>({
-    id:item.id,cat:item.excerpt,title:item.title,description:item.body,tags:item.payload.tags||[],
-  })) : PROJECTS.map(item=>({
-    id:item.id,cat:item.cat,title:item.title,description:item.d,tags:item.tags,
   }));
+  const teams = teamItems.map(item=>({
+    mark:item.payload.mark || 'AI',role:item.title,text:item.body,
+  }));
+  const projects = projectItems.map(item=>({
+    id:item.id,cat:item.excerpt,title:item.title,description:item.body,tags:item.payload.tags||[],
+  }));
+  const intro=items.find(item=>['intro','about','hero'].includes(item.section_key));
+  const mission=items.find(item=>item.section_key==='mission');
+  const vision=items.find(item=>item.section_key==='vision');
 
   return <main className="concept-page concept-about">
     <section className="concept-about-hero">
       <div className="concept-wrap concept-about-hero__grid">
         <div className="concept-about-hero__copy">
           <span className="concept-kicker">WHO WE ARE</span>
-          <h1>About <em>AI Club.</em></h1>
-          <p className="concept-about-hero__lead">A student-driven community for a brighter tomorrow.</p>
-          <p>We bring curious minds together to explore artificial intelligence, learn from one another, and turn ideas into meaningful projects.</p>
+          <h1>{intro?.title || <>About <em>AI Club.</em></>}</h1>
+          {intro?.excerpt&&<p className="concept-about-hero__lead">{intro.excerpt}</p>}
+          {intro?.body&&<p>{intro.body}</p>}
           <Link className="concept-button concept-button--solid" to="/login">Join our community <ArrowRight size={16}/></Link>
-        </div>
-        <div className="concept-about-hero__photo">
-          <img src="/concept/club-team.jpg" alt="Students collaborating as a team"/>
-          <span>LEARN <i/> BUILD <i/> CONNECT</span>
         </div>
       </div>
     </section>
 
-    <section className="concept-wrap concept-mission" aria-labelledby="concept-mission-heading">
-      <div className="concept-mission__intro">
-        <span className="concept-kicker">OUR MISSION</span>
-        <h2 id="concept-mission-heading">Creating room for <em>what's next.</em></h2>
-        <p>AI grows more meaningful when we learn together. Our club supports practical exploration, responsible ideas, and student-led creativity.</p>
-      </div>
-      <div className="concept-mission__pillars">
-        <article><span className="concept-pillar-icon"><BookOpen size={24}/></span><h3>Learn</h3><p>Workshops, shared knowledge and opportunities to grow.</p></article>
-        <article><span className="concept-pillar-icon"><Box size={24}/></span><h3>Build</h3><p>Hands-on experiments that turn curiosity into solutions.</p></article>
-        <article><span className="concept-pillar-icon"><Users size={24}/></span><h3>Connect</h3><p>A supportive network of students, faculty and creators.</p></article>
-      </div>
-    </section>
+    {(mission||vision)&&<section className="concept-wrap concept-mission" aria-labelledby="concept-mission-heading">
+      <div className="concept-mission__intro"><span className="concept-kicker">ABOUT AI CLUB</span><h2 id="concept-mission-heading">{mission?.title||'Our mission'}</h2>{mission?.body&&<p>{mission.body}</p>}</div>
+      {vision&&<div className="concept-mission__vision"><span className="concept-kicker">OUR VISION</span><h3>{vision.title}</h3><p>{vision.body}</p></div>}
+    </section>}
 
     <section className="concept-wrap concept-people">
       <ConceptHeading kicker="OUR PEOPLE" description="The community grows through the people who guide it and the students who make it their own.">
@@ -74,6 +51,7 @@ export default function AboutPage() {
               <div className="concept-avatar concept-avatar--faculty" aria-hidden="true">{item.mark}</div>
               <div><span>FACULTY</span><h4>{item.role}</h4><p>{item.text}</p></div>
             </article>)}
+            {!faculty.length&&<p className="concept-empty">Verified faculty and mentor information has not been published yet.</p>}
           </div>
         </div>
         <div>
@@ -83,24 +61,13 @@ export default function AboutPage() {
               <div className={'concept-avatar concept-avatar--'+index%4} aria-hidden="true">{team.mark}</div>
               <h4>{team.role}</h4><p>{team.text}</p>
             </article>)}
+            {!teams.length&&<p className="concept-empty">Verified team information has not been published yet.</p>}
           </div>
         </div>
       </div>
     </section>
 
-    <section className="concept-wrap concept-approach">
-      <div className="concept-approach__copy">
-        <span className="concept-kicker">FROM IDEA TO IMPACT</span>
-        <h2>Think boldly.<br/><em>Build together.</em></h2>
-        <p>Across different interests and skill levels, the club creates space to learn, test and share new approaches.</p>
-      </div>
-      <div className="concept-approach__visual">
-        <img src="/concept/club-project.jpg" alt="A collaborative technology project in progress" loading="lazy"/>
-        <span><Lightbulb size={17}/> IDEAS INTO ACTION</span>
-      </div>
-    </section>
-
-    <section className="concept-wrap concept-projects-preview">
+    <section className="concept-wrap concept-projects-preview" id="projects">
       <div className="concept-projects-preview__heading"><span className="concept-kicker">WHAT WE BUILD</span><h2>Projects in progress.</h2></div>
       <div className="concept-projects-preview__grid">
         {projects.slice(0,3).map((project,index)=><article key={project.id}>
@@ -108,7 +75,7 @@ export default function AboutPage() {
           <small>{project.cat}</small><h3>{project.title}</h3><p>{project.description}</p>
         </article>)}
       </div>
-      {!projectItems.length && <p className="concept-demo-note">Project examples are sample entries until official club projects are published.</p>}
+      {!projects.length&&<div className="concept-empty">No verified projects have been published yet.</div>}
     </section>
     <ConceptCTA title="Let's build a brighter tomorrow." subtitle="Wherever you are on your AI journey, there's a place to begin."/>
     <ConceptFooter/>

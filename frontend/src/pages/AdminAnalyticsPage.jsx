@@ -2,9 +2,10 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom';
 import {ArrowLeft,ArrowRight,BarChart3,Download,RefreshCw} from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
-import {useAuth} from '../context/AuthContext';
-import {hasPermission,PERMISSIONS} from '../../shared/permissions';
+import {useAuth} from '../context/useAuth';
+import {hasPermission,PERMISSIONS} from '../../../shared/permissions';
 import {api} from '../lib/api';
+import { scheduleAfterEffect } from '../lib/scheduleAfterEffect';
 import {PageHead,StateMessage} from './StudentDashboardPage';
 import {prettyDate} from '../lib/student-assessments';
 import './Analytics.css';
@@ -23,8 +24,8 @@ function useAnalytics(route,refresh=false){
  const [snapshot,setSnapshot]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
  const data=snapshot?.route===route?snapshot.data:null;
  const seq=useRef(0);
- const load=useCallback(async()=>{const n=++seq.current;setLoading(true);try{const result=await api(route);if(n===seq.current){setSnapshot({route,data:result});setError('');}}catch(e){if(n===seq.current)setError(e.message);}finally{if(n===seq.current)setLoading(false);}},[route]);
- useEffect(()=>{load();if(!refresh)return()=>{seq.current++;};const t=setInterval(load,30000);const focus=()=>load();window.addEventListener('focus',focus);return()=>{clearInterval(t);window.removeEventListener('focus',focus);seq.current++;};},[load,refresh]);
+ const load=useCallback(async(effectIsActive)=>{const isActive=typeof effectIsActive==='function'?effectIsActive:()=>true;const n=++seq.current;setLoading(true);try{const result=await api(route);if(isActive()&&n===seq.current){setSnapshot({route,data:result});setError('');}}catch(e){if(isActive()&&n===seq.current)setError(e.message);}finally{if(isActive()&&n===seq.current)setLoading(false);}},[route]);
+ useEffect(()=>{let active=true;const refreshData=()=>load(()=>active);const cancelInitial=scheduleAfterEffect(refreshData);if(!refresh)return()=>{active=false;cancelInitial();};const t=setInterval(refreshData,30000);const focus=()=>refreshData();window.addEventListener('focus',focus);return()=>{active=false;cancelInitial();clearInterval(t);window.removeEventListener('focus',focus);};},[load,refresh]);
  return {data,error,loading:loading||snapshot?.route!==route,load};
 }
 function Summary({s}){return <div className="analytics-stats">

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { answerClubQuestion } from '../src/data/chatData.js';
+import { answerClubQuestion } from '../frontend/src/data/chatData.js';
 
 const published={available:{content:true,gallery:true,settings:true},
   content:[
@@ -42,9 +42,9 @@ test('unknown queries fail safely',()=>{
   assert.match(ask('Tell me the school mascot birthday?').text,/enough verified information/);
 });
 test('both UIs use the shared engine and standalone chat route exists',()=>{
-  const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-  const home=readFileSync(new URL('../src/pages/HomePage.jsx',import.meta.url),'utf8');
-  const full=readFileSync(new URL('../src/pages/ChatPage.jsx',import.meta.url),'utf8');
+  const app=readFileSync(new URL('../frontend/src/App.jsx',import.meta.url),'utf8');
+  const home=readFileSync(new URL('../frontend/src/pages/HomePage.jsx',import.meta.url),'utf8');
+  const full=readFileSync(new URL('../frontend/src/pages/ChatPage.jsx',import.meta.url),'utf8');
   assert.match(app,/<Route path="\/chat" element=\{<ChatPage/);
   assert.match(home,/answerClubQuestion\(text,knowledge\)/);
   assert.match(full,/answerClubQuestion\(question,knowledge\)/);

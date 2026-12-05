@@ -48,7 +48,7 @@ test('notification migration delivers broadcast and targeted messages with indep
     assert.match(permissionSource,/requireSuperAdmin/);
     assert.match(permissionSource,/WHERE n\.id=\$2 AND/);
     assert.match(permissionSource,/req\.user\.id/);
-    const frontend=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+    const frontend=fs.readFileSync(new URL('../frontend/src/App.jsx',import.meta.url),'utf8');
     assert.match(frontend,/path="\/notifications" element=\{<ProtectedRoute>/);
   }finally{await db.close();}
 });

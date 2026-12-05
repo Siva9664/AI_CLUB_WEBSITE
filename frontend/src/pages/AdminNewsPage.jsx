@@ -4,7 +4,7 @@ import DashboardShell from '../components/DashboardShell';
 import DashboardSheet from '../components/DashboardSheet';
 import { api } from '../lib/api';
 import { PageHead,StateMessage } from './StudentDashboardPage';
-import { NEWS_CATEGORIES,LEGACY_NEWS_CATEGORIES,safeNewsUrl } from '../../shared/news';
+import { NEWS_CATEGORIES,LEGACY_NEWS_CATEGORIES,safeNewsUrl } from '../../../shared/news';
 import './AdminNewsPage.css';
 
 const categories=[...NEWS_CATEGORIES,...LEGACY_NEWS_CATEGORIES];

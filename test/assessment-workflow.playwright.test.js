@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import test from 'node:test';
 import { chromium } from 'playwright-core';
-import { createServer } from 'vite';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+const frontendRequire=createRequire(new URL('../frontend/package.json',import.meta.url));
+const { createServer }=await import(pathToFileURL(frontendRequire.resolve('vite')).href);
 
 process.env.NODE_ENV='test';
 const testUrl=new URL(process.env.TEST_DATABASE_URL||'http://invalid');
@@ -35,7 +38,7 @@ test('Playwright admin question review and student assessment attempt workflow',
   const apiServer=createApp().listen(0,'127.0.0.1');
   await new Promise(resolve=>apiServer.once('listening',resolve));
   const apiUrl='http://127.0.0.1:'+apiServer.address().port;
-  const vite=await createServer({configFile:'vite.config.js',mode:'development',server:{host:'127.0.0.1',port:webPort,strictPort:true,proxy:{'/api':{target:apiUrl,changeOrigin:false}}}});
+  const vite=await createServer({root:'frontend',configFile:'frontend/vite.config.js',mode:'development',server:{host:'127.0.0.1',port:webPort,strictPort:true,proxy:{'/api':{target:apiUrl,changeOrigin:false}}}});
   let browser;
   try{
     await vite.listen();

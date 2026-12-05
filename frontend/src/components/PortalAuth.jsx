@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, Eye, EyeOff, KeyRound, ShieldCheck, Mail, LockKeyhole } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import InnovationCampus from './InnovationCampus';
+import ThemeToggle from './ThemeToggle';
 import './PortalAuth.css';
 
 export function PortalLoginLayout({ eyebrow, title, story, backLabel, backTo, children }) {
@@ -23,7 +24,10 @@ export function PortalLoginLayout({ eyebrow, title, story, backLabel, backTo, ch
       <footer>AI CLUB MEMBER PLATFORM <span aria-hidden="true">/</span> SRI SHAKTHI</footer>
     </section>
     <section className="admin-login__form-side">
-      <Link to={backTo} className="admin-login__back"><ArrowLeft size={16} aria-hidden="true"/> {backLabel}</Link>
+      <div className="admin-login__toolbar">
+        <Link to={backTo} className="admin-login__back"><ArrowLeft size={16} aria-hidden="true"/> {backLabel}</Link>
+        <ThemeToggle />
+      </div>
       <div className="admin-login__card">{children}</div>
       <p className="admin-login__help">Access issues? Contact the AI Club faculty coordinator.</p>
     </section>

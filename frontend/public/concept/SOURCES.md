@@ -1,6 +1,6 @@
-# Preview photo sources
+# Removed preview photo sources
 
-The image files in this folder are **placeholder editorial photographs**, not AI Club documentation or proof of club events. Replace them with verified club images when available.
+The placeholder editorial photographs listed below have been deleted. They were not AI Club documentation or proof of club events. Related gallery/news CSS now uses gradients; upload verified club images through the administrator file and gallery tools when available.
 
 Original photographs were downloaded in October 2026 from Unsplash:
 

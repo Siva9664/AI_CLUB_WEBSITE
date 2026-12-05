@@ -2,14 +2,16 @@ import { ArrowRight,CheckCircle2 } from 'lucide-react';
 import { useEffect,useState } from 'react';
 import { Link } from 'react-router-dom';
 import DashboardShell from '../components/DashboardShell';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { api } from '../lib/api';
+import { useClockNow } from '../lib/useClockNow';
 import { useStudentAssessments } from '../lib/useStudentAssessments';
 import {matchesAssessment,prettyDate} from '../lib/student-assessments';
 import './Assessments.css';
 
 export default function StudentDashboardPage() {
   const { session } = useAuth();
+  const now = useClockNow();
   const {items:assessments,loading:assessmentsLoading,error:assessmentsError}=useStudentAssessments();
   const [data,setData] = useState(null);
   const [error,setError] = useState('');
@@ -36,7 +38,7 @@ export default function StudentDashboardPage() {
       </div>
 {!assessmentsLoading&&!assessmentsError&&assessments.length>0&&<>      <section className="dash-card assessment-panel student-assessment-overview"><div className="assessment-section-top"><div><span className="assessment-kicker">YOUR LEARNING PROGRESS</span><h2>Assessment overview</h2></div><Link className="portal-secondary-button" to="/student/assessments">View assessments <ArrowRight size={16}/></Link></div>
         <div className="student-assessment-stats">{[['all','Total assigned'],['pending','Pending assessments'],['completed','Completed assessments'],['results','Published results']].map(([key,label])=><Link key={key} to={'/student/assessments?filter='+key} className="student-assessment-stat"><span>{label}</span><strong>{assessments.filter(a=>matchesAssessment(a,key)).length}</strong></Link>)}</div>
-        <h3>Upcoming deadlines</h3><div className="assessment-deadline-list">{assessments.filter(a=>a.endAt&&Date.parse(a.endAt)>Date.now()&&matchesAssessment(a,'pending')).sort((a,b)=>Date.parse(a.endAt)-Date.parse(b.endAt)).slice(0,5).map(a=><Link key={a.id} to={'/student/assessments/'+a.id+'/instructions'}><strong>{a.title}</strong><span>{prettyDate(a.endAt)}</span></Link>)}{!assessments.some(a=>a.endAt&&Date.parse(a.endAt)>Date.now()&&matchesAssessment(a,'pending'))&&<p>No upcoming assessment deadlines.</p>}</div>
+        <h3>Upcoming deadlines</h3><div className="assessment-deadline-list">{assessments.filter(a=>a.endAt&&Date.parse(a.endAt)>now&&matchesAssessment(a,'pending')).sort((a,b)=>Date.parse(a.endAt)-Date.parse(b.endAt)).slice(0,5).map(a=><Link key={a.id} to={'/student/assessments/'+a.id+'/instructions'}><strong>{a.title}</strong><span>{prettyDate(a.endAt)}</span></Link>)}{!assessments.some(a=>a.endAt&&Date.parse(a.endAt)>now&&matchesAssessment(a,'pending'))&&<p>No upcoming assessment deadlines.</p>}</div>
       </section>
 </>}
       {!assessmentsLoading&&!assessmentsError&&assessments.length>0&&<section className="dash-card dash-section" aria-label="Your available assessments">

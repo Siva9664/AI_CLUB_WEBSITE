@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const shell=fs.readFileSync(new URL('../src/components/DashboardShell.jsx',import.meta.url),'utf8');
-const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
-const page=fs.readFileSync(new URL('../src/pages/NotificationsPage.jsx',import.meta.url),'utf8');
-const css=fs.readFileSync(new URL('../src/components/Dashboard.css',import.meta.url),'utf8');
-const notifications=fs.readFileSync(new URL('../src/lib/useNotifications.js',import.meta.url),'utf8');
-const achievementsPage=fs.readFileSync(new URL('../src/pages/StudentAchievementsPage.jsx',import.meta.url),'utf8');
-const studentGalleryPage=fs.readFileSync(new URL('../src/pages/StudentGalleryPage.jsx',import.meta.url),'utf8');
-const studentNewsPage=fs.readFileSync(new URL('../src/pages/StudentNewsPage.jsx',import.meta.url),'utf8');
+const shell=fs.readFileSync(new URL('../frontend/src/components/DashboardShell.jsx',import.meta.url),'utf8');
+const app=fs.readFileSync(new URL('../frontend/src/App.jsx',import.meta.url),'utf8');
+const page=fs.readFileSync(new URL('../frontend/src/pages/NotificationsPage.jsx',import.meta.url),'utf8');
+const css=fs.readFileSync(new URL('../frontend/src/components/Dashboard.css',import.meta.url),'utf8');
+const notifications=fs.readFileSync(new URL('../frontend/src/lib/useNotifications.js',import.meta.url),'utf8');
+const achievementsPage=fs.readFileSync(new URL('../frontend/src/pages/StudentAchievementsPage.jsx',import.meta.url),'utf8');
+const studentGalleryPage=fs.readFileSync(new URL('../frontend/src/pages/StudentGalleryPage.jsx',import.meta.url),'utf8');
+const studentNewsPage=fs.readFileSync(new URL('../frontend/src/pages/StudentNewsPage.jsx',import.meta.url),'utf8');
 
 test('student sidebar keeps the requested sections without notifications or directory',()=>{
   const student=shell.match(/const studentNavigation = \[(.*?)\];/s)?.[1];

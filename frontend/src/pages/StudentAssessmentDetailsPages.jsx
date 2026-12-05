@@ -3,6 +3,7 @@ import {ArrowLeft,ArrowRight,CheckCircle2,Clock3,LockKeyhole,Play} from 'lucide-
 import {Link,useNavigate,useParams} from 'react-router-dom';
 import DashboardShell from '../components/DashboardShell';
 import {api} from '../lib/api';
+import { scheduleAfterEffect } from '../lib/scheduleAfterEffect';
 import {PageHead,StateMessage} from './StudentDashboardPage';
 import {canStart,prettyDate} from '../lib/student-assessments';
 import './Assessments.css';
@@ -13,7 +14,7 @@ export function StudentAssessmentInstructionsPage(){
  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false);
  const starting=useRef(false);
  const load=useCallback(async()=>{try{const r=await api('/api/assessments/student/'+id+'/instructions');setData(r.assessment);setError('');}catch(e){setData(null);setError(e.message);}finally{setLoading(false);}},[id]);
- useEffect(()=>{load();const timer=setInterval(load,30000);return()=>clearInterval(timer);},[load]);
+ useEffect(()=>{const cancelInitial=scheduleAfterEffect(load);const timer=setInterval(load,30000);return()=>{cancelInitial();clearInterval(timer);};},[load]);
  async function start(){
   if(starting.current||!data||!canStart(data))return;
   if(!window.confirm('Start this timed assessment? The timer starts immediately and will continue even if you leave or refresh the page.'))return;
@@ -54,7 +55,7 @@ export function StudentAssessmentResultsPage(){
  const {attemptId}=useParams();
  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
  const load=useCallback(async()=>{try{const r=await api('/api/assessments/student/attempts/'+attemptId+'/results');setData(r);setError('');}catch(e){setData(null);setError(e.message);}finally{setLoading(false);}},[attemptId]);
- useEffect(()=>{load();},[load]);
+ useEffect(()=>scheduleAfterEffect(load),[load]);
  return <DashboardShell section="Assessment results">
   <PageHead eyebrow="PUBLISHED RESULTS" title={data?.assessment.title||'Assessment results'} text="Your personal result and question-wise feedback." action={<Back/>}/>
   {loading&&<StateMessage>Loading results...</StateMessage>}{error&&<StateMessage tone="error">{error} <button className="portal-secondary-button" onClick={load}>Retry</button></StateMessage>}

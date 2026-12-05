@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','frontend');
 const source=fs.readFileSync(path.join(root,'src/components/ScrollVideoStory.jsx'),'utf8');
 const names=['hero-particle-ribbon-web.mp4','section-discover.mp4','section-create.mp4','section-connect.mp4'];
 
@@ -25,8 +25,8 @@ test('homepage videos are playable browser assets, never Git LFS pointer text',(
 });
 
 test('original high-quality LFS masters remain untouched by the web versions',()=>{
-  const attr=fs.readFileSync(path.join(root,'.gitattributes'),'utf8');
-  assert.match(attr,/public\/\*\.mp4 filter=lfs/);
+  const attr=fs.readFileSync(path.join(root,'..','.gitattributes'),'utf8');
+  assert.match(attr,/frontend\/public\/\*\.mp4 filter=lfs/);
   assert.match(attr,/public\/web-video\/\*\.mp4 -filter -diff -merge -text/);
   for(const name of names)assert.ok(fs.existsSync(path.join(root,'public',name)),name+' source missing');
 });

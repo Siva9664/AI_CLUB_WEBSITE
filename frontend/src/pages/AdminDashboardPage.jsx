@@ -5,8 +5,8 @@ import DashboardShell from '../components/DashboardShell';
 import {AdminAnalyticsOverview} from './AdminAnalyticsPage';
 import {analyticsAllowed} from '../lib/analytics-access';
 import { api } from '../lib/api';
-import { useAuth } from '../context/AuthContext';
-import { hasPermission,PERMISSIONS } from '../../shared/permissions';
+import { useAuth } from '../context/useAuth';
+import { hasPermission,PERMISSIONS } from '../../../shared/permissions';
 import { PageHead,StateMessage } from './StudentDashboardPage';
 
 export default function AdminDashboardPage() {

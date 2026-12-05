@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Newspaper, Search, X } from 'lucide-react';
 import { useNews } from '../lib/useNews';
-import { NEWS_CATEGORIES,LEGACY_NEWS_CATEGORIES,newsCategory,safeNewsUrl } from '../../shared/news';
-import { conceptPhotos, ConceptCTA, ConceptFooter } from '../concept/InnerCommon';
+import { NEWS_CATEGORIES,LEGACY_NEWS_CATEGORIES,newsCategory,safeNewsUrl } from '../../../shared/news';
+import { ConceptCTA, ConceptFooter } from '../concept/InnerCommon';
 
 const FILTERS = ['All',...LEGACY_NEWS_CATEGORIES,...NEWS_CATEGORIES];
-const imageSet = [conceptPhotos[0],conceptPhotos[2],conceptPhotos[4],conceptPhotos[6],conceptPhotos[8],conceptPhotos[3]];
 function groupOf(value) {
   return newsCategory(value);
 }
 function truncate(text,limit=165) {
   if(!text)return '';
   return text.length>limit ? text.slice(0,limit).trimEnd()+'…' : text;
+}
+
+function localNewsImage(value) {
+  return typeof value==='string'&&/^\/api\/public\/files\/[0-9a-f-]{36}$/i.test(value)?value:'';
 }
 
 export default function NewsPage() {
@@ -23,16 +26,15 @@ export default function NewsPage() {
   const storyDialog=useRef(null);
 
   const stories = useMemo(()=>{
-    return items.map((item,index)=>({
+    return items.map(item=>({
       id:item.id,title:item.title,
       description:item.body || item.excerpt || '',
       summary:item.excerpt || truncate(item.body || ''),
       date:item.news?.publishedAt ? new Date(item.news.publishedAt).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}) : [item.payload.date,item.payload.month].filter(Boolean).join(' ') || '',
       category:item.news?.category || item.payload.category || item.type,
-      image:item.payload.imageUrl || item.payload.image || imageSet[index%imageSet.length],
+      image:localNewsImage(item.payload.imageUrl || item.payload.image),
       featured:item.news?.featured ?? !!item.payload.featured,
       news:item.news,
-      demo:false,
     }));
   },[items]);
 
@@ -75,8 +77,8 @@ export default function NewsPage() {
       {featured && <div className="concept-news__featured">
         <button type="button" className="concept-news-feature-image" onClick={()=>setSelected(featured)}
           aria-label={'Read featured update: '+featured.title}>
-          <img src={featured.image} alt="" loading="eager"/>
-          <span>FEATURED {featured.demo ? '· DEMO' : ''}</span>
+          {featured.image?<img src={featured.image} alt="" loading="eager"/>:<span className="concept-news-image-empty"><Newspaper size={38}/></span>}
+          <span>FEATURED</span>
         </button>
         <article className="concept-news-feature-copy">
           <span className="concept-kicker">{groupOf(featured.category)}{featured.date ? ' / '+featured.date : ''}</span>
@@ -90,8 +92,8 @@ export default function NewsPage() {
         <aside className="concept-news-side" aria-label="Recent updates">
           <div className="concept-news-side__head"><span className="concept-kicker">MORE FROM THE CLUB</span><Newspaper size={19}/></div>
           {latest.slice(0,3).map(item=><button type="button" key={item.id} onClick={()=>setSelected(item)} className="concept-news-side__item">
-            <img src={item.image} alt="" loading="lazy"/>
-            <span><small>{groupOf(item.category)} · {item.date}{item.demo ? ' · Demo' : ''}</small><strong>{item.title}</strong></span>
+            {item.image?<img src={item.image} alt="" loading="lazy"/>:<span className="concept-news-image-empty"><Newspaper size={20}/></span>}
+            <span><small>{groupOf(item.category)} · {item.date}</small><strong>{item.title}</strong></span>
             <ArrowRight size={15}/>
           </button>)}
           {!latest.length && <p className="concept-news-side__empty">More stories will appear here as they are published.</p>}
@@ -116,10 +118,10 @@ export default function NewsPage() {
       <div className="concept-news-grid">
         {results.map((item,index)=><article className="concept-news-card" key={item.id}>
           <button type="button" className="concept-news-card__media" onClick={()=>setSelected(item)} aria-label={'Read '+item.title}>
-            <img src={item.image} loading={index < 4?'eager':'lazy'} alt=""/>
+            {item.image?<img src={item.image} loading={index < 4?'eager':'lazy'} alt=""/>:<span className="concept-news-image-empty"><Newspaper size={30}/></span>}
           </button>
           <div className="concept-news-card__content">
-            <div className="concept-news-card__meta"><span>{groupOf(item.category)}{item.demo ? ' · Demo' : ''}</span><time>{item.date}</time></div>
+            <div className="concept-news-card__meta"><span>{groupOf(item.category)}</span><time>{item.date}</time></div>
             <h3>{item.title}</h3><p>{truncate(item.summary,130)}</p>
             <NewsAttribution item={item}/>
             <button type="button" className="concept-news-card__action" onClick={()=>setSelected(item)}>Read more <ArrowRight size={15}/></button>
@@ -128,8 +130,6 @@ export default function NewsPage() {
       </div>
       {!stories.length && !loading && !error && <div className="concept-empty">No matching updates. Try another category or search.</div>}
       {items.length<total && <button type="button" className="concept-button concept-button--outline" disabled={loading} onClick={more}>{loading?'Loading…':'Load more updates'}</button>}
-      {stories.some(item=>item.news?.sourceId==='arxiv-research') && <p className="concept-demo-note">Thank you to arXiv for use of its open access interoperability. Research metadata: CC0. AI Club is independent and is not endorsed by arXiv. Illustrations are club images, not publisher images.</p>}
-      {stories.some(item => item.demo) && <p className="concept-demo-note">Entries marked Demo are preview content, not official announcements. They disappear as more club news is published.</p>}
     </section>
 
     <ConceptCTA title="Stay curious. Stay connected." subtitle="Discover the projects, people and experiences shaping our community."/>
@@ -138,12 +138,11 @@ export default function NewsPage() {
     {selected && <div className="concept-story-overlay" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setSelected(null);}}>
       <article ref={storyDialog} role="dialog" aria-modal="true" aria-labelledby="concept-story-title" className="concept-story-dialog">
         <button type="button" className="concept-story-dialog__close" onClick={()=>setSelected(null)} aria-label="Close story"><X size={22}/></button>
-        <img src={selected.image} alt=""/>
+        {selected.image?<img src={selected.image} alt=""/>:<span className="concept-news-image-empty"><Newspaper size={38}/></span>}
         <div><span className="concept-kicker">{groupOf(selected.category)} · {selected.date}</span>
           <h2 id="concept-story-title">{selected.title}</h2>
           <p>{selected.description}</p>
           <NewsAttribution item={selected} detailed/>
-          {selected.demo && <small>Demonstration content, not an official club announcement.</small>}
           <button type="button" className="concept-button concept-button--outline" onClick={()=>setSelected(null)}>Back to news <ArrowRight size={16}/></button>
         </div>
       </article>

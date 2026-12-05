@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, CalendarDays, Images, LayoutGrid, List, Search, Trophy, X } from 'lucide-react';
-import { GALLERY } from '../data/galleryData';
-import { EVENTS } from '../data/eventsData';
-import { ACHIEVEMENTS } from '../data/achievementsData';
-import { get } from '../lib/api';
+import { api,get } from '../lib/api';
 import { usePublishedContent } from '../lib/useCms';
-import { conceptPhotos, ConceptCTA, ConceptFooter } from '../concept/InnerCommon';
+import { ConceptCTA, ConceptFooter } from '../concept/InnerCommon';
 
-const YEAR = new Date().getFullYear();
 const CATEGORIES = ['All','Events','Workshops','Projects','Community'];
 const classify = text => {
   const value = String(text || '').toLowerCase();
@@ -32,8 +28,9 @@ export default function GalleryPage({ embedded=false, initialMode='gallery' }) {
   const [search, setSearch] = useState('');
   const [layout, setLayout] = useState('grid');
   const [gallery, setGallery] = useState([]);
+  const [achievements, setAchievements] = useState([]);
   const [selected, setSelected] = useState(null);
-  const { items:content } = usePublishedContent({ page:'gallery' });
+  const { items:content } = usePublishedContent({ page:'events',type:'event' });
 
   useEffect(() => {
     let active = true;
@@ -42,6 +39,12 @@ export default function GalleryPage({ embedded=false, initialMode='gallery' }) {
     }).catch(() => {});
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    let active=true;
+    api('/api/public/achievements').then(data=>{if(active)setAchievements(data.items||[]);}).catch(()=>{});
+    return ()=>{active=false;};
+  },[]);
 
   useEffect(() => {
     if (!selected) return undefined;
@@ -55,8 +58,7 @@ export default function GalleryPage({ embedded=false, initialMode='gallery' }) {
     };
   }, [selected]);
 
-  const photos = useMemo(() => gallery.length
-    ? gallery.map((item,index) => ({
+  const photos = useMemo(() => gallery.map((item,index) => ({
       id:item.id,
       image:item.public_url,
       title:item.title,
@@ -64,31 +66,17 @@ export default function GalleryPage({ embedded=false, initialMode='gallery' }) {
       caption:item.caption || '',
       alt:item.alt_text || item.title,
       index,
-    }))
-    : (embedded ? [] : GALLERY).map((item,index) => ({
-      id:item.id, image:conceptPhotos[index % conceptPhotos.length],
-      title:item.t, category:item.c, caption:item.desc || '',
-      alt:item.t, index, demo:true,
-    })),[gallery,embedded]);
+    })),[gallery]);
 
   const filtered = photos.filter(item =>
     (category === 'All' || classify(item.category) === category) &&
     (!search.trim() || [item.title,item.category,item.caption].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   );
   const cmsEvents = content.filter(item => item.type === 'event');
-  const events = cmsEvents.length ? cmsEvents.map(item => ({
+  const events = cmsEvents.map(item => ({
     id:item.id,title:item.title,description:item.body,
     date:[item.payload.date,item.payload.month].filter(Boolean).join(' '),
     status:item.payload.completed ? 'Completed' : 'Upcoming',
-  })) : EVENTS.map(item => ({
-    id:item.id,title:item.t,description:item.desc,date:[item.d,item.mo].filter(Boolean).join(' '),
-    status:item.s === 'up' ? 'Upcoming' : 'Completed',
-  }));
-  const cmsAchievements = content.filter(item => item.type === 'achievement');
-  const achievements = cmsAchievements.length ? cmsAchievements.map(item => ({
-    id:item.id,title:item.title,description:item.body,year:item.payload.year || YEAR,
-  })) : (embedded ? [] : ACHIEVEMENTS).map(item => ({
-    id:item.id,title:item.t,description:item.long,year:item.yr,
   }));
 
   function viewPhoto(delta) {
@@ -108,16 +96,13 @@ export default function GalleryPage({ embedded=false, initialMode='gallery' }) {
           <div className="editorial-gallery-hero-actions">
             <a href="#gallery-collection">Explore Gallery <ArrowRight size={16}/></a>
             <div className="editorial-gallery-stats" aria-label="Gallery statistics">
-              <span><b>{photos.length}+</b><small>Moments</small></span>
-              <span><b>{CATEGORIES.length - 1}</b><small>Categories</small></span>
-              <span><b>1</b><small>Community</small></span>
+              <span><b>{photos.length}</b><small>Published photos</small></span>
+              <span><b>{new Set(photos.map(photo=>photo.category)).size}</b><small>Categories</small></span>
+              <span><b>{events.length}</b><small>Published events</small></span>
             </div>
           </div>
         </div>
-        <div className="editorial-gallery-collage" aria-hidden="true">
-          <img src={conceptPhotos[0]} alt="" loading="lazy"/>
-          <img src={conceptPhotos[1]} alt="" loading="lazy"/>
-        </div>
+        <div className="editorial-gallery-collage" aria-hidden="true"/>
         <span className="concept-gallery-hero__side">IDEAS<br/>PEOPLE<br/>IMPACT</span>
       </div>
     </section>}
@@ -153,13 +138,12 @@ export default function GalleryPage({ embedded=false, initialMode='gallery' }) {
             aria-label={'View photo: '+item.title}>
             <img src={item.image} alt={item.alt} loading={index < 4 ? 'eager' : 'lazy'}/>
             <span className="concept-photo-card__details">
-              <span>{item.category}{item.demo ? ' · Demo' : ''}</span><strong>{item.title}</strong>
+              <span>{item.category}</span><strong>{item.title}</strong>
             </span>
             <span className="concept-photo-card__open" aria-hidden="true"><ArrowRight size={17}/></span>
           </button>)}
         </div>
         {!filtered.length && <div className="concept-empty">No photos in this category yet. Try another filter.</div>}
-        {!embedded && !gallery.length && <p className="concept-demo-note">Preview images and captions are samples. Your published club photographs will appear here when available.</p>}
       </>}
 
       {mode==='events' && <div className="concept-info-list">
@@ -171,9 +155,10 @@ export default function GalleryPage({ embedded=false, initialMode='gallery' }) {
       </div>}
       {mode==='achievements' && <div className="concept-info-list">
         {!achievements.length && <div className="concept-empty">No published achievements yet.</div>}
+        {!achievements.length && <div className="concept-empty">No published achievements yet.</div>}
         {achievements.map((item,index)=><article key={item.id} className="concept-info-row">
           <span className="concept-info-index">{String(index+1).padStart(2,'0')}</span>
-          <div><small>Achievement · {item.year}</small><h2>{item.title}</h2><p>{item.description}</p></div>
+          <div><small>Achievement · {item.event_date || item.category || 'AI Club'}</small><h2>{item.title}</h2><p>{item.description}</p></div>
           <Trophy size={24} aria-hidden="true"/>
         </article>)}
       </div>}

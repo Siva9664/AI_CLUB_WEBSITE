@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Navigate,useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { PortalLoginLayout } from '../components/PortalAuth';
 import { workspacePath } from '../lib/auth-routing';
 import '../components/Dashboard.css';

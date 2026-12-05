@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { hasPermission } from '../../shared/permissions';
+import { useAuth } from '../context/useAuth';
+import { hasPermission } from '../../../shared/permissions';
 import { workspacePath } from '../lib/auth-routing';
 
 export default function ProtectedRoute({ role,permission,children }) {
@@ -23,6 +23,8 @@ export default function ProtectedRoute({ role,permission,children }) {
     return <Navigate to={workspacePath(session)} replace />;
   }
 
-  if (permission && !hasPermission(session,permission)) return <Navigate to="/admin/dashboard" replace/>;
+  if (permission && !(Array.isArray(permission)
+    ? permission.some(item => hasPermission(session,item))
+    : hasPermission(session,permission))) return <Navigate to="/admin/dashboard" replace/>;
   return children;
 }

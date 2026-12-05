@@ -89,7 +89,7 @@ body:has(.concept-page) .site-nav--reference .site-menu-btn{color:#1d244b}
 /* Gallery */
 .concept-gallery-hero{min-height:330px;position:relative;display:flex;align-items:center;background:#0c173b;
   isolation:isolate;overflow:hidden}
-.concept-gallery-hero:before{content:"";position:absolute;inset:0;z-index:-2;background:url('/concept/club-event.jpg') center 45%/cover no-repeat;opacity:.78}
+.concept-gallery-hero:before{content:"";position:absolute;inset:0;z-index:-2;background:linear-gradient(125deg,#14263e 0%,#253e58 54%,#8b765f 100%);opacity:1}
 .concept-gallery-hero:after{content:"";position:absolute;inset:0;z-index:-1;background:
   linear-gradient(90deg,rgba(8,18,42,.98) 0%,rgba(9,19,44,.9) 30%,rgba(9,18,40,.25) 80%),
   linear-gradient(0deg,rgba(27,42,116,.24),transparent)}

@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom';
 import { Instagram, Linkedin, Github, MessageSquare } from 'lucide-react';
 
+const COPYRIGHT_YEAR = new Date().getFullYear();
+
 export default function Footer({ showAssistantLink = false }) {
-  const year = new Date().getFullYear();
 
   return (
     <footer className="foot-main" id="contact">
@@ -93,7 +94,7 @@ export default function Footer({ showAssistantLink = false }) {
         </div>
 
         <div className="foot-bot">
-          <span>© {year} AI CLUB — Sri Shakthi Institute of Engineering and Technology</span>
+          <span>© {COPYRIGHT_YEAR} AI CLUB — Sri Shakthi Institute of Engineering and Technology</span>
           <span className="mono">REACT + VITE · HIGH PERFORMANCE ARCHITECTURE</span>
         </div>
       </div>

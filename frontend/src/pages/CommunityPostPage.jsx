@@ -5,9 +5,9 @@ import DashboardShell from '../components/DashboardShell';
 import { PostCard,PostEditor } from '../components/CommunityComponents';
 import { communityPath } from '../lib/community';
 import { CommentComposer,CommentThread } from '../components/CommunityComments';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../context/useAuth';
 import { api } from '../lib/api';
-import { hasPermission,PERMISSIONS } from '../../shared/permissions';
+import { hasPermission,PERMISSIONS } from '../../../shared/permissions';
 import './Community.css';
 
 export default function CommunityPostPage(){

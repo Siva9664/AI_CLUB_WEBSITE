@@ -43,7 +43,7 @@ test('development example uses isolated local web/API ports and the local Postgr
   ]));
   assert.equal(env.ALLOWED_ORIGINS.includes('5173'), false);
 
-  const { default: createViteConfig } = await import('../vite.config.js');
+  const { default: createViteConfig } = await import('../frontend/vite.config.js');
   const config = await createViteConfig({ mode: 'development', command: 'serve' });
   assert.equal(config.server.port, 5174);
   assert.equal(config.server.host, '127.0.0.1');

@@ -45,11 +45,23 @@ export function createApp() {
       },
     },
   }));
+  // Many students share one campus NAT address: reads get a generous budget,
+  // state-changing requests a much smaller one. Login, access-code and upload
+  // routes apply their own stricter limiters on top of these.
+  const readMethods=new Set(['GET','HEAD','OPTIONS']);
   app.use(rateLimit({
     windowMs:60 * 1000,
-    limit:300,
+    limit:Number(process.env.RATE_LIMIT_READ_PER_MIN || 1200),
     standardHeaders:'draft-8',
     legacyHeaders:false,
+    skip:req => !readMethods.has(req.method),
+  }));
+  app.use(rateLimit({
+    windowMs:60 * 1000,
+    limit:Number(process.env.RATE_LIMIT_WRITE_PER_MIN || 300),
+    standardHeaders:'draft-8',
+    legacyHeaders:false,
+    skip:req => readMethods.has(req.method),
   }));
   app.use(express.json({ limit:'2mb' }));
   app.use(express.urlencoded({ extended:false,limit:'2mb' }));

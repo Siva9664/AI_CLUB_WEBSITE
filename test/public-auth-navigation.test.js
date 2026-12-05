@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const navbar = fs.readFileSync(new URL('../src/components/Navbar.jsx', import.meta.url), 'utf8');
-const loginPage = fs.readFileSync(new URL('../src/pages/LoginPage.jsx', import.meta.url), 'utf8');
-const app = fs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8');
+const navbar = fs.readFileSync(new URL('../frontend/src/components/Navbar.jsx', import.meta.url), 'utf8');
+const loginPage = fs.readFileSync(new URL('../frontend/src/pages/LoginPage.jsx', import.meta.url), 'utf8');
+const app = fs.readFileSync(new URL('../frontend/src/App.jsx', import.meta.url), 'utf8');
 
 test('the public navbar uses the shared auth session instead of always asking for login', () => {
   assert.match(navbar, /useAuth\(\)/);
@@ -32,7 +32,7 @@ test('already authenticated members bypass the login form', () => {
 
 test('public notifications remain mounted on every public route', () => {
   assert.match(app, /!standalone && !maintenance && <><Navbar\/><SiteAnnouncement\/><\/>/);
-  const banner = fs.readFileSync(new URL('../src/components/SiteAnnouncement.jsx', import.meta.url), 'utf8');
+  const banner = fs.readFileSync(new URL('../frontend/src/components/SiteAnnouncement.jsx', import.meta.url), 'utf8');
   assert.match(banner, /announcement\.enabled/);
   assert.match(banner, /announcement\.text/);
 });
