@@ -17,7 +17,6 @@ import notificationRoutes from './routes/notifications.js';
 import { publicNewsRouter,adminNewsRouter } from './news/routes.js';
 import { schedulerNewsRouter } from './news/scheduler.js';
 import fileRoutes from './routes/files.js';
-import { queryOne } from './db.js';
 
 
 export function createApp() {
@@ -47,7 +46,7 @@ export function createApp() {
   }));
   app.use(rateLimit({
     windowMs:60 * 1000,
-    limit:300,
+    limit:1200,
     standardHeaders:'draft-8',
     legacyHeaders:false,
   }));
@@ -77,16 +76,6 @@ export function createApp() {
   app.use(csrfProtection);
 
   app.get('/api/health',(req,res) => res.json({ status:'ok',time:new Date().toISOString() }));
-  app.get('/api/health/live',(req,res) => res.json({ status:'ok',service:'ai-club-web',time:new Date().toISOString() }));
-  app.get('/api/health/ready',async(req,res) => {
-    try {
-      await queryOne('SELECT 1 AS ready');
-      res.json({status:'ready',database:'available',time:new Date().toISOString()});
-    } catch {
-      res.status(503).json({status:'not_ready',database:'unavailable'});
-    }
-  });
-  app.get('/api/v1/ping',(req,res) => res.json({ping:'pong',service:'ai-club-web'}));
   app.use('/api/auth',authRoutes);
   app.use('/api/notifications',notificationRoutes);
   app.use('/api/public',publicRoutes);

@@ -1,0 +1,50 @@
+/* ==========================================================================
+   Neumorphism — AI Club Website
+   Use for: buttons, toggles, sliders, inputs, tabs, progress, icon wells
+   ========================================================================== */
+
+/* Neumorphic base */
+.neumorphic {
+  font-family: var(--font-mono);
+  background: var(--surface-2);
+  border: none;
+  border-radius: var(--radius-md);
+  box-shadow: var(--neumoshadow);
+  color: var(--text-primary);
+  transition: var(--duration-normal) var(--easing-expo-out);
+  cursor: pointer;
+}
+
+.neumorphic:focus {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.neumorphic:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.neumorphic:hover {
+  box-shadow: var(--neumoshadow);
+}
+
+.neumorphic:active {
+  box-shadow: var(--depth-pressed);
+  transform: translateY(2px);
+}
+
+.neumorphic::-webkit-file-upload-button {
+  margin: 0;
+  padding: var(--spacing-2);
+  cursor: pointer;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .neumorphic {
+    transition: none !important;
+    box-shadow: var(--depth-raised) !important;
+  }
+}
+EOF\n"

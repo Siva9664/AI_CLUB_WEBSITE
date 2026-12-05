@@ -24,52 +24,41 @@ const upload = multer({
   },
 });
 
-router.get('/achievements', async (req, res, next) => {
+router.get('/gallery', async (req,res,next) => {
   try {
-    const items = await queryRows(
-      `SELECT a.id, a.title, a.description, a.category, a.event_name, a.event_date,
-          a.award_details, a.position, a.achievement_type,
-          CASE WHEN f.is_public THEN f.public_url
-            WHEN f.id IS NOT NULL AND own.student_id IS NOT NULL THEN '/api/students/achievement-files/' || f.id
-            ELSE NULL END AS photo_url,
-          f.mime_type AS photo_mime,
-          EXISTS (
-            SELECT 1 FROM achievement_students own
-            WHERE own.achievement_id = a.id AND own.student_id = $1
-          ) AS is_linked
-       FROM achievements a
-       LEFT JOIN files f ON f.id = a.file_id AND f.purpose = 'cms' AND f.kind = 'image'
-       LEFT JOIN achievement_students own ON own.achievement_id = a.id AND own.student_id = $1
-       WHERE a.status = 'published' AND (
-         a.is_public = TRUE OR EXISTS (
-           SELECT 1 FROM achievement_students own
-           WHERE own.achievement_id = a.id AND own.student_id = $1
-         )
-       )
-       ORDER BY a.event_date DESC NULLS LAST, a.created_at DESC`,
-      [req.user.id]
-    );
-    res.json({ items });
-  } catch (error) {
-    next(error);
-  }
+    const items=await queryRows(`SELECT g.id,g.title,g.caption,g.description,g.alt_text,g.event_date,g.photographer_credit,
+        g.sort_order,g.visibility,c.name AS category_name,a.name AS album_name,
+        f.id AS media_file_id,thumb.id AS thumbnail_file_id
+      FROM gallery_items g
+      JOIN files f ON f.id=g.file_id AND f.purpose='cms' AND f.kind='image'
+      LEFT JOIN files thumb ON thumb.id=g.thumbnail_file_id AND thumb.purpose='cms' AND thumb.kind='image'
+      LEFT JOIN gallery_categories c ON c.id=g.category_id
+      LEFT JOIN gallery_albums a ON a.id=g.album_id
+      WHERE g.status IN ('published','scheduled') AND g.visibility IN ('BOTH','STUDENTS_ONLY')
+        AND (g.published_at IS NULL OR g.published_at<=NOW()) AND (g.expires_at IS NULL OR g.expires_at>NOW())
+        AND (a.id IS NULL OR (a.status IN ('published','scheduled') AND a.visibility IN ('BOTH','STUDENTS_ONLY')
+          AND (a.published_at IS NULL OR a.published_at<=NOW()) AND (a.expires_at IS NULL OR a.expires_at>NOW())))
+      ORDER BY COALESCE(a.sort_order,g.sort_order),g.event_date DESC NULLS LAST,g.created_at DESC`);
+    res.set('Cache-Control','private, no-store').json({items:items.map(item=>({...item,
+      media_url:`/api/students/gallery/media/${item.media_file_id}`,
+      thumbnail_url:item.thumbnail_file_id?`/api/students/gallery/media/${item.thumbnail_file_id}`:null,
+    }))});
+  } catch(error) { next(error); }
 });
 
-router.get('/achievement-files/:id', async (req, res, next) => {
+router.get('/gallery/media/:id', async (req,res,next) => {
   try {
-    const file = await queryOne(
-      `SELECT f.* FROM files f
-       JOIN achievements a ON a.file_id = f.id AND a.status = 'published'
-       JOIN achievement_students own ON own.achievement_id = a.id AND own.student_id = $1
-       WHERE f.id = $2 AND f.kind = 'image' AND f.purpose = 'cms'`,
-      [req.user.id, req.params.id]
-    );
-    if (!file) return res.status(404).json({ error: 'Achievement image not found.' });
-    res.setHeader('Cache-Control', 'private, no-store');
-    await sendStoredFile(file, res, 'inline');
-  } catch (error) {
-    next(error);
-  }
+    const file=await queryOne(`SELECT f.* FROM files f WHERE f.id=$1 AND f.purpose='cms' AND f.kind='image'
+      AND EXISTS (SELECT 1 FROM gallery_items g LEFT JOIN gallery_albums a ON a.id=g.album_id
+        WHERE (g.file_id=f.id OR g.thumbnail_file_id=f.id) AND g.status IN ('published','scheduled')
+          AND g.visibility IN ('BOTH','STUDENTS_ONLY') AND (g.published_at IS NULL OR g.published_at<=NOW())
+          AND (g.expires_at IS NULL OR g.expires_at>NOW())
+          AND (a.id IS NULL OR (a.status IN ('published','scheduled') AND a.visibility IN ('BOTH','STUDENTS_ONLY')
+            AND (a.published_at IS NULL OR a.published_at<=NOW()) AND (a.expires_at IS NULL OR a.expires_at>NOW()))))`,[req.params.id]);
+    if(!file)return res.status(404).json({error:'Gallery media not found.'});
+    res.set('Cache-Control','private, no-store');
+    await sendStoredFile(file,res,'inline');
+  } catch(error) { next(error); }
 });
 
 router.get('/me/profile', async (req, res, next) => {

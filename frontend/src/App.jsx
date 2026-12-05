@@ -28,7 +28,6 @@ import CommunityPostPage from './pages/CommunityPostPage';
 import AdminModerationPage from './pages/AdminModerationPage';
 import AdminNewsPage from './pages/AdminNewsPage';
 import NotificationsPage from './pages/NotificationsPage';
-import { PERMISSIONS } from '../shared/permissions';
 import { workspacePath } from './lib/auth-routing';
 
 function ScrollToTop() {

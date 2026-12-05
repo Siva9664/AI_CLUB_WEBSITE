@@ -1,0 +1,84 @@
+/* ==========================================================================
+   Navbar — CSS
+   ========================================================================== */
+
+.navbar {
+  /* Sticky Navbar */
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  background: rgba(5, 6, 10, 0.6);
+  border-bottom: 1px solid var(--border-glass);
+  box-shadow: var(--glass-shadow);
+}
+
+/* Logo and Brand */
+.navbar .brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.navbar .brand svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.navbar .brand .font-bold {
+  font-size: 1.25rem;
+}
+
+/* Navigation Links */
+.navbar .nav-links {
+  display: none; /* Hidden by default, shown on mobile menu toggle */
+}
+
+.navbar .nav-links a {
+  color: var(--text-secondary);
+  transition: color var(--duration-fast) var(--easing-expo-out);
+}
+
+.navbar .nav-links a:hover {
+  color: var(--accent-cyan);
+}
+
+.navbar .nav-links a.active {
+  color: var(--text-primary);
+}
+
+/* User Menu */
+.navbar .user-menu {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.navbar .user-menu .avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+/* Mobile Menu Toggle */
+.navbar .mobile-menu-btn {
+  display: block;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0.5rem;
+}
+
+.navbar .mobile-menu-btn svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--text-primary);
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .navbar .nav-links a,
+  .navbar .user-menu {
+    transition: none !important;
+  }
+}

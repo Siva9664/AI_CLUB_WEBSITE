@@ -77,24 +77,15 @@ async function login(req, res, next, expectedRole = null) {
       passwordValid &&
       !(process.env.NODE_ENV === 'production' && /^demo-/i.test(user.member_id))
     );
-    if (!valid) {
-      const identifierHash=crypto.createHash('sha256').update(normalized).digest('hex');
-      await audit(null,'auth.login_failed','authentication',null,{identifierHash,expectedRole:expectedRole||'any'},null,'failure');
-      return res.status(401).json({ error: 'The identifier or password is incorrect.' });
-    }
+    if (!valid) return res.status(401).json({ error: 'The identifier or password is incorrect.' });
     // Correct credentials but account is inactive — mark the request so the rate limiters
     // do not count this as a failed attempt. The student should not have their budget
     // depleted simply because an administrator has suspended their account.
     if (user.status !== 'active') {
       req[LOGIN_AUTH_OK] = true;
-      await audit(user.id,'auth.login_blocked','user',user.id,{status:user.status},null,'blocked');
       return res.status(403).json({ error: 'This account is not active. Contact an administrator.' });
     }
     req[LOGIN_AUTH_OK] = true;
-    await withTransaction(async tx=>{
-      await tx.query('UPDATE users SET last_login_at = $1 WHERE id = $2',[now(),user.id]);
-      await audit(user.id,'auth.login_succeeded','user',user.id,{role:user.role},tx);
-    });
     await createSession(res, user.id, input.remember);
     res.json({ user: publicUser(user) });
   } catch (error) {
@@ -110,12 +101,6 @@ router.get('/me', requireUser, (req, res) => res.json({ user: req.user }));
 
 router.post('/logout', async (req, res, next) => {
   try {
-    const token=req.cookies?.aiclub_session;
-    if(token){
-      const tokenHash=crypto.createHash('sha256').update(token).digest('hex');
-      const current=await queryOne('SELECT user_id FROM sessions WHERE token_hash = $1',[tokenHash]);
-      if(current)await audit(current.user_id,'auth.logout','user',current.user_id,{});
-    }
     await destroySession(req, res);
     clearCsrfToken(res);
     res.status(204).end();

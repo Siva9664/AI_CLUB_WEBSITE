@@ -1,0 +1,190 @@
+/* ==========================================================================
+   Motion — AI Club Website
+   Animation presets and motion system variables
+   ========================================================================== */
+
+/* Easing functions */
+.cubic-bezier-expo-out:hover {
+  transition-timing-function: var(--easing-expo-out);
+}
+
+.cubic-bezier-expo-in {
+  transition-timing-function: var(--easing-expo-in);
+}
+
+/* Duration classes */
+.duration-fast {
+  transition-duration: var(--duration-fast);
+}
+
+.duration-normal {
+  transition-duration: var(--duration-normal);
+}
+
+.duration-slow {
+  transition-duration: var(--duration-slow);
+}
+
+.duration-transition {
+  transition-duration: var(--duration-transition);
+}
+
+/* Spring presets */
+.spring-default {
+  animation: var(--spring-default);
+}
+
+.spring-gentle {
+  animation: var(--spring-gentle);
+}
+
+/* Page transition classes */
+.page-enter {
+  opacity: 0;
+  transform: translateY(20px) scale(0.98);
+}
+
+.page-enter-active {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: var(--duration-normal) var(--easing-expo-out);
+}
+
+.page-exit {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.page-exit-active {
+  opacity: 0;
+  transform: translateY(-20px) scale(0.98);
+  transition: var(--duration-normal) var(--easing-expo-in);
+}
+
+/* Stagger reveal */
+.stagger-children > * {
+  transition: var(--duration-normal) var(--easing-expo-out);
+}
+
+.stagger-children > *:nth-child(1) { transition-delay: 0ms; }
+.stagger-children > *:nth-child(2) { transition-delay: 100ms; }
+.stagger-children > *:nth-child(3) { transition-delay: 200ms; }
+.stagger-children > *:nth-child(4) { transition-delay: 300ms; }
+.stagger-children > *:nth-child(5) { transition-delay: 400ms; }
+
+/* Scale on hover */
+.hover-scale:hover {
+  transform: scale(1.02);
+}
+
+.hover-scale:active {
+  transform: scale(0.98);
+}
+
+/* Magnetic button effect */
+.magnetic {
+  position: relative;
+}
+
+.magnetic .magnetic-inner {
+  transition: var(--duration-normal) var(--easing-expo-out);
+}
+
+.magnetic-hover {
+  transition: var(--duration-normal) var(--easing-expo-out);
+}
+
+/* Glow on focus */
+.glow-on-focus:focus-visible {
+  box-shadow: 0 0 0 4px var(--glass-bg-strong);
+}
+
+/* Animated gradient border */
+.gradient-border {
+  background: var(--gradient-primary);
+  background-size: 200% 200%;
+  background-position: 0px 0px;
+  transition: background-position 0.3s ease;
+}
+
+.gradient-border:hover {
+  background-position: -100% 0px;
+}
+
+/* Skeleton loader */
+.skeleton {
+  background: var(--surface-3);
+  background: linear-gradient(90deg, var(--surface-3) 25%, var(--surface-2) 50%, var(--surface-3) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s infinite ease-in-out;
+}
+
+@keyframes skeleton-loading {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+/* Skeleton text */
+.skeleton-text {
+  height: 1.2rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  width: 100%;
+  animation: skeleton-text 1.5s infinite ease-in-out;
+}
+
+@keyframes skeleton-text {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+/* Pulse animation */
+.pulse {
+  animation: pulse 2s infinite ease-in-out;
+}
+
+@keyframes pulse {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Marquee */
+.marquee {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.marquee-inner {
+  display: inline-block;
+  animation: marquee 20s linear infinite;
+}
+
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-100%); }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .pulse,
+  .marquee-inner {
+    animation: none !important;
+  }
+}
+EOF\n" > /home/shiva/Projects/AI_CLUB_WEBSITE/src/styles/motion.css\n"]
