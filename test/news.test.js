@@ -50,10 +50,10 @@ test('additive migration preserves manual news and ingestion is idempotent, mode
   const adapter={query:(sql,params)=>pg.query(sql,params),queryOne:async(sql,params)=>(await pg.query(sql,params)).rows[0] || null,queryRows:async(sql,params)=>(await pg.query(sql,params)).rows};
   adapter.withTransaction=callback=>pg.transaction(tx=>callback({query:(sql,params)=>tx.query(sql,params),queryOne:async(sql,params)=>(await tx.query(sql,params)).rows[0] || null}));
   try {
-    await pg.exec(fs.readFileSync(new URL('../server/migrations/pg/001_initial_schema.sql',import.meta.url),'utf8'));
+    await pg.exec(fs.readFileSync(new URL('../backend/alembic/legacy_sql/001_initial_schema.sql',import.meta.url),'utf8'));
     await pg.query("INSERT INTO content_entries (id,type,page_key,section_key,title,status) VALUES ('legacy-manual','news','news','legacy','Existing manual post','published')");
     const before=(await pg.query("SELECT * FROM content_entries WHERE id='legacy-manual'")).rows;
-    await pg.exec(fs.readFileSync(new URL('../server/migrations/pg/002_news_aggregation.sql',import.meta.url),'utf8'));
+    await pg.exec(fs.readFileSync(new URL('../backend/alembic/legacy_sql/002_news_aggregation.sql',import.meta.url),'utf8'));
     assert.deepEqual((await pg.query("SELECT * FROM content_entries WHERE id='legacy-manual'")).rows,before);
     let calls=0;
     const service=createNewsService(adapter,{fetcher:async()=>{calls++;return atom();},sleep:async()=>{}});

@@ -25,12 +25,20 @@ if (process.env.NODE_ENV === 'production' && process.env.AI_CLUB_DEMO_MODE === '
   throw new Error('Public demo mode is forbidden in production.');
 }
 await seedDatabase();
-await cleanExpiredSessions();
-setInterval(() => cleanExpiredSessions().catch(error => console.error('Expired sessions cleanup failed.', error.message)), 60 * 60 * 1000).unref();
-await cleanupStagedMedia();
-await expireDueAttempts();
-let sweeping=false;setInterval(async()=>{if(sweeping)return;sweeping=true;try{await expireDueAttempts();}catch(e){console.error("Assessment expiry sweep failed:",e.message);}finally{sweeping=false;}},5000).unref();
-setInterval(() => cleanupStagedMedia().catch(error => console.error('Community cleanup failed.', error.message)), 15 * 60 * 1000).unref();
+// Exactly one service owns scheduled work. During the FastAPI migration the
+// default owner is FastAPI's worker; Express runs timers only when explicitly
+// configured with JOBS_OWNER=express (e.g. the legacy-only test harness).
+const jobsOwner = process.env.JOBS_OWNER || 'fastapi';
+if (jobsOwner === 'express') {
+  await cleanExpiredSessions();
+  setInterval(() => cleanExpiredSessions().catch(error => console.error('Expired sessions cleanup failed.', error.message)), 60 * 60 * 1000).unref();
+  await cleanupStagedMedia();
+  await expireDueAttempts();
+  let sweeping=false;setInterval(async()=>{if(sweeping)return;sweeping=true;try{await expireDueAttempts();}catch(e){console.error("Assessment expiry sweep failed:",e.message);}finally{sweeping=false;}},5000).unref();
+  setInterval(() => cleanupStagedMedia().catch(error => console.error('Community cleanup failed.', error.message)), 15 * 60 * 1000).unref();
+} else {
+  console.log(`Scheduled jobs are owned by "${jobsOwner}"; Express timers are disabled.`);
+}
 
 // Public demo credentials must never be exposed beyond the local computer.
 // Production sits behind Nginx on loopback; set HOST=0.0.0.0 only for LAN testing.

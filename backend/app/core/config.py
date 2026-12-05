@@ -1,20 +1,28 @@
+import os
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
-from pydantic_settings import NoDecode
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+REPO_ROOT = BACKEND_DIR.parent
 
 
 class Settings(BaseSettings):
+    """Runtime configuration: process environment first, then exactly one env
+    file — ENV_FILE if set (production: /etc/ai-club/production.env), otherwise
+    the repository-root .env.development shared with the frontend tooling."""
+
     model_config = SettingsConfigDict(
-        env_file=(".env.development", ".env"),
+        env_file=os.environ.get("ENV_FILE") or REPO_ROOT / ".env.development",
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
     )
 
-    app_name: str = "AI Club API"
+    app_name: str = "SIET AI Club API"
     app_env: Annotated[
         str,
         Field(pattern=r"^(development|test|staging|production)$", validation_alias=AliasChoices("APP_ENV", "NODE_ENV")),
@@ -29,13 +37,41 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5174",
         "http://localhost:5174",
     ]
-    db_pool_size: Annotated[int, Field(ge=1, le=50)] = 5
-    db_max_overflow: Annotated[int, Field(ge=0, le=100)] = 5
+    db_pool_size: Annotated[int, Field(ge=1, le=80)] = 10
+    db_max_overflow: Annotated[int, Field(ge=0, le=100)] = 10
     db_pool_timeout_seconds: Annotated[int, Field(ge=1, le=120)] = 10
     db_pool_recycle_seconds: Annotated[int, Field(ge=60, le=86400)] = 1800
     session_cookie_name: str = "aiclub_session"
     csrf_cookie_name: str = "aiclub_csrf"
-    trust_proxy_headers: bool = False
+    session_days: Annotated[int, Field(ge=1, le=90)] = 30
+
+    # Strangler migration: unported /api/* paths are forwarded to Express.
+    legacy_api_upstream: str | None = Field(default=None, validation_alias=AliasChoices("LEGACY_API_UPSTREAM"))
+    # Only one process may run scheduled work. "fastapi" | "express" | "none".
+    jobs_owner: str = Field(default="fastapi", validation_alias=AliasChoices("JOBS_OWNER"))
+    run_jobs: bool = Field(default=False, validation_alias=AliasChoices("RUN_JOBS"))
+
+    storage_root: Path = Field(default=REPO_ROOT / "server" / "uploads", validation_alias=AliasChoices("STORAGE_ROOT"))
+    max_image_bytes: int = 10 * 1024 * 1024
+    max_document_bytes: int = 25 * 1024 * 1024
+    max_video_bytes: int = 200 * 1024 * 1024
+
+    public_site_url: str = Field(default="http://127.0.0.1:5174", validation_alias=AliasChoices("PUBLIC_SITE_URL"))
+
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_starttls: bool = True
+    smtp_from: str | None = None
+    email_delivery_enabled: bool = False
+
+    chat_provider: str = Field(default="faq", validation_alias=AliasChoices("CHAT_PROVIDER"))
+    chat_model: str | None = None
+    openai_api_key: str | None = None
+    anthropic_api_key: str | None = None
+    gemini_api_key: str | None = None
+    local_llm_url: str | None = None
 
     @field_validator("database_url")
     @classmethod
@@ -55,19 +91,30 @@ class Settings(BaseSettings):
         origins = [origin.strip().rstrip("/") for origin in values if origin.strip()]
         if not origins or "*" in origins:
             raise ValueError("ALLOWED_ORIGINS must list one or more explicit origins")
-        if any(not (origin.startswith("https://") or origin.startswith("http://localhost") or origin.startswith("http://127.0.0.1")) for origin in origins):
-            raise ValueError("Each allowed origin must be an HTTP localhost or HTTPS origin")
+        if any(not origin.startswith(("https://", "http://")) for origin in origins):
+            raise ValueError("Each allowed origin must be an explicit HTTP(S) origin")
         return origins
 
     @model_validator(mode="after")
     def production_guardrails(self) -> "Settings":
-        if self.app_env == "production" and self.session_secret.lower().startswith(("replace-", "change-me", "changeme")):
-            raise ValueError("SESSION_SECRET must be replaced before production startup")
+        if self.app_env == "production":
+            if self.session_secret.lower().startswith(("replace-", "change-me", "changeme")):
+                raise ValueError("SESSION_SECRET must be replaced before production startup")
+            if any(origin.startswith("http://") for origin in self.allowed_origins):
+                raise ValueError("Production ALLOWED_ORIGINS must use HTTPS")
         return self
 
     @property
     def secure_cookies(self) -> bool:
         return self.app_env in {"staging", "production"}
+
+    @property
+    def sync_database_url(self) -> str:
+        return self.database_url
+
+    @property
+    def libpq_database_url(self) -> str:
+        return self.database_url.replace("postgresql+psycopg://", "postgresql://", 1)
 
 
 @lru_cache(maxsize=1)

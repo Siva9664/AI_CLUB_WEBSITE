@@ -16,6 +16,7 @@ from app.services.admin_accounts import (
     reset_user_password,
     update_user,
 )
+
 router = APIRouter(dependencies=[Depends(require_admin)])
 READ_AUDIT = "audit:read"
 

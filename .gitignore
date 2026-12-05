@@ -32,3 +32,9 @@ server/member-platform-uploads/
 *.pfx
 pgdata/
 .handover-backup*/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/

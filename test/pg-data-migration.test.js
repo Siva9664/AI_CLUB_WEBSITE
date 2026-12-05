@@ -8,7 +8,7 @@ import Database from 'better-sqlite3';
 import { PGlite } from '@electric-sql/pglite';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const schemaSql = fs.readFileSync(path.join(here, '../server/migrations/pg/001_initial_schema.sql'), 'utf8');
+const schemaSql = fs.readFileSync(path.join(here, '../backend/alembic/legacy_sql/001_initial_schema.sql'), 'utf8');
 
 test('SQLite to PostgreSQL synthetic data migration preserves records, relationships, and data types', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-club-pg-migrate-'));

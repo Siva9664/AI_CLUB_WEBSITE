@@ -169,7 +169,12 @@ async def create_user(
             actor["id"],
             "user.created",
             user_id,
-            {"memberId": body.memberId, "role": body.role, "permissions": body.permissions if body.role == "admin" else [], "mustChangePassword": True},
+            {
+                "memberId": body.memberId,
+                "role": body.role,
+                "permissions": body.permissions if body.role == "admin" else [],
+                "mustChangePassword": True,
+            },
         )
         await session.commit()
     except Exception:

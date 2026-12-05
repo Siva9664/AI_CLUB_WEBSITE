@@ -1,7 +1,7 @@
 [project]
 name = "ai-club-backend"
-version = "0.1.0"
-description = "FastAPI candidate for the AI Club website API"
+version = "1.0.0"
+description = "SIET AI Club FastAPI backend"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi",
@@ -10,14 +10,42 @@ dependencies = [
     "psycopg[binary]",
     "alembic",
     "pydantic>=2.0",
-    "pytest",
-    "httpx",
     "pydantic-settings>=2.16.3",
+    "python-multipart>=0.0.34",
+    "openpyxl>=3.1.5",
+    "reportlab>=5.1.3",
+    "pillow>=13.0.0",
+    "defusedxml>=0.7.1",
+    "httpx>=0.29.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
+
+[tool.ruff]
+line-length = 150
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["S101", "S608", "B008", "S311"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S107", "S603", "S607"]
+"alembic/**" = ["E501"]
 
 [tool.uv]
 package = false
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
 

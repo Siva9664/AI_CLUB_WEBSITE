@@ -37,11 +37,11 @@ test('NASA and NIST official reviewed RSS feeds are allowlisted with disabled so
   const pg=await PGlite.create();
   try {
     for (const filename of ['001_initial_schema.sql','002_news_aggregation.sql','003_reviewed_news_sources.sql'])
-      await pg.exec(fs.readFileSync(new URL('../server/migrations/pg/'+filename,import.meta.url),'utf8'));
+      await pg.exec(fs.readFileSync(new URL('../backend/alembic/legacy_sql/'+filename,import.meta.url),'utf8'));
     const rows=(await pg.query('SELECT id,enabled FROM news_sources ORDER BY id')).rows;
     assert.equal(rows.length,sourceCatalog.length);
     assert.ok(rows.every(item => item.enabled===false));
-    await pg.exec(fs.readFileSync(new URL('../server/migrations/pg/003_reviewed_news_sources.sql',import.meta.url),'utf8'));
+    await pg.exec(fs.readFileSync(new URL('../backend/alembic/legacy_sql/003_reviewed_news_sources.sql',import.meta.url),'utf8'));
     assert.equal((await pg.query('SELECT COUNT(*)::int AS n FROM news_sources')).rows[0].n,sourceCatalog.length);
   } finally {await pg.close();}
 });
@@ -79,7 +79,7 @@ test('official event listings remain pending even when titles look like AI news'
   };
   try {
     for (const filename of ['001_initial_schema.sql','002_news_aggregation.sql','003_reviewed_news_sources.sql'])
-      await pg.exec(fs.readFileSync(new URL('../server/migrations/pg/'+filename,import.meta.url),'utf8'));
+      await pg.exec(fs.readFileSync(new URL('../backend/alembic/legacy_sql/'+filename,import.meta.url),'utf8'));
     await pg.query("UPDATE news_sources SET enabled=TRUE WHERE id='nist-events'");
     await pg.query("UPDATE news_category_policies SET auto_publish=TRUE WHERE category='AI News'");
     assert.equal(await createNewsService(adapter).storeArticle(article,source),'inserted');

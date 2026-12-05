@@ -1,116 +1,134 @@
+"""Authentication: unified login, sessions and password recovery."""
+
 import hashlib
 import secrets
-import time
-from collections import defaultdict, deque
+import uuid
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
 
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import ratelimit
 from app.core.config import settings
-from app.core.security import hash_node_scrypt, hash_session_token, new_session_token, verify_node_scrypt
-from app.repositories.auth import find_login_candidates
+from app.core.database import execute, from_json, one, rows
+from app.core.passwords import verify_password
+from app.core.security import hash_session_token, new_session_token
 
-SESSION_DAYS = 30
-LOGIN_WINDOW_SECONDS = 15 * 60
-_failed_logins: dict[str, deque[float]] = defaultdict(deque)
+LOGIN_WINDOW = 15 * 60
+ACCOUNT_FAILURE_LIMIT = 10
+IP_FAILURE_LIMIT = 120
+RESET_TTL = timedelta(minutes=30)
 
 
 class LoginRateLimited(Exception):
-    """The current process has recorded too many failed attempts."""
+    pass
 
 
 class AccountInactive(Exception):
-    """Credentials were correct, but the stored account is disabled."""
+    pass
 
 
-@lru_cache(maxsize=1)
-def _dummy_password_hash() -> str:
-    return hash_node_scrypt(secrets.token_urlsafe(32))
+LOGIN_CANDIDATES_SQL = """
+SELECT DISTINCT u.id, u.member_id, u.email, u.name, u.password_hash, u.role, u.role_key, u.status,
+       u.permissions, u.must_change_password
+FROM users u
+LEFT JOIN student_profiles p ON p.user_id = u.id
+WHERE lower(u.member_id) = :identifier
+   OR lower(u.email) = :identifier
+   OR (u.role = 'student' AND (lower(u.roll_number) = :identifier
+       OR (p.academic_roll_number <> '' AND lower(p.academic_roll_number) = :identifier)))
+LIMIT 3
+"""
 
 
-def _rate_keys(ip: str, identifier: str) -> tuple[str, str]:
-    account_digest = hashlib.sha256(identifier.encode("utf-8")).hexdigest()
-    ip_digest = hashlib.sha256(ip.encode("utf-8")).hexdigest()
-    return f"account:{account_digest}", f"ip:{ip_digest}"
+async def find_candidates(db: AsyncSession, identifier: str) -> list[dict]:
+    return await rows(db, LOGIN_CANDIDATES_SQL, {"identifier": identifier.strip().lower()})
 
 
-def _check_login_rate(ip: str, identifier: str, now: float) -> tuple[str, str]:
-    account_key, ip_key = _rate_keys(ip, identifier)
-    for key, limit in ((account_key, 10), (ip_key, 120)):
-        events = _failed_logins[key]
-        while events and now - events[0] >= LOGIN_WINDOW_SECONDS:
-            events.popleft()
-        if len(events) >= limit:
-            raise LoginRateLimited
-    if len(_failed_logins) > 10_000:
-        stale = [key for key, events in _failed_logins.items() if not events or now - events[-1] >= LOGIN_WINDOW_SECONDS]
-        for key in stale:
-            _failed_logins.pop(key, None)
-        while len(_failed_logins) > 10_000:
-            _failed_logins.pop(next(iter(_failed_logins)))
-    return account_key, ip_key
-
-
-async def authenticate(
-    session: AsyncSession,
-    identifier: str,
-    password: str,
-    expected_role: str | None,
-    ip: str,
-) -> dict | None:
-    now = time.monotonic()
-    candidates = await find_login_candidates(session, identifier, expected_role)
+async def authenticate(db: AsyncSession, identifier: str, password: str, ip: str) -> dict | None:
+    """Return the user for valid credentials. Ambiguous identifiers never match."""
+    normalized = identifier.strip().lower()
+    ip_bucket = ratelimit.bucket_key("login-fail-ip", ip)
+    if await ratelimit.current_count(db, ip_bucket, LOGIN_WINDOW) >= IP_FAILURE_LIMIT:
+        raise LoginRateLimited
+    candidates = await find_candidates(db, normalized)
     user = candidates[0] if len(candidates) == 1 else None
-    account_bucket = f"account:{user['id']}" if user else identifier
-    account_key, ip_key = _check_login_rate(ip, account_bucket, now)
-    password_ok = verify_node_scrypt(
-        password, user["password_hash"] if user else _dummy_password_hash()
-    )
-    if not user or not password_ok or (
-        settings.app_env == "production" and str(user["member_id"]).lower().startswith("demo-")
-    ):
-        _failed_logins[account_key].append(now)
-        _failed_logins[ip_key].append(now)
+    account_bucket = ratelimit.bucket_key("login-fail-account", user["id"] if user else normalized)
+    if await ratelimit.current_count(db, account_bucket, LOGIN_WINDOW) >= ACCOUNT_FAILURE_LIMIT:
+        raise LoginRateLimited
+    password_ok = await verify_password(password, user["password_hash"] if user else None)
+    demo_blocked = bool(user) and settings.app_env == "production" and str(user["member_id"]).lower().startswith("demo-")
+    if not user or not password_ok or demo_blocked:
+        await ratelimit.hit(db, account_bucket, LOGIN_WINDOW)
+        await ratelimit.hit(db, ip_bucket, LOGIN_WINDOW)
+        await db.commit()
         return None
     if user["status"] != "active":
-        raise AccountInactive
+        raise AccountInactive(user)
+    user["permissions"] = from_json(user.get("permissions"), []) or []
     return user
 
 
-async def create_session(session: AsyncSession, user_id: str, remember: bool) -> str:
+async def create_session(db: AsyncSession, user_id: str, remember: bool) -> tuple[str, int | None]:
     token = new_session_token()
-    duration = timedelta(days=SESSION_DAYS if remember else 1)
-    await session.execute(
-        text(
-            """INSERT INTO sessions (id, token_hash, user_id, expires_at, created_at)
-               VALUES (:id, :token_hash, :user_id, :expires_at, NOW())"""
-        ),
+    days = settings.session_days if remember else 1
+    await execute(
+        db,
+        """INSERT INTO sessions (id, token_hash, user_id, expires_at, created_at)
+           VALUES (:id, :token_hash, :user_id, :expires_at, NOW())""",
         {
-            "id": secrets.token_hex(16),
+            "id": str(uuid.uuid4()),
             "token_hash": hash_session_token(token),
             "user_id": user_id,
-            "expires_at": datetime.now(UTC) + duration,
+            "expires_at": datetime.now(UTC) + timedelta(days=days),
         },
     )
-    return token
+    return token, (days * 86400 if remember else None)
 
 
 def public_user(user: dict) -> dict:
-    return {
+    data = {
         "id": user["id"],
         "member_id": user["member_id"],
         "email": user.get("email"),
         "name": user["name"],
         "role": user["role"],
+        "role_key": user.get("role_key"),
         "status": user["status"],
-        "permissions": user.get("permissions", []),
+        "permissions": user.get("permissions") or [],
         "must_change_password": bool(user.get("must_change_password")),
     }
+    for key in ("roll_number", "academic_roll_number", "department", "academic_year", "batch", "section", "team", "avatar_file_id"):
+        if key in user:
+            data[key] = user.get(key)
+    if user.get("avatar_file_id"):
+        data["avatar_url"] = f"/api/v1/me/avatar?v={user['avatar_file_id'][:8]}"
+    return data
 
 
-def clear_rate_limit_state() -> None:
-    """Test helper. Rate limiting is process-local and must be shared before scale-out."""
-    _failed_logins.clear()
-    _dummy_password_hash.cache_clear()
+def reset_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+async def issue_reset_token(db: AsyncSession, user_id: str) -> str:
+    token = secrets.token_urlsafe(32)
+    await execute(db, "UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = :id AND used_at IS NULL", {"id": user_id})
+    await execute(
+        db,
+        """INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at)
+           VALUES (:id, :user_id, :hash, :expires)""",
+        {"id": str(uuid.uuid4()), "user_id": user_id, "hash": reset_token_hash(token), "expires": datetime.now(UTC) + RESET_TTL},
+    )
+    return token
+
+
+async def consume_reset_token(db: AsyncSession, token: str) -> dict | None:
+    """Atomically mark a valid token used and return its user."""
+    return await one(
+        db,
+        """UPDATE password_reset_tokens t SET used_at = NOW()
+           FROM users u
+           WHERE t.token_hash = :hash AND t.used_at IS NULL AND t.expires_at > NOW()
+             AND u.id = t.user_id AND u.status = 'active'
+           RETURNING u.id, u.member_id, u.email, u.name""",
+        {"hash": reset_token_hash(token)},
+    )

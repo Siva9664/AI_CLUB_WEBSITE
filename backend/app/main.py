@@ -7,14 +7,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api.v1.router import router as api_router
-from app.api.v1.routes import admin, auth
+from app import legacy_proxy
+from app.api.v1.router import register
 from app.core.config import settings
 from app.core.database import database_probe, engine
 from app.core.logging import configure_logging
 from app.middleware.csrf import CsrfMiddleware
 from app.middleware.origin import OriginMiddleware
 from app.middleware.request_context import RequestContextMiddleware
+from app.middleware.security_headers import SecurityHeadersMiddleware
 
 logger = logging.getLogger("ai_club.errors")
 
@@ -22,20 +23,21 @@ logger = logging.getLogger("ai_club.errors")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
-    app.state.settings = settings
     yield
+    await legacy_proxy.close()
     await engine.dispose()
 
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.1.0",
-    docs_url="/docs",
+    version="1.0.0",
+    docs_url="/api/v1/docs" if settings.app_env != "production" else None,
+    openapi_url="/api/v1/openapi.json" if settings.app_env != "production" else None,
     redoc_url=None,
     lifespan=lifespan,
 )
 app.state.settings = settings
-# Starlette wraps the most recently added middleware as the outer layer.
+# Starlette wraps the most recently added middleware as the outermost layer.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
@@ -47,6 +49,7 @@ app.add_middleware(
 )
 app.add_middleware(OriginMiddleware)
 app.add_middleware(CsrfMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestContextMiddleware)
 
 
@@ -56,14 +59,18 @@ def _request_id(request: Request) -> str | None:
 
 @app.exception_handler(HTTPException)
 async def http_error_handler(request: Request, exc: HTTPException) -> JSONResponse:
-    code = exc.headers.get("X-Error-Code") if exc.headers else None
+    headers = dict(exc.headers or {})
+    code = headers.pop("X-Error-Code", None)
     content = {
         "error": exc.detail if isinstance(exc.detail, str) else "The request could not be completed.",
         "request_id": _request_id(request),
     }
     if code:
         content["code"] = code
-    response = JSONResponse(status_code=exc.status_code, content=content, headers=exc.headers)
+        headers["X-Error-Code"] = code
+    if isinstance(exc.detail, dict):
+        content.update(exc.detail)
+    response = JSONResponse(status_code=exc.status_code, content=content, headers=headers)
     if exc.status_code == 401:
         response.headers["Cache-Control"] = "private, no-store"
     return response
@@ -72,74 +79,63 @@ async def http_error_handler(request: Request, exc: HTTPException) -> JSONRespon
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     issues = [
-        {"location": issue.get("loc", []), "message": issue.get("msg", "Invalid value.")}
+        {"location": [str(part) for part in issue.get("loc", [])], "message": issue.get("msg", "Invalid value.")}
         for issue in exc.errors()
     ]
+    first = issues[0]["message"] if issues else "Invalid request."
     return JSONResponse(
         status_code=422,
-        content={
-            "error": "Invalid request.",
-            "code": "VALIDATION_ERROR",
-            "issues": issues,
-            "request_id": _request_id(request),
-        },
+        content={"error": f"Invalid request: {first}", "code": "VALIDATION_ERROR", "issues": issues,
+                 "request_id": _request_id(request)},
     )
 
 
 @app.exception_handler(SQLAlchemyError)
 async def database_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
-    logger.error("database_request_failed", extra={"request_id": _request_id(request)})
+    logger.error("database_request_failed", extra={"request_id": _request_id(request), "error": type(exc).__name__},
+                 exc_info=settings.app_env != "production")
     return JSONResponse(
         status_code=503,
-        content={
-            "error": "The database is temporarily unavailable.",
-            "code": "DATABASE_UNAVAILABLE",
-            "request_id": _request_id(request),
-        },
+        content={"error": "The database is temporarily unavailable.", "code": "DATABASE_UNAVAILABLE",
+                 "request_id": _request_id(request)},
         headers={"Cache-Control": "no-store"},
     )
 
 
 @app.exception_handler(Exception)
 async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.error("unhandled_request_error", extra={"request_id": _request_id(request)})
+    logger.error("unhandled_request_error", extra={"request_id": _request_id(request)}, exc_info=True)
     return JSONResponse(
         status_code=500,
-        content={
-            "error": "The server could not complete the request.",
-            "code": "INTERNAL_ERROR",
-            "request_id": _request_id(request),
-        },
+        content={"error": "The server could not complete the request.", "code": "INTERNAL_ERROR",
+                 "request_id": _request_id(request)},
     )
 
 
-@app.get("/health/live", tags=["health"])
+@app.get("/api/v1/health/live", tags=["health"])
 @app.get("/api/health/live", include_in_schema=False)
 @app.get("/api/health", include_in_schema=False)
 async def health_live() -> dict[str, str]:
     return {"status": "ok", "service": "ai-club-api"}
 
 
-@app.get("/health/ready", tags=["health"])
+@app.get("/api/v1/health/ready", tags=["health"])
 @app.get("/api/health/ready", include_in_schema=False)
 async def health_ready(request: Request) -> JSONResponse:
     try:
         await database_probe()
     except Exception:
         logger.warning("readiness_database_unavailable", extra={"request_id": _request_id(request)})
-        return JSONResponse(
-            status_code=503,
-            content={"status": "not_ready", "database": "unavailable", "request_id": _request_id(request)},
-            headers={"Cache-Control": "no-store"},
-        )
-    return JSONResponse(
-        content={"status": "ready", "database": "available", "request_id": _request_id(request)},
-        headers={"Cache-Control": "no-store"},
-    )
+        return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"},
+                            headers={"Cache-Control": "no-store"})
+    return JSONResponse(content={"status": "ready", "database": "available"}, headers={"Cache-Control": "no-store"})
 
 
-app.include_router(api_router, prefix=settings.api_v1_prefix)
-# Keep established Express URL paths available during the migration window.
-app.include_router(auth.router, prefix="/api/auth", tags=["authentication-compatibility"])
-app.include_router(public.router, prefix="/api/public", tags=["public-content-compatibility"])
-app.include_router(admin.router, prefix="/api/admin", tags=["administrator-compatibility"])
+@app.get("/api/v1/ping", tags=["health"])
+async def ping() -> dict[str, str]:
+    return {"ping": "pong", "service": "ai-club-api"}
+
+
+register(app, settings.api_v1_prefix)
+# Must stay last: unmatched /api/* paths fall through to the legacy service.
+app.include_router(legacy_proxy.router)

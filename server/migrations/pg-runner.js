@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const migrationDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'pg');
+// Single source of truth: the FastAPI Alembic baseline applies these same files.
+const migrationDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'backend', 'alembic', 'legacy_sql');
 const migrationPattern = /^(\d{3})_([a-z0-9_]+)\.sql$/;
 
 export function loadPostgresMigrations() {

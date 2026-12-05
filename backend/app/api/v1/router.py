@@ -1,13 +1,32 @@
-from fastapi import APIRouter
+"""Automatic route registration.
 
-from app.api.v1.routes import admin, auth, public
+Each module in ``app.api.v1.routes`` exposes ``router`` and ``PREFIX`` (mounted
+under /api/v1). A module that has reached verified parity with the legacy
+Express API also sets ``LEGACY_PREFIX`` (e.g. "/api/auth") so existing clients
+keep working; any legacy path not claimed here falls through to Express.
+"""
 
-router = APIRouter()
-router.include_router(auth.router, prefix="/auth", tags=["authentication"])
-router.include_router(public.router, prefix="/public", tags=["public content"])
-router.include_router(admin.router, prefix="/admin", tags=["administrator accounts"])
+import importlib
+import pkgutil
+
+from fastapi import APIRouter, FastAPI
+
+from app.api.v1 import routes as routes_package
 
 
-@router.get("/ping", summary="API liveness")
-async def ping() -> dict[str, str]:
-    return {"ping": "pong", "service": "ai-club-api"}
+def route_modules() -> list:
+    modules = []
+    for info in sorted(pkgutil.iter_modules(routes_package.__path__), key=lambda item: item.name):
+        module = importlib.import_module(f"{routes_package.__name__}.{info.name}")
+        if isinstance(getattr(module, "router", None), APIRouter) and hasattr(module, "PREFIX"):
+            modules.append(module)
+    return modules
+
+
+def register(app: FastAPI, api_prefix: str) -> None:
+    for module in route_modules():
+        tags = getattr(module, "TAGS", [module.__name__.rsplit(".", 1)[-1]])
+        app.include_router(module.router, prefix=f"{api_prefix}{module.PREFIX}", tags=tags)
+        legacy = getattr(module, "LEGACY_PREFIX", None)
+        if legacy:
+            app.include_router(module.router, prefix=legacy, include_in_schema=False)
