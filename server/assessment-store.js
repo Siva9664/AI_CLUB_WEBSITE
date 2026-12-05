@@ -45,3 +45,10 @@ export function atomicHandler(handler){return async(req,res,next)=>{
  if(output)return res[output.method](...output.args);
  return next(new Error('Assessment mutation returned no response.'));
 };}
+
+export async function getBankStats(bankId) {
+ return (await statement('SELECT * FROM assessment_bank_stats WHERE id=?').get(bankId));
+}
+export async function getBanksWithStats() {
+ return (await statement('SELECT b.*, s.total_questions,s.approved_count,s.pending_count,s.rejected_count,s.archived_count,s.easy_count,s.medium_count,s.hard_count FROM assessment_banks b LEFT JOIN assessment_bank_stats s ON b.id = s.id ORDER BY b.updated_at DESC').all());
+}
