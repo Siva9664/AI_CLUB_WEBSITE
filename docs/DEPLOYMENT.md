@@ -1,7 +1,119 @@
-# Deployment and release restrictions
+# Deployment guide — Ubuntu 24.04 LTS
 
-The runtime is Express/Node.js with PostgreSQL, using server/index.js and server/pg.js. The React production build is dist. Set an authorized database URL, verified TLS, trusted HTTPS origins, restricted credentials, durable storage, backups and a tested restoration process. Complete the reviewed PostgreSQL migrations first.
+Target architecture: **React build → Nginx → FastAPI (uvicorn) → native PostgreSQL + local disk storage**,
+managed by systemd. Until the legacy Express API is retired, `ai-club-legacy.service` runs it on
+127.0.0.1:3002 and FastAPI forwards routes it has not yet ported (`LEGACY_API_UPSTREAM`). Only one
+process runs scheduled jobs (`JOBS_OWNER=fastapi`: the `ai-club-worker` service).
 
-This is a source-only team release. The repository's vercel.json explicitly sets git.deploymentEnabled.main=false to prevent the Git-connected Vercel deployment from automatically publishing this revision. Existing Render configuration targets the separate preview branch and disables automatic deployment. No hosting settings, domains, credentials or remote database were changed. The existing API target and live database have not been verified. Do not re-enable automatic deployments without approval and a separate successful environment qualification.
+Nothing deploys automatically. Pushing to `main` runs CI only; Vercel production deployments for `main`
+are disabled in `vercel.json` and the Render blueprint has `autoDeploy: false`.
 
-Production deployment and real examinations are NO-GO until complete authentication/authorization, secure unique student temporary credentials, assessment lifecycle, backup/restore, performance, distributed security and college IT gates pass. Never publish environment files, test database clusters, raw local logs or passwords. Do not use demo mode on production.
+## Layout on the server
+
+| Path | Purpose | Owner / mode |
+|---|---|---|
+| `/srv/ai-club/releases/<timestamp>-<sha>` | unpacked releases (5 kept) | aiclub, 750 |
+| `/srv/ai-club/current` | symlink to the active release | |
+| `/srv/ai-club/storage` | uploaded media (private; never served directly by Nginx) | aiclub, 750 |
+| `/srv/ai-club/backups` | database + media backups | aiclub, 750 |
+| `/etc/ai-club/production.env` | secrets and settings | root:aiclub, 640 |
+| `/var/log/ai-club` | application logs (also in journald) | aiclub |
+
+## 1. Prepare the server (once)
+
+```bash
+sudo apt-get install -y git
+# Node.js 22+ is needed to build the frontend; Ubuntu 24.04 ships Node 18, so install the
+# NodeSource 22.x (or 24.x) package first: https://github.com/nodesource/distributions
+sudo git clone https://github.com/Siva9664/AI_CLUB_WEBSITE.git /opt/ai-club-src
+cd /opt/ai-club-src
+
+sudo scripts/setup.sh --prod --dry-run                     # review every step first
+sudo scripts/setup.sh --prod                               # LAN-only, HTTP
+sudo scripts/setup.sh --prod --domain club.example.org --email admin@example.org   # HTTPS
+```
+
+`setup.sh --prod` installs Nginx, PostgreSQL, Python 3.12, uv and certbot; creates the `aiclub` system user and
+the directories above; creates the PostgreSQL role `aiclub_app` and database `ai_club` **only if they do not
+exist**; writes `/etc/ai-club/production.env` **only if it does not exist** (random database password and
+session secret); installs the systemd units and the Nginx site. It never overwrites existing data or
+credentials.
+
+### Domain and HTTPS
+
+The final domain is not decided yet, so both modes are supported:
+
+- **With a domain**: `--domain` and `--email` request a Let's Encrypt certificate (HTTP-01 webroot) and install
+  the HTTPS site (HTTP redirects to HTTPS, HSTS, TLS 1.2/1.3, HTTP/2). The certbot timer renews it and reloads Nginx (deploy hook).
+  `ALLOWED_ORIGINS`/`PUBLIC_SITE_URL` are set to `https://<domain>`.
+- **LAN only (no domain)**: the HTTP site is installed and `ALLOW_INSECURE_HTTP=true` is written. The API then
+  accepts `http://` origins **only** for private, loopback or `.local` addresses and drops the `Secure` cookie
+  flag. Never use this mode on an Internet-facing server.
+
+Moving from LAN to a domain later: re-run `setup.sh --prod --domain … --email …` (the env file is kept), then
+edit `ALLOWED_ORIGINS`, `PUBLIC_SITE_URL` and set `ALLOW_INSECURE_HTTP=false` in the env file and restart.
+
+### Optional settings in `/etc/ai-club/production.env`
+
+| Variable | Effect |
+|---|---|
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `EMAIL_DELIVERY_ENABLED=true` | real email delivery (otherwise emails stay queued as "held") |
+| `CHAT_PROVIDER` (`faq`, `openai`, `anthropic`, `gemini`, `local`), `CHAT_MODEL`, the matching `*_API_KEY` / `LOCAL_LLM_URL` | chatbot provider; FAQ fallback when unset |
+| `BACKUP_RETAIN_COUNT` | nightly backups kept (pre-deploy and pre-restore backups are never pruned) |
+
+Keys go only in this file. Never paste them into chat, tickets or the repository.
+
+## 2. Deploy a release
+
+```bash
+cd /opt/ai-club-src
+sudo -u aiclub git fetch origin
+scripts/deploy.sh --ref origin/main                                   # plan only (dry run)
+scripts/deploy.sh --ref origin/main --execute --confirm-production    # deploy
+```
+
+Steps performed: verify the commit is on `origin/main` → `scripts/build.sh` (clean `git archive`, `npm ci`,
+production build, locked Python environment check) → **pre-deploy backup** → unpack into a new release
+directory → `uv sync --locked --no-dev` → `alembic upgrade head` → atomic switch of `/srv/ai-club/current` →
+restart services → `scripts/health.sh` → on failure, automatic **code** rollback to the previous release →
+prune old releases.
+
+Schedule deployments outside examination windows.
+
+## 3. Operate
+
+```bash
+scripts/status.sh                 # unit state + health summary
+scripts/health.sh                 # liveness, readiness, website, database, job freshness, disk
+scripts/logs.sh api|worker|legacy|nginx|all
+sudo scripts/restart.sh
+```
+
+`ai-club.target` groups the services: `systemctl start|stop ai-club.target`. Units restart automatically on
+failure and are sandboxed (`ProtectSystem=strict`, `NoNewPrivileges`, write access only to storage and logs).
+
+## 4. Backups and restore
+
+- `ai-club-backup.timer` runs `scripts/backup.sh --label nightly` at 02:30 IST: `pg_dump` (custom format),
+  per-table row counts, media archive, `SHA256SUMS` and a manifest.
+- Verify a backup without touching the live database:
+  `scripts/restore.sh /srv/ai-club/backups/<backup>` (restores into a scratch database, compares row counts
+  with the manifest, drops the scratch database).
+- Replace the live database (destructive; stops the services and takes a safety backup first):
+  `scripts/restore.sh --target-primary --i-understand-this-replaces-data /srv/ai-club/backups/<backup>`.
+
+Copy backups off the server regularly; a backup on the same disk does not protect against disk loss.
+
+## 5. Roll back
+
+```bash
+scripts/rollback.sh --list
+scripts/rollback.sh --to <release>      # switches the code and restarts
+```
+
+Rollback changes code only. If the failed release ran database migrations, restore its `pre-deploy` backup.
+
+## 6. Retiring the hosted previews
+
+`vercel.json` and `render.yaml` belong to earlier hosted previews. They stay in the repository, with
+automatic deployment disabled, until it is confirmed they are no longer needed.

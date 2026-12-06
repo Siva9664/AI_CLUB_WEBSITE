@@ -114,32 +114,57 @@ legacy_port() { echo "${PORT:-3002}"; }
 # Dev process management -----------------------------------------------------
 pid_file() { echo "${RUN_DIR}/$1.pid"; }
 
-is_running() {
-  local file; file="$(pid_file "$1")"
-  [[ -f "${file}" ]] && kill -0 "$(cat "${file}")" 2>/dev/null
+# Kernel start time of a process (clock ticks since boot); empty if it does not exist.
+proc_start_time() {
+  local stat
+  stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 0
+  stat="${stat##*) }"            # drop "pid (comm) " — comm may contain spaces
+  awk '{print $20}' <<<"${stat}"  # field 22 of /proc/PID/stat
 }
+
+# A service counts as running only if the recorded PID still exists AND has the start time
+# recorded when we launched it, so a stale PID file can never match an unrelated process
+# that later reused the PID.
+is_running() {
+  local file pid recorded
+  file="$(pid_file "$1")"
+  [[ -f "${file}" ]] || return 1
+  IFS=" " read -r pid recorded <"${file}" || true
+  [[ "${pid}" =~ ^[0-9]+$ && -n "${recorded:-}" ]] || return 1
+  [[ "$(proc_start_time "${pid}")" == "${recorded}" ]]
+}
+
+running_pid() { local pid _; IFS=" " read -r pid _ <"$(pid_file "$1")"; echo "${pid}"; }
 
 start_bg() {
   local name="$1"; shift
   mkdir -p "${RUN_DIR}" "${LOG_DIR}"
-  if is_running "${name}"; then ok "${name} already running (pid $(cat "$(pid_file "${name}")"))"; return 0; fi
+  if is_running "${name}"; then ok "${name} already running (pid $(running_pid "${name}"))"; return 0; fi
   if [[ "${DRY_RUN}" == "1" ]]; then run "$@"; return 0; fi
   # cd first so only the service itself is backgrounded, fully detached from our stdio.
   (
     cd "${REPO_ROOT}" || exit 1
     setsid "$@" >>"${LOG_DIR}/${name}.log" 2>&1 </dev/null &
-    echo $! >"$(pid_file "${name}")"
+    pid=$!
+    echo "${pid} $(proc_start_time "${pid}")" >"$(pid_file "${name}")"
   )
   sleep 0.3
   is_running "${name}" || die "${name} exited immediately; see ${LOG_DIR}/${name}.log"
-  ok "${name} started (pid $(cat "$(pid_file "${name}")"), log ${LOG_DIR}/${name}.log)"
+  ok "${name} started (pid $(running_pid "${name}"), log ${LOG_DIR}/${name}.log)"
 }
 
 stop_bg() {
   local name="$1" file pid
   file="$(pid_file "${name}")"
   if ! is_running "${name}"; then rm -f "${file}"; return 0; fi
-  pid="$(cat "${file}")"
+  pid="$(running_pid "${name}")"
+  # Our services are started with setsid, so the PID leads its own process group. Signal the
+  # group only if that is still true; otherwise signal the single process.
+  if [[ "$(ps -o pgid= -p "${pid}" 2>/dev/null | tr -d ' ')" != "${pid}" ]]; then
+    run kill -TERM "${pid}" 2>/dev/null || true
+    for _ in $(seq 1 50); do kill -0 "${pid}" 2>/dev/null || break; sleep 0.1; done
+    rm -f "${file}"; ok "${name} stopped"; return 0
+  fi
   run kill -TERM -- "-${pid}" 2>/dev/null || run kill -TERM "${pid}" 2>/dev/null || true
   for _ in $(seq 1 50); do kill -0 "${pid}" 2>/dev/null || break; sleep 0.1; done
   if kill -0 "${pid}" 2>/dev/null; then warn "${name} did not stop; sending SIGKILL"; run kill -KILL -- "-${pid}" 2>/dev/null || true; fi

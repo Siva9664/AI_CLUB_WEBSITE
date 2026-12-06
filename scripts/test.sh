@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Run every quality gate. Usage: scripts/test.sh [--quick] [--e2e] [--slow]
+# Run every quality gate. Usage: scripts/test.sh [--all] [--quick] [--e2e] [--slow]
+#   --all    everything: build, audits, slow tests and browser e2e
 #   --quick  skip the production build and dependency audits
 #   --e2e    also run Playwright browser tests (needs browsers installed)
 #   --slow   include slow tests (e.g. the real 60-second access-code rotation)
 # shellcheck source=scripts/lib/common.sh
 source "$(dirname "$0")/lib/common.sh"
 quick=0; e2e=0; slow=0
-for arg in "$@"; do case "${arg}" in --quick) quick=1 ;; --e2e) e2e=1 ;; --slow) slow=1 ;; esac; done
+for arg in "$@"; do
+  case "${arg}" in
+    --all) e2e=1; slow=1 ;; --quick) quick=1 ;; --e2e) e2e=1 ;; --slow) slow=1 ;;
+    *) die "Unknown option ${arg} (use --all, --quick, --e2e or --slow)" ;;
+  esac
+done
 cd "${REPO_ROOT}" || exit 1
 results=(); failed=0
 gate() {

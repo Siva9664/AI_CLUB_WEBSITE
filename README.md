@@ -1,0 +1,76 @@
+# SIET AI Club — website and assessment platform
+
+Official website, student portal, administrator portal and assessment platform of the
+**SIET AI Club**, Sri Shakthi Institute of Engineering and Technology, Coimbatore, Tamil Nadu, India.
+
+```
+Browser ──► Nginx (HTTPS, static React build, rate limits)
+              └─► FastAPI (uvicorn, /api/v1)  ──► native PostgreSQL
+                    │                         └─► local disk storage (private media)
+                    └─► legacy Express (temporary, only for routes not yet ported)
+Scheduler worker (python -m app.workers.run): email queue, news at 05:00 IST, cleanup
+```
+
+| Path | Contents |
+|---|---|
+| `frontend/` | React + Vite + Tailwind; public site, student portal, admin portal |
+| `backend/` | FastAPI, Pydantic, SQLAlchemy (psycopg), Alembic, managed with `uv` |
+| `backend/alembic/legacy_sql/` | the 20 historical SQL migrations, applied and checksummed by Alembic `0001` |
+| `server/` | legacy Express API, **temporary**: retired once every route has a verified FastAPI replacement |
+| `scripts/` | the management scripts (setup, start, stop, restart, status, logs, test, build, health, deploy, backup, restore, rollback, clean) — see [docs/SCRIPTS.md](docs/SCRIPTS.md) |
+| `deploy/` | systemd units and Nginx configuration for Ubuntu 24.04 |
+| `docs/` | API contract, deployment guide and reports |
+| `.github/workflows/ci.yml` | CI: frontend, backend, legacy and shell-script jobs. It never deploys. |
+
+## Requirements
+
+- Node.js ≥ 22.12 (CI uses 24) and npm
+- Python 3.12 and [uv](https://docs.astral.sh/uv/)
+- PostgreSQL 16+ (native; client tools `psql`, `pg_dump`, `pg_restore`, `initdb`, `pg_ctl`)
+
+## Development quick start
+
+```bash
+cp .env.example .env.development       # then set DATABASE_URL and SESSION_SECRET (≥ 32 chars)
+scripts/setup.sh                       # npm ci (x2), uv sync --locked, isolated test PostgreSQL on :5434
+scripts/setup.sh --migrate             # optional: verified backup, then alembic upgrade head
+scripts/start.sh                       # API :8000, worker, legacy Express :3002, Vite :5174
+scripts/status.sh                      # process state and health
+scripts/stop.sh
+```
+
+Open http://127.0.0.1:5174. API documentation (non-production only): http://127.0.0.1:8000/api/v1/docs.
+
+There is no public registration. Administrators create student accounts individually or by CSV/Excel
+import; every new account must change its temporary password at first sign-in.
+
+## Tests
+
+```bash
+scripts/test.sh            # lint, unit and integration tests, production build, audits
+scripts/test.sh --quick    # without build and audits
+scripts/test.sh --all      # also slow tests (real 60-second code rotation) and browser e2e
+```
+
+Backend tests run against a separate native PostgreSQL cluster (`scripts/test-db.sh`, port 5434, restricted
+role without superuser rights); every pytest run creates and drops its own database. The test harness refuses
+to run against the application database.
+
+## Configuration
+
+All settings are environment variables; see [.env.example](.env.example). Development reads
+`.env.development`; production reads `/etc/ai-club/production.env` (created by `scripts/setup.sh --prod`).
+Secrets (database password, session secret, SMTP and chatbot API keys) live only in those files and are never
+committed. Email delivery stays disabled until SMTP is configured; in development messages are written to
+`.local-runtime/mailbox/`. The chatbot answers from the FAQ until an AI provider key is configured.
+
+## Deployment
+
+Production deployment is manual and explicit — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Pushing to `main` runs CI only; no hosting provider deploys automatically.
+
+## Status
+
+Development is in progress. The current, verified state of every requirement is tracked in
+[docs/REQUIREMENTS_TRACEABILITY.md](docs/REQUIREMENTS_TRACEABILITY.md) once published; until then treat the
+platform as **not production ready**.

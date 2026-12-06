@@ -142,7 +142,7 @@ ENV
     if [[ ! -d "/etc/letsencrypt/live/${domain}" ]]; then
       [[ "${DRY_RUN}" == "1" ]] || sed "s/__DOMAIN__/${domain}/g" "${REPO_ROOT}/deploy/nginx/ai-club-http.conf.template" >"${site}"
       run nginx -t && run systemctl reload nginx
-      run certbot certonly --webroot -w /var/www/certbot -d "${domain}" --email "${email}" --agree-tos --non-interactive
+      run certbot certonly --webroot -w /var/www/certbot -d "${domain}" --email "${email}" --agree-tos --non-interactive --deploy-hook "systemctl reload nginx"
       [[ "${DRY_RUN}" == "1" ]] || sed "s/__DOMAIN__/${domain}/g" "${template}" >"${site}"
     fi
   elif [[ -n "${domain}" ]]; then

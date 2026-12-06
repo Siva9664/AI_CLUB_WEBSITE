@@ -11,7 +11,7 @@ if [[ "${mode}" == "prod" ]]; then
   printf '  %-28s %s\n' "release" "$(readlink -f "${CURRENT_LINK}" 2>/dev/null || echo none)"
 else
   for service in legacy api worker web; do
-    if is_running "${service}"; then state="running (pid $(cat "$(pid_file "${service}")"))"; else state="stopped"; fi
+    if is_running "${service}"; then state="running (pid $(running_pid "${service}"))"; else state="stopped"; fi
     printf '  %-10s %s\n' "${service}" "${state}"
   done
   if [[ -d "${RUNTIME_DIR}/pg-test/data" ]]; then
