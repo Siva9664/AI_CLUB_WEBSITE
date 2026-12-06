@@ -1,9 +1,13 @@
 """Password hashing compatible with the existing Node ``scrypt:<salt>:<hex>`` format.
 
-scrypt is CPU bound, so it runs in a worker thread to keep the event loop free.
+scrypt is CPU bound, so it runs in a worker thread to keep the event loop free. Each
+derivation also needs about 16 MB of memory, so the number running at once per process is
+bounded (PASSWORD_HASH_CONCURRENCY, default half the CPUs): a login storm at the start of an
+examination queues briefly instead of exhausting memory and CPU.
 """
 
 import asyncio
+import os
 import re
 import secrets
 import string
@@ -15,12 +19,31 @@ MIN_LENGTH = 12
 MAX_LENGTH = 128
 
 
+def _concurrency() -> int:
+    configured = os.environ.get("PASSWORD_HASH_CONCURRENCY", "").strip()
+    if configured.isdigit() and int(configured) > 0:
+        return int(configured)
+    return max(2, (os.cpu_count() or 4) // 2)
+
+
+_slots: asyncio.Semaphore | None = None
+
+
+def _semaphore() -> asyncio.Semaphore:
+    global _slots  # noqa: PLW0603 - one limiter per process, created on first use inside the running loop
+    if _slots is None:
+        _slots = asyncio.Semaphore(_concurrency())
+    return _slots
+
+
 async def hash_password(password: str) -> str:
-    return await asyncio.to_thread(hash_node_scrypt, password)
+    async with _semaphore():
+        return await asyncio.to_thread(hash_node_scrypt, password)
 
 
 async def verify_password(password: str, stored: str | None) -> bool:
-    return await asyncio.to_thread(verify_node_scrypt, password, stored or _dummy_hash())
+    async with _semaphore():
+        return await asyncio.to_thread(verify_node_scrypt, password, stored or _dummy_hash())
 
 
 @lru_cache(maxsize=1)

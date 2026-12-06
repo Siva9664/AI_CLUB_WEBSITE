@@ -45,3 +45,29 @@ class NodeScryptCompatibilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+async def test_password_hashing_concurrency_is_bounded(monkeypatch):
+    """Concurrent verifications never exceed the per-process limit (memory/CPU guard for login storms)."""
+    import asyncio
+    import threading
+    import time
+
+    from app.core import passwords
+
+    monkeypatch.setattr(passwords, "_slots", asyncio.Semaphore(2))
+    active, peak, lock = 0, 0, threading.Lock()
+
+    def slow_verify(password, stored):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.05)
+        with lock:
+            active -= 1
+        return False
+
+    monkeypatch.setattr(passwords, "verify_node_scrypt", slow_verify)
+    await asyncio.gather(*(passwords.verify_password("x", "scrypt:stored") for _ in range(10)))
+    assert peak == 2
