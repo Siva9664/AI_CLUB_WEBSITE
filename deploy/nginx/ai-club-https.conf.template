@@ -19,7 +19,7 @@ server {
     ssl_session_timeout 1d;
     ssl_session_cache shared:AICLUB:10m;
     ssl_session_tickets off;
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    set $aiclub_hsts "max-age=31536000; includeSubDomains";
 
     include /etc/nginx/snippets/ai-club-common.conf;
 }

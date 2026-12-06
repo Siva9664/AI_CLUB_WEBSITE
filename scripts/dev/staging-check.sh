@@ -119,6 +119,17 @@ check "storage is not reachable over HTTP" bash -c "! curl -s '${base}/storage/p
 check "security headers (CSP, frame, nosniff, referrer)" bash -c "grep -qi '^content-security-policy:' <<<\"${headers}\" && grep -qi '^x-frame-options: DENY' <<<\"${headers}\" && grep -qi '^x-content-type-options: nosniff' <<<\"${headers}\" && grep -qi '^referrer-policy:' <<<\"${headers}\""
 check "no server version disclosed" bash -c "! grep -qiE '^server: nginx/[0-9]' <<<\"${headers}\""
 asset="$(grep -o '/assets/[^"]*\.js' /tmp/index.html | head -1 || true)"
+# Every header exactly once on the page, index.html, a hashed asset and a proxied API response; no HSTS over HTTP.
+headers_once() {
+  local url="$1" got name
+  got="$(curl -s -D - -o /dev/null "${url}" | tr -d '\r')"
+  for name in x-content-type-options x-frame-options referrer-policy permissions-policy cross-origin-opener-policy content-security-policy; do
+    [[ "$(grep -ci "^${name}:" <<<"${got}")" == 1 ]] || { echo "${url}: ${name} not present exactly once" >&2; return 1; }
+  done
+  ! grep -qi '^strict-transport-security:' <<<"${got}"
+}
+export -f headers_once
+check "security headers once on pages, assets and API (no HSTS over HTTP)" bash -c "headers_once '${base}/' && headers_once '${base}/index.html' && headers_once '${base}${asset}' && headers_once '${base}/api/v1/health/live'"
 check "hashed assets cached for a year" bash -c "curl -s -D - -o /dev/null '${base}${asset}' | grep -qi 'cache-control: public, max-age=31536000, immutable'"
 check "SPA route served (deep link)" bash -c "curl -s '${base}/admin/dashboard' | grep -q '<div id=\"root\">'"
 check "source and env files are not exposed" bash -c "! curl -s '${base}/.env' | grep -q SESSION_SECRET && ! curl -s '${base}/backend/app/main.py' | grep -q FastAPI"
