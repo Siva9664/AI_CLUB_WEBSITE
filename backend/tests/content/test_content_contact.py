@@ -25,11 +25,24 @@ async def test_honeypot_rejected(client, sql):
     assert sql("SELECT count(*) FROM contact_enquiries", fetch="one")[0] == 0
 
 
-async def test_rate_limit_five_per_hour(client):
-    for _ in range(5):
+async def test_rate_limit_is_per_sender_not_per_campus_network(client):
+    """Everyone on campus shares one IP: one busy sender must not stop the others."""
+    for _ in range(3):
         assert (await client.post("/api/v1/public/contact", json=VALID)).status_code == 201
     limited = await client.post("/api/v1/public/contact", json=VALID)
     assert limited.status_code == 429 and limited.json()["code"] == "RATE_LIMITED"
+    for index in range(6):  # same network, different people
+        other = {**VALID, "email": f"visitor{index}@example.test"}
+        assert (await client.post("/api/v1/public/contact", json=other)).status_code == 201
+
+
+async def test_network_flood_guard_still_applies(client, monkeypatch):
+    from app.api.v1.routes import contact
+
+    monkeypatch.setattr(contact, "CONTACT_PER_NETWORK", 2)
+    for index in range(2):
+        assert (await client.post("/api/v1/public/contact", json={**VALID, "email": f"f{index}@example.test"})).status_code == 201
+    assert (await client.post("/api/v1/public/contact", json={**VALID, "email": "f9@example.test"})).status_code == 429
 
 
 async def test_admin_inbox(client, make_user, new_client, sql):

@@ -163,3 +163,14 @@ async def test_password_reset_flow_uses_queue_and_single_use_token(client, make_
     assert again.status_code == 400
     assert (await client.post("/api/v1/auth/login", json={"identifier": "AIC-7", "password": "Reset-Works-2026"})).status_code == 200
     assert email.transport() == "file"
+
+
+async def test_forgot_password_is_limited_per_account_not_per_campus_network(client, make_user):
+    for index in range(8):
+        make_user("student", member_id=f"AIC-F{index}", email=f"f{index}@example.test")
+    for _ in range(5):
+        assert (await client.post("/api/v1/auth/forgot-password", json={"identifier": "AIC-F0"})).status_code == 200
+    assert (await client.post("/api/v1/auth/forgot-password", json={"identifier": "AIC-F0"})).status_code == 429
+    for index in range(1, 8):  # 7 other students on the same network: none is blocked by AIC-F0's requests
+        response = await client.post("/api/v1/auth/forgot-password", json={"identifier": f"AIC-F{index}"})
+        assert response.status_code == 200

@@ -59,10 +59,17 @@ def _ip_hash(ip: str) -> str:
     return hmac.new(settings.session_secret.encode(), f"contact|{ip}".encode(), hashlib.sha256).hexdigest()
 
 
+CONTACT_PER_SENDER, CONTACT_PER_NETWORK = 3, 100
+
+
 @router.post("/public/contact", status_code=201)
 async def submit(body: ContactIn, request: Request, response: Response, db: AsyncSession = Depends(get_session)) -> dict:
+    # Limited per sender address; the per-network limit is a flood guard sized for a campus behind one NAT address.
     ip = ratelimit.client_ip(request)
-    await ratelimit.enforce(db, ratelimit.bucket_key("contact", ip), 5, 3600, "Too many messages from this network. Try again later.")
+    await ratelimit.enforce(db, ratelimit.bucket_key("contact-email", body.email), CONTACT_PER_SENDER, 3600,
+                            "Too many messages from this address. Try again later.")
+    await ratelimit.enforce(db, ratelimit.bucket_key("contact", ip), CONTACT_PER_NETWORK, 3600,
+                            "Too many messages from this network. Try again later.")
     if body.website:
         raise HTTPException(status_code=400, detail="The submission could not be accepted.", headers={"X-Error-Code": "REJECTED"})
     enquiry_id = new_id()

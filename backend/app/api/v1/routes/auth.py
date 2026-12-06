@@ -164,13 +164,22 @@ async def change_password(body: ChangePasswordInput, request: Request, response:
     return {"ok": True, "redirect": _workspace(user)}
 
 
+FORGOT_PER_ACCOUNT, FORGOT_PER_NETWORK = 5, 300
+# Reset tokens are 256-bit random values, so this only bounds load, not guessing.
+RESET_PER_NETWORK = 300
+
+
 @router.post("/forgot-password")
 async def forgot_password(body: ForgotPasswordInput, request: Request, db: AsyncSession = Depends(get_session)) -> dict:
     """Always returns the same response so account existence is never revealed."""
+    # The real limit is per account; the per-network limit is only a flood guard and is sized for a whole campus
+    # behind one NAT address.
     ip = ratelimit.client_ip(request)
-    await ratelimit.enforce(db, ratelimit.bucket_key("forgot-ip", ip), 20, 3600, "Too many reset requests. Try again later.")
     identifier = body.identifier.strip().lower()
-    await ratelimit.enforce(db, ratelimit.bucket_key("forgot-id", identifier), 5, 3600, "Too many reset requests. Try again later.")
+    await ratelimit.enforce(db, ratelimit.bucket_key("forgot-id", identifier), FORGOT_PER_ACCOUNT, 3600,
+                            "Too many reset requests. Try again later.")
+    await ratelimit.enforce(db, ratelimit.bucket_key("forgot-ip", ip), FORGOT_PER_NETWORK, 3600,
+                            "Too many reset requests from this network. Try again later.")
     candidates = await find_candidates(db, identifier)
     if len(candidates) == 1 and candidates[0]["status"] == "active" and candidates[0].get("email"):
         user = candidates[0]
@@ -184,7 +193,7 @@ async def forgot_password(body: ForgotPasswordInput, request: Request, db: Async
 
 @router.post("/reset-password")
 async def reset_password(body: ResetPasswordInput, request: Request, db: AsyncSession = Depends(get_session)) -> dict:
-    await ratelimit.enforce(db, ratelimit.bucket_key("reset-ip", ratelimit.client_ip(request)), 20, 3600,
+    await ratelimit.enforce(db, ratelimit.bucket_key("reset-ip", ratelimit.client_ip(request)), RESET_PER_NETWORK, 3600,
                             "Too many reset attempts. Try again later.")
     user = await consume_reset_token(db, body.token)
     if not user:
