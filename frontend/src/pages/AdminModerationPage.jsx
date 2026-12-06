@@ -2,7 +2,7 @@ import { useEffect,useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck,ArrowUpRight } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
-import { api } from '../lib/api';
+import { communityApi } from '../lib/community';
 import { ActionDialog,Byline,PostCard } from '../components/CommunityComponents';
 import './Community.css';
 
@@ -10,23 +10,23 @@ export default function AdminModerationPage(){
  const [view,setView]=useState('reports'),[status,setStatus]=useState('open'),[version,setVersion]=useState(0);
  const [result,setResult]=useState(null),[error,setError]=useState(null),[action,setAction]=useState(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const key=view+':'+status+':'+version,data=result?.key===key?result:null;
- const url='/api/admin/community/'+view+'?status='+status;
+ const url='/admin/community/'+view+'?status='+status;
  useEffect(()=>{
   const controller=new AbortController();
-  api(url,{signal:controller.signal}).then(value=>setResult({...value,key})).catch(cause=>{if(!controller.signal.aborted)setError({key,message:cause.message});});
+  communityApi(url,{signal:controller.signal}).then(value=>setResult({...value,key})).catch(cause=>{if(!controller.signal.aborted)setError({key,message:cause.message});});
   return()=>controller.abort();
  },[url,key]);
  function refresh(){setVersion(previous=>previous+1);}
  function switchView(value){setView(value);setStatus(value==='reports'?'open':'hidden');}
- async function more(){setBusy(true);try{const next=await api(url+'&cursor='+encodeURIComponent(data.nextCursor));setResult(previous=>previous?.key===key?{...previous,items:[...previous.items,...next.items],nextCursor:next.nextCursor}:previous);}catch(cause){setError({key,message:cause.message});}finally{setBusy(false);}}
+ async function more(){setBusy(true);try{const next=await communityApi(url+'&cursor='+encodeURIComponent(data.nextCursor));setResult(previous=>previous?.key===key?{...previous,items:[...previous.items,...next.items],nextCursor:next.nextCursor}:previous);}catch(cause){setError({key,message:cause.message});}finally{setBusy(false);}}
  function moderate(type,id,name){
   setAction({title:name[0].toUpperCase()+name.slice(1)+' '+type,reasonRequired:true,text:'Describe the moderation decision. The action and reason are recorded in the audit history.',onConfirm:async reason=>{
-   await api('/api/admin/community/'+(type==='post'?'posts':'comments')+'/'+id+'/moderate',{method:'POST',body:JSON.stringify({action:name,reason})});setNotice('Moderation action saved.');refresh();
+   await communityApi('/admin/community/'+(type==='post'?'posts':'comments')+'/'+id+'/moderate',{method:'POST',body:{action:name,reason}});setNotice('Moderation action saved.');refresh();
   }});
  }
  function resolve(report,state){
   setAction({title:state==='resolved'?'Resolve report':'Dismiss report',text:'Record the outcome. Content visibility is controlled separately.',reasonRequired:true,onConfirm:async reason=>{
-   await api('/api/admin/community/reports/'+report.id+'/resolve',{method:'POST',body:JSON.stringify({status:state,reason})});setNotice('Report '+state+'.');refresh();
+   await communityApi('/admin/community/reports/'+report.id+'/resolve',{method:'POST',body:{status:state,reason}});setNotice('Report '+state+'.');refresh();
   }});
  }
  return <DashboardShell section="Moderation"><div className="community-page"><header className="community-heading"><div><span className="portal-eyebrow">COMMUNITY CARE</span><h1>Moderation<span>.</span></h1><p>Review concerns. Make considered, accountable decisions.</p></div><Link className="community-button secondary" to="/admin/community">Open Community<ArrowUpRight size={16}/></Link></header>

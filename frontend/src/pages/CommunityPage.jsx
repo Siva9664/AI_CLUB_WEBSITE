@@ -3,10 +3,9 @@ import { Link } from 'react-router-dom';
 import { Plus,Search,ShieldCheck,MessagesSquare,ArrowUpRight,LockKeyhole } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
 import { useAuth } from '../context/useAuth';
-import { api } from '../lib/api';
 import { hasPermission,PERMISSIONS } from '../../../shared/permissions';
 import { PostCard,PostEditor } from '../components/CommunityComponents';
-import { COMMUNITY_TAGS } from '../lib/community';
+import { communityApi,COMMUNITY_TAGS } from '../lib/community';
 import './Community.css';
 
 export default function CommunityPage(){
@@ -20,7 +19,7 @@ export default function CommunityPage(){
  const canModerate=hasPermission(session,PERMISSIONS.MODERATE_COMMUNITY);
  useEffect(()=>{
   const controller=new AbortController();
-  api('/api/community/posts?'+filter,{signal:controller.signal}).then(value=>setResult({...value,key}))
+  communityApi('/community/posts?'+filter,{signal:controller.signal}).then(value=>setResult({...value,key}))
    .catch(cause=>{if(!controller.signal.aborted)setError({key,message:cause.message});});
   return()=>controller.abort();
  },[filter,key]);
@@ -28,7 +27,7 @@ export default function CommunityPage(){
  async function loadMore(){
   setLoadingMore(true);
   try{
-   const next=await api('/api/community/posts?'+filter+'&cursor='+encodeURIComponent(data.nextCursor));
+   const next=await communityApi('/community/posts?'+filter+'&cursor='+encodeURIComponent(data.nextCursor));
    setResult(previous=>previous?.key===key?{...previous,nextCursor:next.nextCursor,items:[...new Map([...previous.items,...next.items].map(item=>[item.id,item])).values()]}:previous);
   }catch(cause){setError({key,message:cause.message});}finally{setLoadingMore(false);}
  }

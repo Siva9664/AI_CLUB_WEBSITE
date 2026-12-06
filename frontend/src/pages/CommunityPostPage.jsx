@@ -3,10 +3,9 @@ import { Link,useNavigate,useParams,useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
 import { PostCard,PostEditor } from '../components/CommunityComponents';
-import { communityPath } from '../lib/community';
+import { communityApi,communityPath } from '../lib/community';
 import { CommentComposer,CommentThread } from '../components/CommunityComments';
 import { useAuth } from '../context/useAuth';
-import { api } from '../lib/api';
 import { hasPermission,PERMISSIONS } from '../../../shared/permissions';
 import './Community.css';
 
@@ -16,7 +15,7 @@ export default function CommunityPostPage(){
  const canModerate=hasPermission(session,PERMISSIONS.MODERATE_COMMUNITY),review=canModerate&&params.get('review')==='1';
  useEffect(()=>{
   const controller=new AbortController();
-  api((review?'/api/admin/community':'/api/community')+'/posts/'+postId,{signal:controller.signal}).then(data=>{setPost(data.post);setError('');}).catch(cause=>{if(!controller.signal.aborted){setError(cause.message);setPost(null);}});
+  communityApi((review?'/admin/community':'/community')+'/posts/'+postId,{signal:controller.signal}).then(data=>{setPost(data.post);setError('');}).catch(cause=>{if(!controller.signal.aborted){setError(cause.message);setPost(null);}});
   return()=>controller.abort();
  },[postId,review,version]);
  function refresh(values){if(values)setPost(previous=>({...previous,...values}));else setVersion(previous=>previous+1);}

@@ -2,9 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUp,ArrowDown,MessageSquare,Pin,Lock,ImagePlus,Trash2,ChevronUp,ChevronDown,ExternalLink,Flag,ShieldCheck,Pencil } from 'lucide-react';
 import DashboardSheet from './DashboardSheet';
-import { api } from '../lib/api';
 import { useAuth } from '../context/useAuth';
-import { communityPath,COMMUNITY_TAGS } from '../lib/community';
+import { communityApi,communityPath,COMMUNITY_TAGS } from '../lib/community';
 
 export function Byline({author,createdAt,editedAt}){
  const identity=<><span className="community-avatar">{author.avatarUrl?<img src={author.avatarUrl} alt=""/>:author.name.split(/\s+/).map(w=>w[0]).join('').slice(0,2)}</span><strong>{author.name}</strong></>;
@@ -14,7 +13,7 @@ export function VoteControl({type='post',item,disabled,onChange}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  async function vote(value){
   setBusy(true);setError('');
-  try{const result=await api(`/api/community/${type==='post'?'posts':'comments'}/${item.id}/vote`,{method:'PUT',body:JSON.stringify({value:item.myVote===value?0:value})});onChange(result);}
+  try{const result=await communityApi(`/community/${type==='post'?'posts':'comments'}/${item.id}/vote`,{method:'PUT',body:{value:item.myVote===value?0:value}});onChange(result);}
   catch(cause){setError(cause.message);}finally{setBusy(false);}
  }
  return <div className="community-vote-wrap"><div className="community-votes" aria-label={type==='post'?'Post voting':'Comment voting'}>
@@ -41,8 +40,8 @@ export function PostCard({post,detail=false,canModerate=false,onChange,onDelete,
  const {session}=useAuth(),[action,setAction]=useState(null),[notice,setNotice]=useState('');
  const path=communityPath(session);
  const moderation=(name)=>setAction({title:name==='pin'?'Pin announcement':name==='unpin'?'Unpin announcement':name[0].toUpperCase()+name.slice(1)+' discussion',reasonRequired:true,confirmLabel:'Save action',text:'This action is recorded in the moderation audit history.',onConfirm:async reason=>{
-  const endpoint=name==='pin'||name==='unpin'?`/api/admin/community/posts/${post.id}/pin`:`/api/admin/community/posts/${post.id}/moderate`;
-  await api(endpoint,{method:name==='pin'?'PUT':name==='unpin'?'DELETE':'POST',body:JSON.stringify(name==='pin'||name==='unpin'?{reason}:{reason,action:name})});onChange();
+  const endpoint=name==='pin'||name==='unpin'?`/admin/community/posts/${post.id}/pin`:`/admin/community/posts/${post.id}/moderate`;
+  await communityApi(endpoint,{method:name==='pin'?'PUT':name==='unpin'?'DELETE':'POST',body:name==='pin'||name==='unpin'?{reason}:{reason,action:name}});onChange();
  }});
  return <article className={`community-post ${post.isPinned?'community-post--pinned':''}`}>
   {post.isPinned&&<div className="community-pinned-label"><Pin size={13}/> PINNED ANNOUNCEMENT</div>}
@@ -55,8 +54,8 @@ export function PostCard({post,detail=false,canModerate=false,onChange,onDelete,
   {review&&post.status!=='visible'&&<p className="community-lock-note">Moderator review · {post.status} · unavailable to members</p>}
   <footer className="community-post-actions"><VoteControl item={post} disabled={post.isLocked||post.status!=='visible'} onChange={values=>onChange(values)}/>
    {!detail&&<Link className="community-text-action" to={path+'/posts/'+post.id}><MessageSquare size={16}/>{post.commentCount} {post.commentCount===1?'comment':'comments'}</Link>}
-   {post.canEdit&&<><button className="community-text-action" onClick={()=>onEdit(post)}><Pencil size={14}/>Edit</button><button className="community-text-action" onClick={()=>setAction({title:'Delete post?',text:'Your post will disappear from the Community. Its images will no longer be available to members.',confirmLabel:'Delete post',onConfirm:async()=>{await api('/api/community/posts/'+post.id,{method:'DELETE'});onDelete?.();onChange();}})}><Trash2 size={14}/>Delete</button></>}
-   {post.status==='visible'&&<button className="community-text-action" onClick={()=>setAction({title:'Report post',text:'Explain which Community guideline this post may violate.',reasonRequired:true,confirmLabel:'Submit report',onConfirm:async reason=>{await api('/api/community/reports',{method:'POST',body:JSON.stringify({targetType:'post',targetId:post.id,reason})});setNotice('Report sent to the moderation team.');}})}><Flag size={14}/>Report</button>}
+   {post.canEdit&&<><button className="community-text-action" onClick={()=>onEdit(post)}><Pencil size={14}/>Edit</button><button className="community-text-action" onClick={()=>setAction({title:'Delete post?',text:'Your post will disappear from the Community. Its images will no longer be available to members.',confirmLabel:'Delete post',onConfirm:async()=>{await communityApi('/community/posts/'+post.id,{method:'DELETE'});onDelete?.();onChange();}})}><Trash2 size={14}/>Delete</button></>}
+   {post.status==='visible'&&<button className="community-text-action" onClick={()=>setAction({title:'Report post',text:'Explain which Community guideline this post may violate.',reasonRequired:true,confirmLabel:'Submit report',onConfirm:async reason=>{await communityApi('/community/reports',{method:'POST',body:{targetType:'post',targetId:post.id,reason}});setNotice('Report sent to the moderation team.');}})}><Flag size={14}/>Report</button>}
   </footer>
   {canModerate&&<div className="community-moderator-actions"><ShieldCheck size={14}/><span>Moderation</span>{post.status==='visible'?<>
     <button onClick={()=>moderation(post.isPinned?'unpin':'pin')}>{post.isPinned?'Unpin':'Pin announcement'}</button><button onClick={()=>moderation(post.isLocked?'unlock':'lock')}>{post.isLocked?'Unlock':'Lock'}</button><button onClick={()=>moderation('hide')}>Hide</button><button onClick={()=>moderation('remove')}>Remove</button>
@@ -75,8 +74,8 @@ export function PostEditor({post,onClose,onSaved}){
   setBusy(true);setError('');
   try{for(const file of files){
     if(file.size>5*1024*1024)throw new Error('Each image must be 5 MB or smaller.');
-    const body=new FormData();body.set('image',file);
-    const result=await api('/api/community/uploads',{method:'POST',body});
+    const body=new FormData();body.set('file',file);
+    const result=await communityApi('/community/uploads',{method:'POST',body});
     setStaged(previous=>[...previous,result.image.id]);
     setForm(previous=>({...previous,attachments:[...previous.attachments,result.image]}));
   }}catch(cause){setError(cause.message);}finally{setBusy(false);}
@@ -84,21 +83,21 @@ export function PostEditor({post,onClose,onSaved}){
  async function removeImage(id){
   setBusy(true);setError('');
   try{
-   if(staged.includes(id)){await api('/api/community/uploads/'+id,{method:'DELETE'});setStaged(previous=>previous.filter(value=>value!==id));}
+   if(staged.includes(id)){await communityApi('/community/uploads/'+id,{method:'DELETE'});setStaged(previous=>previous.filter(value=>value!==id));}
    setForm(previous=>({...previous,attachments:previous.attachments.filter(image=>image.id!==id)}));
   }catch(cause){setError(cause.message);}finally{setBusy(false);}
  }
  function move(index,direction){setForm(previous=>{const attachments=[...previous.attachments];[attachments[index],attachments[index+direction]]=[attachments[index+direction],attachments[index]];return {...previous,attachments};});}
  async function close(){
   if(busy)return;setBusy(true);
-  await Promise.allSettled(staged.map(id=>api('/api/community/uploads/'+id,{method:'DELETE'})));
+  await Promise.allSettled(staged.map(id=>communityApi('/community/uploads/'+id,{method:'DELETE'})));
   onClose();
  }
  async function submit(event){
   event.preventDefault();setBusy(true);setError('');
   try{
    const payload={...form,attachments:form.attachments.map(({id,description})=>({id,description}))};
-   const result=await api('/api/community/posts'+(post?'/'+post.id:''),{method:post?'PATCH':'POST',body:JSON.stringify(payload)});
+   const result=await communityApi('/community/posts'+(post?'/'+post.id:''),{method:post?'PATCH':'POST',body:payload});
    onSaved(result.post);onClose();
   }catch(cause){setError(cause.message);}finally{setBusy(false);}
  }
