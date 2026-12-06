@@ -1,13 +1,12 @@
 import { useEffect,useState } from 'react';
 import { Link,useNavigate,useParams,useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
-import DashboardShell from '../components/DashboardShell';
+import PortalShell from '../portal/PortalShell';
 import { PostCard,PostEditor } from '../components/CommunityComponents';
 import { communityApi,communityPath } from '../lib/community';
 import { CommentComposer,CommentThread } from '../components/CommunityComments';
 import { useAuth } from '../context/useAuth';
 import { hasPermission, P } from '../lib/permissions';
-import './Community.css';
 
 export default function CommunityPostPage(){
  const {postId}=useParams(),[params]=useSearchParams(),{session}=useAuth(),navigate=useNavigate();
@@ -19,15 +18,15 @@ export default function CommunityPostPage(){
   return()=>controller.abort();
  },[postId,review,version]);
  function refresh(values){if(values)setPost(previous=>({...previous,...values}));else setVersion(previous=>previous+1);}
- return <DashboardShell section="Community"><div className="community-page community-detail"><Link className="community-back" to={communityPath(session)}><ArrowLeft size={16}/>All conversations</Link>
-  {error&&<div role="alert" className="community-state"><h1>Conversation unavailable</h1><p>{error}</p><button className="community-button secondary" onClick={()=>refresh()}>Try again</button></div>}
-  {!post&&!error&&<div className="community-state" role="status">Loading conversation…</div>}
+ return <PortalShell section="Community"><div className="community-detail"><Link className="community-back" to={communityPath(session)}><ArrowLeft size={16}/>All conversations</Link>
+  {error&&<div role="alert" className="ui-card community-state"><h1>Conversation unavailable</h1><p>{error}</p><button className="ui-btn" onClick={()=>refresh()}>Try again</button></div>}
+  {!post&&!error&&<div className="ui-card community-state" role="status">Loading conversation…</div>}
   {post&&<><PostCard detail post={post} canModerate={canModerate} review={review} onChange={refresh} onDelete={()=>navigate(communityPath(session))} onEdit={setEditor}/>
-   {post.status==='visible'&&<section className="community-discussion"><header><span className="portal-eyebrow">ADD YOUR PERSPECTIVE</span><h2>Discussion <span>{post.commentCount}</span></h2></header>
+   {post.status==='visible'&&<section className="ui-card community-discussion"><header><span className="eyebrow">ADD YOUR PERSPECTIVE</span><h2>Discussion <span>{post.commentCount}</span></h2></header>
     {!post.isLocked&&<CommentComposer postId={post.id} onSaved={()=>refresh()}/>}
     <CommentThread key={post.id} postId={post.id} version={version} locked={post.isLocked} canModerate={canModerate} onChange={()=>refresh()}/>
    </section>}
   </>}
   {editor&&<PostEditor post={editor} onClose={()=>setEditor(null)} onSaved={()=>refresh()}/>}
- </div></DashboardShell>;
+ </div></PortalShell>;
 }

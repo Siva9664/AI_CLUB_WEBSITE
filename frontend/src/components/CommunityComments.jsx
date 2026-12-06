@@ -10,7 +10,7 @@ export function CommentComposer({postId,parentId=null,onSaved,onCancel,label='Ad
   try{await communityApi('/community/posts/'+postId+'/comments',{method:'POST',body:{body,parentId}});setBody('');onSaved();}
   catch(cause){setError(cause.message);}finally{setBusy(false);}
  }
- return <form className="community-comment-composer" onSubmit={submit}><label>{label}<textarea aria-label={label} required maxLength={5000} rows={3} value={body} onChange={e=>setBody(e.target.value)} placeholder="Keep it thoughtful. Add something to the conversation."/></label>{error&&<p role="alert" className="community-error">{error}</p>}<div className="community-form-actions">{onCancel&&<button type="button" className="community-button secondary" disabled={busy} onClick={onCancel}>Cancel</button>}<button className="community-button" disabled={busy||!body.trim()}>{busy?'Posting…':parentId?'Post reply':'Post comment'}</button></div></form>;
+ return <form className="community-comment-composer" onSubmit={submit}><label>{label}<textarea aria-label={label} required maxLength={5000} rows={3} value={body} onChange={e=>setBody(e.target.value)} placeholder="Keep it thoughtful. Add something to the conversation."/></label>{error&&<p role="alert" className="community-error">{error}</p>}<div className="community-form-actions">{onCancel&&<button type="button" className="ui-btn" disabled={busy} onClick={onCancel}>Cancel</button>}<button className="ui-btn ui-btn--primary" disabled={busy||!body.trim()}>{busy?'Posting…':parentId?'Post reply':'Post comment'}</button></div></form>;
 }
 export function CommentThread({postId,parentId=null,version,locked,canModerate,onChange}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -26,7 +26,7 @@ export function CommentThread({postId,parentId=null,version,locked,canModerate,o
  return <div className={parentId?'community-comment-thread is-nested':'community-comment-thread'}>{error&&<p role="alert" className="community-error">{error}</p>}{!data&&!error&&<p role="status">Loading replies…</p>}
   {data?.items.map(item=><Comment key={item.id} item={item} locked={locked} version={version} canModerate={canModerate} onChange={onChange}/>)}
   {data?.items.length===0&&!parentId&&<p className="community-no-comments">No comments yet. Add the first perspective.</p>}
-  {data?.nextCursor&&<button className="community-load-more" disabled={busy} onClick={more}>{busy?'Loading…':'Load more '+(parentId?'replies':'comments')}</button>}
+  {data?.nextCursor&&<button className="ui-btn ui-btn--block" disabled={busy} onClick={more}>{busy?'Loading…':'Load more '+(parentId?'replies':'comments')}</button>}
  </div>;
 }
 function Comment({item,locked,version,canModerate,onChange}){
@@ -36,7 +36,7 @@ function Comment({item,locked,version,canModerate,onChange}){
  async function save(event){event.preventDefault();setBusy(true);setError('');try{await communityApi('/community/comments/'+item.id,{method:'PATCH',body:{body}});setEditing(false);onChange();}catch(cause){setError(cause.message);}finally{setBusy(false);}}
  function moderate(name){setAction({title:name[0].toUpperCase()+name.slice(1)+' comment',reasonRequired:true,text:'This action is recorded in the moderation audit history.',onConfirm:async reason=>{await communityApi('/admin/community/comments/'+item.id+'/moderate',{method:'POST',body:{action:name,reason}});onChange();}});}
  return <article className="community-comment"><Byline author={item.author} createdAt={item.createdAt} editedAt={item.editedAt}/>
-  {editing?<form className="community-comment-composer" onSubmit={save}><label>Edit comment<textarea required maxLength={5000} rows={3} value={body} onChange={e=>setBody(e.target.value)}/></label><div className="community-form-actions"><button type="button" className="community-button secondary" onClick={()=>setEditing(false)}>Cancel</button><button className="community-button" disabled={busy}>{busy?'Saving…':'Save comment'}</button></div></form>:<p className={visible?'community-body':'community-tombstone'}>{visible?item.body:'This comment is no longer available.'}</p>}
+  {editing?<form className="community-comment-composer" onSubmit={save}><label>Edit comment<textarea required maxLength={5000} rows={3} value={body} onChange={e=>setBody(e.target.value)}/></label><div className="community-form-actions"><button type="button" className="ui-btn" onClick={()=>setEditing(false)}>Cancel</button><button className="ui-btn ui-btn--primary" disabled={busy}>{busy?'Saving…':'Save comment'}</button></div></form>:<p className={visible?'community-body':'community-tombstone'}>{visible?item.body:'This comment is no longer available.'}</p>}
   {error&&<p role="alert" className="community-error">{error}</p>}
   <div className="community-comment-actions">{visible&&<><VoteControl type="comment" item={{...item,...(vote?.version===version?vote:null)}} disabled={locked} onChange={values=>setVote({...values,version})}/>
    {item.depth<2&&!locked&&<button className="community-text-action" onClick={()=>setReply(!reply)}><MessageSquare size={13}/>Reply</button>}

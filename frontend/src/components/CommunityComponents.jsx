@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUp,ArrowDown,MessageSquare,Pin,Lock,ImagePlus,Trash2,ChevronUp,ChevronDown,ExternalLink,Flag,ShieldCheck,Pencil } from 'lucide-react';
-import DashboardSheet from './DashboardSheet';
+import { Modal } from '../ui';
+
+/** Community dialogs use the shared modal (focus trap, Escape, focus return); closing waits while work is in progress. */
+function Sheet({ title, eyebrow, busy = false, onClose, children }) {
+  return <Modal open title={title} description={eyebrow} size="wide" onClose={() => { if (!busy) onClose(); }}>{children}</Modal>;
+}
 import { useAuth } from '../context/useAuth';
 import { communityApi,communityPath,COMMUNITY_TAGS } from '../lib/community';
 
@@ -27,14 +32,14 @@ export function ImageGallery({images}){
  if(!images?.length)return null;
  return <><div className={`community-images community-images--${images.length}`}>{images.map((image,index)=><button key={image.id} aria-label={'Open image '+(index+1)+': '+(image.description||'Post attachment')} onClick={()=>setSelected(image)}>
   <img src={image.thumbnailUrl} width={image.width} height={image.height} loading="lazy" alt={image.description||'Post attachment'}/>
- </button>)}</div>{selected&&<DashboardSheet title="Post image" eyebrow="PRIVATE COMMUNITY" onClose={()=>setSelected(null)}><img className="community-full-image" src={selected.url} alt={selected.description||'Post attachment'}/>{selected.description&&<p>{selected.description}</p>}</DashboardSheet>}</>;
+ </button>)}</div>{selected&&<Sheet title="Post image" eyebrow="Private community" onClose={()=>setSelected(null)}><img className="community-full-image" src={selected.url} alt={selected.description||'Post attachment'}/>{selected.description&&<p>{selected.description}</p>}</Sheet>}</>;
 }
 export function ActionDialog({title,text,reasonRequired=false,confirmLabel='Confirm',onConfirm,onClose}){
  const [reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function submit(event){event.preventDefault();setBusy(true);setError('');try{await onConfirm(reason);onClose();}catch(cause){setError(cause.message);}finally{setBusy(false);}}
- return <DashboardSheet title={title} eyebrow="COMMUNITY" busy={busy} onClose={onClose}><form className="community-form" onSubmit={submit}><p>{text}</p>
+ return <Sheet title={title} eyebrow="Community" busy={busy} onClose={onClose}><form className="community-form" onSubmit={submit}><p>{text}</p>
  {reasonRequired&&<label>Reason<textarea required minLength={3} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} rows={4}/><small>Recorded for review. Do not include private contact details.</small></label>}
- {error&&<p role="alert" className="community-error">{error}</p>}<div className="community-form-actions"><button type="button" className="community-button secondary" disabled={busy} onClick={onClose}>Cancel</button><button className="community-button" disabled={busy||reasonRequired&&reason.trim().length<3}>{busy?'Saving…':confirmLabel}</button></div></form></DashboardSheet>;
+ {error&&<p role="alert" className="community-error">{error}</p>}<div className="community-form-actions"><button type="button" className="ui-btn" disabled={busy} onClick={onClose}>Cancel</button><button className="ui-btn ui-btn--primary" disabled={busy||reasonRequired&&reason.trim().length<3}>{busy?'Saving…':confirmLabel}</button></div></form></Sheet>;
 }
 export function PostCard({post,detail=false,canModerate=false,onChange,onDelete,onEdit,review=false}){
  const {session}=useAuth(),[action,setAction]=useState(null),[notice,setNotice]=useState('');
@@ -43,9 +48,9 @@ export function PostCard({post,detail=false,canModerate=false,onChange,onDelete,
   const endpoint=name==='pin'||name==='unpin'?`/admin/community/posts/${post.id}/pin`:`/admin/community/posts/${post.id}/moderate`;
   await communityApi(endpoint,{method:name==='pin'?'PUT':name==='unpin'?'DELETE':'POST',body:name==='pin'||name==='unpin'?{reason}:{reason,action:name}});onChange();
  }});
- return <article className={`community-post ${post.isPinned?'community-post--pinned':''}`}>
+ return <article className={`ui-card community-post ${post.isPinned?'community-post--pinned':''}`}>
   {post.isPinned&&<div className="community-pinned-label"><Pin size={13}/> PINNED ANNOUNCEMENT</div>}
-  <div className="community-post-head"><Byline author={post.author} createdAt={post.createdAt} editedAt={post.editedAt}/><span className="community-tag">{post.tag}</span></div>
+  <div className="community-post-head"><Byline author={post.author} createdAt={post.createdAt} editedAt={post.editedAt}/><span className="ui-badge">{post.tag}</span></div>
   {detail?<h1 className="community-post-title">{post.title}</h1>:<h2 className="community-post-title"><Link to={path+'/posts/'+post.id}>{post.title}</Link></h2>}
   <p className={detail?'community-body':'community-body community-body--preview'}>{post.body}</p>
   {post.linkUrl&&<a className="community-external" href={post.linkUrl} target="_blank" rel="noopener noreferrer"><ExternalLink size={13}/>{new URL(post.linkUrl).hostname}</a>}
@@ -101,7 +106,7 @@ export function PostEditor({post,onClose,onSaved}){
    onSaved(result.post);onClose();
   }catch(cause){setError(cause.message);}finally{setBusy(false);}
  }
- return <DashboardSheet title={post?'Edit your post':'Start a conversation'} eyebrow="MEMBERS ONLY" busy={busy} onClose={close}><form className="community-form" onSubmit={submit}>
+ return <Sheet title={post?'Edit your post':'Start a conversation'} eyebrow="Members only" busy={busy} onClose={close}><form className="community-form" onSubmit={submit}>
   <label>Title<input required autoFocus maxLength={180} value={form.title} onChange={e=>field('title',e.target.value)} placeholder="What are you exploring?"/></label>
   <label>Topic<select value={form.tag} onChange={e=>field('tag',e.target.value)}>{COMMUNITY_TAGS.map(tag=><option key={tag}>{tag}</option>)}</select></label>
   <label>Post<textarea required maxLength={15000} rows={7} value={form.body} onChange={e=>field('body',e.target.value)} placeholder="Share an idea, ask for help, or show what you built."/></label>
@@ -109,6 +114,6 @@ export function PostEditor({post,onClose,onSaved}){
   <div className="community-upload"><label className="community-upload-label"><ImagePlus size={21}/><strong>Add images</strong><span>JPEG, PNG or WebP · up to 4 · 5 MB each</span><input aria-label="Upload post images" type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy||form.attachments.length>=4} onChange={upload}/></label><small>Photos stay inside the member Community. Location metadata is removed.</small></div>
   {form.attachments.map((image,index)=><div className="community-attachment-edit" key={image.id}><img src={image.thumbnailUrl} alt={image.description||'Image preview'}/><label>Image {index+1} description<input maxLength={300} value={image.description} onChange={e=>field('attachments',form.attachments.map(item=>item.id===image.id?{...item,description:e.target.value}:item))}/></label><div><button type="button" className="community-icon-action" aria-label={'Move image '+(index+1)+' earlier'} disabled={busy||index===0} onClick={()=>move(index,-1)}><ChevronUp size={16}/></button><button type="button" className="community-icon-action" aria-label={'Move image '+(index+1)+' later'} disabled={busy||index===form.attachments.length-1} onClick={()=>move(index,1)}><ChevronDown size={16}/></button><button type="button" className="community-icon-action" aria-label={'Remove image '+(index+1)} disabled={busy} onClick={()=>removeImage(image.id)}><Trash2 size={16}/></button></div></div>)}
   {error&&<p role="alert" className="community-error">{error}</p>}
-  <div className="community-form-actions"><button type="button" disabled={busy} className="community-button secondary" onClick={close}>Cancel</button><button className="community-button" disabled={busy}>{busy?'Working…':post?'Save changes':'Publish post'}</button></div>
- </form></DashboardSheet>;
+  <div className="community-form-actions"><button type="button" disabled={busy} className="ui-btn" onClick={close}>Cancel</button><button className="ui-btn ui-btn--primary" disabled={busy}>{busy?'Working…':post?'Save changes':'Publish post'}</button></div>
+ </form></Sheet>;
 }

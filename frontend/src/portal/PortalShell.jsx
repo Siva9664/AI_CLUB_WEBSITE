@@ -10,8 +10,6 @@ import ThemeToggle from '../site/ThemeToggle';
 import { navigationFor, primaryRouteFor } from './navigation';
 import { hasEligibleAssessment } from './student/assessment-state';
 import { useStudentAssessmentsV1 } from './student/useStudentAssessmentsV1';
-import '../components/Dashboard.css';
-import './legacy-bridge.css';
 
 const COLLAPSE_KEY = 'aiclub-sidebar-collapsed';
 
@@ -46,11 +44,8 @@ function SidebarNav({ groups, collapsed, unread, onNavigate, onLogout, pathname 
   </>;
 }
 
-/**
- * Role-based workspace shell: collapsible sidebar on desktop, drawer on
- * mobile. `legacy` wraps older portal pages so their stylesheet keeps working.
- */
-export default function PortalShell({ section, children, legacy = false, crumbs }) {
+/** Role-based workspace shell: collapsible sidebar on desktop, drawer on mobile. */
+export default function PortalShell({ section, children, crumbs }) {
   const { session, signOut } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -108,7 +103,7 @@ export default function PortalShell({ section, children, legacy = false, crumbs 
         </div>
       </header>
       <main id="workspace-content" tabIndex={-1} className="portal-content outline-none">
-        {legacy ? <div className="dash-legacy">{children}</div> : children}
+        {children}
       </main>
     </div>
 
