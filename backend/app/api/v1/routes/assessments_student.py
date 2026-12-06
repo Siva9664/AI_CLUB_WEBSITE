@@ -39,5 +39,6 @@ async def assessment_detail(assessment_id: str, user: dict = Depends(require_stu
 @router.post("/{assessment_id}/start")
 async def start(assessment_id: str, body: StartIn, request: Request, user: dict = Depends(require_student),
                 db: AsyncSession = Depends(get_session)) -> dict:
-    started = await attempts.start(db, assessment_id, user, body.access_code, ratelimit.client_ip(request))
+    started = await attempts.start(db, assessment_id, user, body.access_code, ratelimit.client_ip(request),
+                                   received_monotonic=getattr(request.state, "received_monotonic", None))
     return {**started, **await attempts.student_view(db, started["attempt_id"], user["id"])}

@@ -111,6 +111,10 @@ STORAGE_ROOT=${APP_ROOT}/storage
 BACKUP_DIRECTORY=${APP_ROOT}/backups
 RESTORE_ADMIN_URL=postgresql://aiclub_restore:${restore_pw}@127.0.0.1:5432/postgres
 BACKUP_RETAIN_COUNT=14
+# Verified with 500 concurrent examination sessions (docs/PERFORMANCE_REPORT.md).
+DB_POOL_SIZE=15
+DB_MAX_OVERFLOW=15
+DB_POOL_TIMEOUT_SECONDS=30
 EMAIL_DELIVERY_ENABLED=false
 CHAT_PROVIDER=faq
 # Encrypted backups: install the public key (see docs/DEPLOYMENT.md), then uncomment.
@@ -126,6 +130,19 @@ ENV
     else ok "Wrote ${PROD_ENV_FILE} (review it; SMTP and chatbot keys stay empty until you add them)"; fi
   else
     ok "${PROD_ENV_FILE} exists — left unchanged"
+  fi
+
+  # Connection budget: 4 API workers x (DB_POOL_SIZE 15 + DB_MAX_OVERFLOW 15) = 120, plus the worker,
+  # legacy service and maintenance sessions. Raise PostgreSQL's limit (default 100) when it is lower.
+  if [[ "${DRY_RUN}" == "1" ]]; then
+    run sudo -u postgres psql -Xqc "ALTER SYSTEM SET max_connections = 200"
+  else
+    current_max="$(sudo -u postgres psql -XAtqc "SHOW max_connections")"
+    if ((current_max < 200)); then
+      log "Raising PostgreSQL max_connections from ${current_max} to 200 (PostgreSQL restarts once)"
+      sudo -u postgres psql -Xqc "ALTER SYSTEM SET max_connections = 200"
+      systemctl restart postgresql
+    fi
   fi
 
   log "Installing systemd units"

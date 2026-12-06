@@ -10,6 +10,7 @@ database backstop against two active attempts. All times come from
 min(started_at + duration, closes_at).
 """
 
+import time
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -108,7 +109,11 @@ async def settle_due(db: AsyncSession, *, assessment_id: str | None = None, stud
 
 # ------------------------------------------------------------------ start
 
-async def start(db: AsyncSession, assessment_id: str, student: dict, code: str, ip: str = "unknown") -> dict:
+MAX_QUEUE_CREDIT_SECONDS = 120  # never credit more than this much server-side waiting
+
+
+async def start(db: AsyncSession, assessment_id: str, student: dict, code: str, ip: str = "unknown",
+                received_monotonic: float | None = None) -> dict:
     ip_bucket = ratelimit.bucket_key("assessment-code-fail-ip", ip)
     if await ratelimit.current_count(db, ip_bucket, START_WINDOW) >= IP_FAILURE_LIMIT:
         raise problem(429, "Too many incorrect access codes from this network. Wait a few minutes and try again.",
@@ -125,7 +130,14 @@ async def start(db: AsyncSession, assessment_id: str, student: dict, code: str, 
     if state != "open":
         raise problem(409, "This assessment is not open yet." if state == "upcoming" else "This assessment is closed.",
                       "NOT_OPEN")
-    window = access_codes.verify(assessment["access_code_secret"] or "", code, now) if assessment["access_code_secret"] else None
+    secret = assessment["access_code_secret"] or ""
+    window = access_codes.verify(secret, code, now) if secret else None
+    if window is None and secret and received_monotonic is not None:
+        # A code that was valid when the request arrived stays valid even if the request then waited in a
+        # server-side queue past the rotation (server-measured, so it cannot be influenced by the client).
+        waited = time.monotonic() - received_monotonic
+        if 0 < waited <= MAX_QUEUE_CREDIT_SECONDS:
+            window = access_codes.verify(secret, code, now - timedelta(seconds=waited))
     if window is None:
         await ratelimit.hit(db, ip_bucket, START_WINDOW)
         await audit(db, student["id"], "assessment.access_code_rejected", "assessment", assessment_id, status="failure")

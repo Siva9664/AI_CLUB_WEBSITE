@@ -1,0 +1,83 @@
+# Examination performance and concurrency report
+
+Date: 2026-12-06. Tool: [`tests/load/exam_load.py`](../tests/load/exam_load.py).
+
+## What was tested
+
+Every virtual student runs a complete examination session over real HTTP against a multi-worker
+FastAPI server and a native PostgreSQL database:
+
+1. sign in (scrypt password check);
+2. start the assessment with the **live rotating six-digit code**, sending **two start requests at the
+   same time** (double click / two tabs);
+3. load the attempt (30 questions, 10 easy / 10 medium / 10 hard);
+4. autosave all 30 answers (ordered `client_seq`);
+5. submit, then submit again with the same `Idempotency-Key`.
+
+After each stage the database is checked directly: one attempt per student, every acknowledged
+(HTTP 200) answer stored, every attempt submitted and graded.
+
+Environment: the application database is never used — each run creates a scratch database on the
+isolated test cluster (PostgreSQL 18.7) and drops it afterwards. uvicorn with **4 workers**. The load
+generator, the API, PostgreSQL and the developer's desktop applications (IDE, browsers) all share one
+machine (12 CPUs, 15.3 GB RAM, of which only about 2 GB was free), so these figures are a conservative
+lower bound for a dedicated Ubuntu server. Safety guard: a stage is not started with less than 700 MB
+of free memory and is aborted below 300 MB.
+
+## Results
+
+### Final configuration (`DB_POOL_SIZE=15`, `DB_MAX_OVERFLOW=15`, `DB_POOL_TIMEOUT_SECONDS=30`)
+
+Staged run `20261206-125948`:
+
+| Users | Result | Requests | Req/s | Errors | autosave p95 | start p95 | submit p95 | CPU avg/max | RSS max | DB conns max | Lost answers | Duplicate attempts |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 10 | PASS | 360 | 310 | 0 % | 30 ms | 85 ms | 30 ms | 279/279 % | 579 MB | 20 | 0 | 0 |
+| 25 | PASS | 900 | 212 | 0 % | 168 ms | 208 ms | 167 ms | 151/286 % | 729 MB | 35 | 0 | 0 |
+| 50 | PASS | 1 800 | 200 | 0 % | 300 ms | 728 ms | 340 ms | 201/497 % | 784 MB | 66 | 0 | 0 |
+| 100 | PASS | 3 600 | 250 | 0 % | 447 ms | 1.35 s | 302 ms | 279/707 % | 978 MB | 107 | 0 | 0 |
+| 250 | PASS | 9 000 | 254 | 0 % | 1.16 s | 3.79 s | 611 ms | 334/800 % | 1 156 MB | 121 | 0 | 0 |
+| 500 | NOT STARTED | — | — | — | — | — | — | — | — | — | — | — |
+
+The 500 stage of that run was not started by the safety guard: only 520 MB of memory was free (desktop
+applications on the same machine).
+
+Single-stage run `20261206-125839`, same code and configuration, about 2 GB free at start:
+
+| Users | Result | Requests | Req/s | Errors | autosave p95 / p99 | start p95 | login p95 | submit p95 | CPU avg/max | RSS max | DB conns max | Lost answers | Duplicate attempts |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 500 | PASS | 18 000 | 369 | 0 % | 1.64 s / 2.13 s | 6.60 s | 10.1 s | 1.32 s | 413/921 % | 1 221 MB | 122 | 0 | 0 |
+
+All 500 attempts were created exactly once (500 concurrent double starts), all 15 000 acknowledged
+answers were in PostgreSQL, all 500 attempts were submitted and graded, and no duplicate submission
+was recorded.
+
+### Verified capacity
+
+- **500 concurrent students: verified** (single-stage run above) — zero errors, zero lost acknowledged
+  answers, zero duplicate attempts or submissions. The slowest step is the sign-in rush (p95 10 s when
+  all 500 sign in within the same second), which is expected because password hashing is deliberately
+  slow and is now bounded per process.
+- **250 concurrent students: verified in the full staged sequence** (10 → 25 → 50 → 100 → 250).
+- Capacity above 500 was not tested.
+
+## Defects found and fixed by load testing
+
+| Found at | Symptom | Cause | Fix |
+|---|---|---|---|
+| 500 users | 0.25–0.34 % `503 DATABASE_UNAVAILABLE` on login, start and autosave | logins held a pooled connection while waiting for the slow scrypt check; pool too small for the burst (4 × 20 connections, 10 s wait) | login releases its connection before the password check; pool 15 + 15 per worker with a 30 s wait (setup raises PostgreSQL `max_connections` to 200) |
+| 500 users | 62 correct access codes rejected | start requests that queued on the server past the 60 s rotation were checked against the new code | the code is checked at the server-measured arrival time (credit capped at 120 s); regression test added |
+| any | memory risk in a login storm | up to 64 parallel scrypt derivations (16 MB each) across 4 workers | per-process limit `PASSWORD_HASH_CONCURRENCY` (default half the CPUs) |
+
+Before these fixes the same test reached 250 users and failed at 500; after them 500 passed.
+
+## Reproducing
+
+```bash
+scripts/test-db.sh start
+uv --directory backend run python ../tests/load/exam_load.py --stages 10,25,50,100,250,500
+# results: .local-runtime/load/<timestamp>/summary.md and results.json
+```
+
+On the production server run it against a copy of the database on a separate PostgreSQL cluster,
+never against the live database, and outside examination windows.

@@ -50,9 +50,9 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5174",
         "http://localhost:5174",
     ]
-    db_pool_size: Annotated[int, Field(ge=1, le=80)] = 10
-    db_max_overflow: Annotated[int, Field(ge=0, le=100)] = 10
-    db_pool_timeout_seconds: Annotated[int, Field(ge=1, le=120)] = 10
+    db_pool_size: Annotated[int, Field(ge=1, le=80)] = 15
+    db_max_overflow: Annotated[int, Field(ge=0, le=100)] = 15
+    db_pool_timeout_seconds: Annotated[int, Field(ge=1, le=120)] = 30
     db_pool_recycle_seconds: Annotated[int, Field(ge=60, le=86400)] = 1800
     session_cookie_name: str = "aiclub_session"
     csrf_cookie_name: str = "aiclub_csrf"

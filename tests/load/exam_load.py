@@ -186,7 +186,9 @@ async def student_session(base: str, member_id: str, assessment_id: str, code_bo
             timed(stats, "start", session.send("POST", start_url, json={"access_code": code_box["code"]})),
         )
         ids = {r.json()["attempt_id"] for r in (first, second) if r is not None}
-        if len(ids) != 1:
+        if not ids:
+            return  # both start requests failed (already counted as start errors)
+        if len(ids) > 1:
             stats.add("duplicate_attempt", 0, False, f"{member_id}: {ids}")
             return
         attempt_id = ids.pop()

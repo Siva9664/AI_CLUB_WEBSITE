@@ -16,6 +16,9 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         supplied = request.headers.get("x-request-id", "")
         request_id = supplied if _REQUEST_ID.fullmatch(supplied) else str(uuid.uuid4())
         request.state.request_id = request_id
+        # Monotonic arrival time: lets time-sensitive checks (rotating access codes) use the moment the
+        # request reached the server rather than when it was processed after queueing under load.
+        request.state.received_monotonic = time.monotonic()
         started = time.perf_counter()
         status_code = 500
         try:

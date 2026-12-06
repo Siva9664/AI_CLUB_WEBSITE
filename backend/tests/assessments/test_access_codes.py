@@ -136,3 +136,33 @@ async def test_real_time_rotation_across_a_60_second_boundary(manager, signed_in
     assert stale.status_code == 403
     fresh = (await manager.get(url)).json()
     assert (await start(student_api, assessment_id, fresh["code"])).status_code == 200
+
+
+async def test_code_valid_on_arrival_is_honoured_after_server_side_queueing(manager, signed_in, frozen, monkeypatch):
+    """Under load a start request can wait past a rotation; the code is judged at the server-measured
+    arrival time (capped), so a correct code is not rejected because the server was slow."""
+    import time as real_time
+    from types import SimpleNamespace
+
+    from app.services.assessments import attempts
+
+    def queued(seconds: float) -> None:
+        monkeypatch.setattr(attempts, "time", SimpleNamespace(monotonic=lambda: real_time.monotonic() + seconds))
+
+    student_api, _ = await signed_in("student")
+    other_api, _ = await signed_in("student")
+    boundary = datetime.fromtimestamp((int(frozen.now.timestamp()) // 60 + 1) * 60, UTC)
+    frozen.set(boundary + timedelta(seconds=50))
+    assessment_id = await _published(manager, frozen)
+    code = (await manager.get(f"/api/v1/admin/assessments/{assessment_id}/access-code")).json()["code"]
+
+    frozen.set(boundary + timedelta(seconds=80))  # next window, past the 10 s grace
+    queued(0)
+    assert (await start(student_api, assessment_id, code)).status_code == 403  # no queueing: rejected
+
+    queued(200)  # implausible wait: no credit beyond the cap
+    assert (await start(other_api, assessment_id, code)).status_code == 403
+
+    queued(30)  # arrived at boundary+50 while the code was current, processed 30 s later
+    accepted = await start(student_api, assessment_id, code)
+    assert accepted.status_code == 200, accepted.text
