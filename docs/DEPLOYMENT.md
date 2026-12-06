@@ -1,12 +1,13 @@
 # Deployment guide — Ubuntu 24.04 LTS
 
 Target architecture: **React build → Nginx → FastAPI (uvicorn) → native PostgreSQL + local disk storage**,
-managed by systemd. Until the legacy Express API is retired, `ai-club-legacy.service` runs it on
-127.0.0.1:3002 and FastAPI forwards routes it has not yet ported (`LEGACY_API_UPSTREAM`). Only one
-process runs scheduled jobs (`JOBS_OWNER=fastapi`: the `ai-club-worker` service).
+managed by systemd: `ai-club-api` (uvicorn) and `ai-club-worker` (scheduled jobs, `JOBS_OWNER=fastapi`). The
+legacy Express API has been retired; `deploy.sh` and `setup.sh` stop, disable and remove its old
+`ai-club-legacy.service` unit on servers that still have it. `LEGACY_API_UPSTREAM` and `PORT` are no longer
+read and can be deleted from an existing env file.
 
-Nothing deploys automatically. Pushing to `main` runs CI only; Vercel production deployments for `main`
-are disabled in `vercel.json` and the Render blueprint has `autoDeploy: false`.
+Nothing deploys automatically. Pushing to `main` runs CI only. The old Vercel and Render configuration files
+(which pointed at the Express service) have been removed.
 
 ## Layout on the server
 
@@ -76,17 +77,37 @@ scripts/deploy.sh --ref origin/main --execute --confirm-production    # deploy
 Steps performed: verify the commit is on `origin/main` → `scripts/build.sh` (clean `git archive`, `npm ci`,
 production build, locked Python environment check) → **pre-deploy backup** → unpack into a new release
 directory → `uv sync --locked --no-dev` → `alembic upgrade head` → atomic switch of `/srv/ai-club/current` →
-restart services → `scripts/health.sh` → on failure, automatic **code** rollback to the previous release →
+stop and disable the retired Express unit if present → restart services → `scripts/health.sh` → on failure, automatic **code** rollback to the previous release →
 prune old releases.
 
 Schedule deployments outside examination windows.
+
+### First administrator (new installations)
+
+A new database has no accounts. After the first deployment, create the first super administrator once; the
+password is prompted for without echo and is never printed, logged or stored in plain text:
+
+```bash
+cd /srv/ai-club/current/backend
+sudo -u aiclub env ENV_FILE=/etc/ai-club/production.env .venv/bin/python -m app.cli create-super-admin \
+  --member-id ADMIN-01 --email admin@example.org --name "Club Administrator"
+```
+
+The command refuses to run when an active super administrator already exists. Further administrators are
+created on the **Staff Accounts** page. An existing database keeps its accounts.
+
+### Rolling back past the Express retirement
+
+Releases older than the Express retirement still expect `ai-club-legacy.service`. Rolling back to one of
+them needs that unit re-installed from the old release (`deploy/systemd/ai-club-legacy.service`) and
+`LEGACY_API_UPSTREAM` restored; prefer rolling forward instead.
 
 ## 3. Operate
 
 ```bash
 scripts/status.sh                 # unit state + health summary
 scripts/health.sh                 # liveness, readiness, website, database, job freshness, disk
-scripts/logs.sh api|worker|legacy|nginx|all
+scripts/logs.sh api|worker|nginx|all
 sudo scripts/restart.sh
 ```
 

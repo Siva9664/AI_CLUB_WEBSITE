@@ -33,3 +33,13 @@ async def test_security_headers_on_api_responses(client):
 async def test_unknown_v1_path_is_404_json(client):
     response = await client.get("/api/v1/does-not-exist")
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize(("method", "path"), [("GET", "/api/notifications"), ("POST", "/api/notifications/broadcast"),
+                                              ("GET", "/api/admin/overview"), ("GET", "/api/students/me")])
+async def test_retired_express_paths_answer_404(client, method, path):
+    """The legacy Express service is retired: unknown /api/* paths are answered here, never forwarded."""
+    response = await client.request(method, path)
+    assert response.status_code in (403, 404)
+    if response.status_code == 404:
+        assert response.headers["content-type"].startswith("application/json")

@@ -14,7 +14,9 @@ $script:ReleasesDir = Join-Path $script:AppRoot 'releases'
 $script:CurrentLink = Join-Path $script:AppRoot 'current'
 $script:ProdEnvFile = if ($env:AICLUB_ENV_FILE) { $env:AICLUB_ENV_FILE } else { Join-Path $programData 'AIClub\production.env' }
 $script:ServiceUser = if ($env:AICLUB_SERVICE_USER) { $env:AICLUB_SERVICE_USER } else { 'aiclubsvc' }
-$script:TaskNames = [ordered]@{ api = 'AIClub-API'; worker = 'AIClub-Worker'; legacy = 'AIClub-Legacy' }
+$script:TaskNames = [ordered]@{ api = 'AIClub-API'; worker = 'AIClub-Worker' }
+# Task of the retired Express service; setup and deploy remove it when an older installation still has it.
+$script:RetiredTaskNames = @('AIClub-Legacy')
 $script:DryRun = $false
 $script:AssumeYes = $false
 $script:ExitCode = 0
@@ -136,7 +138,6 @@ function Get-EnvValue {
 
 function Get-ApiPort    { return [int](Get-EnvValue 'API_PORT' '8000') }
 function Get-WebPort    { return [int](Get-EnvValue 'VITE_WEB_PORT' '5174') }
-function Get-LegacyPort { return [int](Get-EnvValue 'PORT' '3002') }
 
 function Get-BackupDir {
     if ((Get-AppMode) -eq 'prod') { return Resolve-AppPath (Get-EnvValue 'BACKUP_DIRECTORY' (Join-Path $script:AppRoot 'backups')) }
@@ -577,9 +578,9 @@ function Get-ProdTaskState {
 
 function Resolve-Services {
     param([string[]]$Requested, [string[]]$Default)
-    $valid = @('api', 'worker', 'legacy', 'web')
+    $valid = @('api', 'worker', 'web')
     $list = if ($Requested -and $Requested.Count -gt 0) { $Requested } else { $Default }
-    foreach ($s in $list) { if ($s -notin $valid) { throw "Unknown service: $s (use api, worker, legacy or web)" } }
+    foreach ($s in $list) { if ($s -notin $valid) { throw "Unknown service: $s (use api, worker or web)" } }
     return @($list)
 }
 
@@ -600,6 +601,16 @@ function Stop-ProdService {
     # The task's supervisor records the child it launched; remove it if the tree is still alive.
     Stop-TrackedProcess -Name $Service -Dir (Join-Path $script:AppRoot 'run')
     Write-Ok "$name stopped"
+}
+
+function Remove-RetiredTasks {
+    foreach ($name in $script:RetiredTaskNames) {
+        if (-not (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)) { continue }
+        if ($script:DryRun) { Write-Plan "Stop-ScheduledTask $name; Unregister-ScheduledTask $name"; continue }
+        Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false
+        Write-Ok "Removed the retired $name task"
+    }
 }
 
 function Write-FirewallHint {

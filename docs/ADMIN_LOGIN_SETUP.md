@@ -1,9 +1,13 @@
-# Administrator login setup
+# Administrator login setup (superseded)
 
-Use a new approved local PostgreSQL demonstration database. In the ignored .env.development file configure ADMIN_BOOTSTRAP_ID=admin@001, ADMIN_BOOTSTRAP_EMAIL (a separate valid email), and ADMIN_BOOTSTRAP_PASSWORD (the locally supplied temporary demo password). No password is printed or provided in this guide. Do not use a shared demo password in production.
+This guide described the retired Express service (`npm run dev`, `server/`, bootstrap accounts from
+environment variables) and no longer applies. Use the current guides instead:
 
-Run npm run db:pg:migrate, then npm run dev. During startup server/seed.js uses the existing PostgreSQL seed mechanism. It locks the users table transactionally, checks normalized member ID/email for collisions, uses the existing secure password hashing implementation, and sets must_change_password=true for a newly created administrator. Case-insensitive unique indexes enforce identity uniqueness. Compatible existing accounts are retained; incompatible accounts stop bootstrap without conversion or overwrite. An existing password is not reset by repeated startup.
+- Development setup and the first administrator: [../README.md](../README.md)
+- Ubuntu 24.04 production installation: [DEPLOYMENT.md](DEPLOYMENT.md)
+- Windows installation: [WINDOWS_DEPLOYMENT.md](WINDOWS_DEPLOYMENT.md)
+- Management scripts: [SCRIPTS.md](SCRIPTS.md)
 
-Open /login and enter the administrator ID and local temporary password. The application requires a new personal password (at least 12 characters) before protected admin access. Remove the bootstrap password from .env.development afterwards; retain the matching ID and email. If account conflict is reported, investigate the existing database and obtain authorization; never delete or silently elevate an existing student.
-
-The exact ID admin@001 was tested in a disposable native PostgreSQL browser test using generated synthetic passwords, including repeat bootstrap, conflict denial, hashing, forced change and dashboard access. The requested shared temporary credential has not been written or used to initialize an approved persistent demo database. A production bootstrap requires a separate strong password and approved infrastructure.
+The first super administrator of a new database is created with
+`uv --directory backend run python -m app.cli create-super-admin` (the password is prompted for and never
+stored in plain text). The database schema is managed only by Alembic (`alembic upgrade head`).

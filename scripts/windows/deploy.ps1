@@ -57,14 +57,13 @@ Invoke-Entry {
     else { New-Item -ItemType Directory -Force -Path $target | Out-Null; Invoke-Tar -Mode extract -Archive $artifact -Directory $target -Gzip }
     $uvEnv = @{ UV_PROJECT_ENVIRONMENT = (Join-Path $target 'backend\.venv'); UV_PYTHON_INSTALL_DIR = (Join-Path $appRoot 'python'); UV_LINK_MODE = 'copy' }
     Invoke-Native -File uv -Arguments @('--directory', (Join-Path $target 'backend'), 'sync', '--locked', '--no-dev') -Env $uvEnv | Out-Null
-    # Legacy Express (temporary until API parity) needs its production dependencies.
-    Invoke-Native -File npm -Arguments @('--prefix', $target, 'ci', '--omit=dev', '--no-audit', '--no-fund') | Out-Null
     Import-AppEnv
     Invoke-Native -File (Join-Path $target 'backend\.venv\Scripts\alembic.exe') -Arguments @('-c', (Join-Path $target 'backend\alembic.ini'), 'upgrade', 'head') -Env @{ ENV_FILE = $envFile } -WorkingDirectory (Join-Path $target 'backend') | Out-Null
 
-    foreach ($s in 'legacy', 'worker', 'api') { Stop-ProdService $s }
+    Remove-RetiredTasks
+    foreach ($s in 'worker', 'api') { Stop-ProdService $s }
     Set-CurrentRelease $target
-    foreach ($s in 'api', 'worker', 'legacy') { Start-ProdService $s }
+    foreach ($s in 'api', 'worker') { Start-ProdService $s }
     if ($plan) { Write-Ok 'Plan complete (dry run)'; return }
 
     $healthy = $false
@@ -76,9 +75,9 @@ Invoke-Entry {
     if (-not $healthy) {
         Write-Warn "Health check failed - rolling back code to $previous"
         if ($previous) {
-            foreach ($s in 'legacy', 'worker', 'api') { Stop-ProdService $s }
+            foreach ($s in 'worker', 'api') { Stop-ProdService $s }
             Set-CurrentRelease (Join-Path $releases $previous)
-            foreach ($s in 'api', 'worker', 'legacy') { Start-ProdService $s }
+            foreach ($s in 'api', 'worker') { Start-ProdService $s }
         }
         throw "Deployment of $($sha.Substring(0, 12)) failed and was rolled back. Database migrations were NOT reverted; see docs/WINDOWS_DEPLOYMENT.md."
     }

@@ -62,9 +62,7 @@ class Settings(BaseSettings):
     # (browsers refuse Secure cookies over HTTP). Never enable for an Internet-facing site.
     allow_insecure_http: bool = Field(default=False, validation_alias=AliasChoices("ALLOW_INSECURE_HTTP"))
 
-    # Strangler migration: unported /api/* paths are forwarded to Express.
-    legacy_api_upstream: str | None = Field(default=None, validation_alias=AliasChoices("LEGACY_API_UPSTREAM"))
-    # Only one process may run scheduled work. "fastapi" | "express" | "none".
+    # Only one process may run scheduled work: "fastapi" (the worker service) or "none".
     jobs_owner: str = Field(default="fastapi", validation_alias=AliasChoices("JOBS_OWNER"))
     run_jobs: bool = Field(default=False, validation_alias=AliasChoices("RUN_JOBS"))
 

@@ -32,7 +32,6 @@ setup_dev() {
   cd "${REPO_ROOT}"
   mkdir -p "${RUN_DIR}" "${LOG_DIR}"
   [[ -f .env.development ]] || { run cp .env.example .env.development; warn "Created .env.development from .env.example — fill in DATABASE_URL and SESSION_SECRET"; }
-  log "Installing legacy server dependencies (npm ci)"; run npm ci --no-audit --no-fund
   log "Installing frontend dependencies (npm ci)"; run npm --prefix frontend ci --no-audit --no-fund
   log "Installing backend dependencies (uv sync --locked)"; run uv --directory backend sync --locked
   log "Preparing isolated test database cluster"; run "$(dirname "$0")/test-db.sh" init; run "$(dirname "$0")/test-db.sh" start
@@ -97,15 +96,12 @@ setup_prod() {
       umask 027
       cat >"${PROD_ENV_FILE}" <<ENV
 APP_ENV=production
-NODE_ENV=production
 DATABASE_URL=postgresql://aiclub_app:${db_pw}@127.0.0.1:5432/ai_club
 DATABASE_SSL=false
 SESSION_SECRET=${secret}
 ALLOWED_ORIGINS=${origin}
 PUBLIC_SITE_URL=${origin}
 API_PORT=8000
-PORT=3002
-LEGACY_API_UPSTREAM=http://127.0.0.1:3002
 JOBS_OWNER=fastapi
 STORAGE_ROOT=${APP_ROOT}/storage
 BACKUP_DIRECTORY=${APP_ROOT}/backups
@@ -132,8 +128,8 @@ ENV
     ok "${PROD_ENV_FILE} exists — left unchanged"
   fi
 
-  # Connection budget: 4 API workers x (DB_POOL_SIZE 15 + DB_MAX_OVERFLOW 15) = 120, plus the worker,
-  # legacy service and maintenance sessions. Raise PostgreSQL's limit (default 100) when it is lower.
+  # Connection budget: 4 API workers x (DB_POOL_SIZE 15 + DB_MAX_OVERFLOW 15) = 120, plus the worker
+  # and maintenance sessions. Raise PostgreSQL's limit (default 100) when it is lower.
   if [[ "${DRY_RUN}" == "1" ]]; then
     run sudo -u postgres psql -Xqc "ALTER SYSTEM SET max_connections = 200"
   else
@@ -154,8 +150,13 @@ ENV
     run systemctl disable --now ai-club-backup.timer
     run rm -f /etc/systemd/system/ai-club-backup.timer /etc/systemd/system/ai-club-backup.service
   fi
+  # The Express service was retired: disable and remove its unit on older installations.
+  if [[ -f /etc/systemd/system/ai-club-legacy.service ]]; then
+    run systemctl disable --now ai-club-legacy.service
+    run rm -f /etc/systemd/system/ai-club-legacy.service
+  fi
   run systemctl daemon-reload
-  run systemctl enable ai-club.target ai-club-api.service ai-club-worker.service ai-club-legacy.service
+  run systemctl enable ai-club.target ai-club-api.service ai-club-worker.service
 
   log "Installing Nginx site"
   local site=/etc/nginx/sites-available/ai-club.conf template
@@ -186,6 +187,8 @@ ENV
   grep -q '^BACKUP_GPG_RECIPIENT_FILE=' "${PROD_ENV_FILE}" 2>/dev/null \
     || warn "Backups are NOT encrypted yet: install a backup public key and set BACKUP_GPG_RECIPIENT_FILE (docs/DEPLOYMENT.md)"
   ok "Server prepared. Next: clone the repository, then scripts/deploy.sh --ref origin/main (plan) and --execute --confirm-production."
+  log "After the first deployment, create the first super administrator (prompts for the password):"
+  log "  cd ${CURRENT_LINK}/backend && sudo -u ${app_user} env ENV_FILE=${PROD_ENV_FILE} .venv/bin/python -m app.cli create-super-admin --member-id ADMIN-01 --email <address> --name \"<name>\""
 }
 
 if ((prod)); then setup_prod; else setup_dev; fi

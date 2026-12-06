@@ -2,11 +2,11 @@
 .SYNOPSIS
 Show or follow logs. Dev: .local-runtime\logs. Prod: the AppRoot logs directory.
 .EXAMPLE
-scripts\windows\logs.ps1 [api|worker|legacy|web|all] [-NoFollow] [-Lines 100]
+scripts\windows\logs.ps1 [api|worker|web|all] [-NoFollow] [-Lines 100]
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('api', 'worker', 'legacy', 'web', 'all')][string]$Target = 'all',
+    [ValidateSet('api', 'worker', 'web', 'all')][string]$Target = 'all',
     [switch]$NoFollow,
     [int]$Lines = 100
 )

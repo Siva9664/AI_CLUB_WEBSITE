@@ -38,9 +38,9 @@ Invoke-Entry {
     if (-not $DryRun) { Assert-Administrator }
     if (-not (Confirm-Action "Roll back from $current to $To?")) { throw 'Aborted' }
     Import-AppEnv
-    foreach ($s in 'legacy', 'worker', 'api') { Stop-ProdService $s }
+    foreach ($s in 'worker', 'api') { Stop-ProdService $s }
     Set-CurrentRelease $target
-    foreach ($s in 'api', 'worker', 'legacy') { Start-ProdService $s }
+    foreach ($s in 'api', 'worker') { Start-ProdService $s }
     if ($DryRun) { return }
     Start-Sleep -Seconds 3
     $r = Invoke-ScriptFile -Path (Join-Path $PSScriptRoot 'health.ps1')

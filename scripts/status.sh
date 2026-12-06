@@ -10,7 +10,7 @@ if [[ "${mode}" == "prod" ]]; then
   done
   printf '  %-28s %s\n' "release" "$(readlink -f "${CURRENT_LINK}" 2>/dev/null || echo none)"
 else
-  for service in legacy api worker web; do
+  for service in api worker web; do
     if is_running "${service}"; then state="running (pid $(running_pid "${service}"))"; else state="stopped"; fi
     printf '  %-10s %s\n' "${service}" "${state}"
   done

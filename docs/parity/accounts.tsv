@@ -71,8 +71,8 @@ GET	/api/public/news	GET	/api/v1/public/news	REPLACED	public		backend/tests/cont
 GET	/api/admin/news	GET	/api/v1/admin/content/news/items	REPLACED	admin		backend/tests/content/test_content_news.py::test_manual_news_trending_and_revisions	News content entries with pagination.
 GET	/api/admin/news/sources	GET	/api/v1/admin/content/news/sources	REPLACED	admin		backend/tests/content/test_content_news.py::test_collection_dedupe_categories_and_approval	Approved news sources.
 PUT	/api/admin/news/sources/{}	PUT	/api/v1/admin/content/news/sources/{source_id}	REPLACED	admin		backend/tests/content/test_content_news.py::test_collection_dedupe_categories_and_approval	Update news source status.
-GET	/api/admin/news/policies	GET	/api/v1/admin/content/news/policies	REPLACED	admin		backend/tests/content/test_content_news.py::test_collection_dedupe_categories_and_approval	News policies.
-PUT	/api/admin/news/policies	PUT	/api/v1/admin/content/news/policies	REPLACED	admin		backend/tests/content/test_content_news.py::test_collection_dedupe_categories_and_approval	Update news policies.
+GET	/api/admin/news/policies			DROPPED				Per-category approval policies were removed: collected news is published automatically (06:00 IST daily); administrators enable, disable or delete sources and unpublish items instead.
+PUT	/api/admin/news/policies			DROPPED				Per-category approval policies were removed: collected news is published automatically (06:00 IST daily); administrators enable, disable or delete sources and unpublish items instead.
 GET	/api/admin/news/runs	GET	/api/v1/admin/content/news/runs	REPLACED	admin		backend/tests/content/test_content_news.py::test_collection_dedupe_categories_and_approval	News run status.
 POST	/api/admin/news/collect	POST	/api/v1/admin/content/news/collect	REPLACED	admin		backend/tests/content/test_content_news.py::test_manual_collect_is_rate_limited	Collect and publish news.
 POST	/api/admin/news	POST	/api/v1/admin/content/news/items	REPLACED	admin		backend/tests/content/test_content_cms.py::test_reorder_and_bulk	Create news content entry.

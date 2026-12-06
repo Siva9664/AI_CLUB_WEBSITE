@@ -12,7 +12,7 @@ The platform runs natively on Windows without Nginx, systemd or third-party serv
 | Piece | Ubuntu | Windows |
 |---|---|---|
 | Website | Nginx serves `frontend/dist` | the API serves it itself (`FRONTEND_DIST=frontend/dist`) |
-| Services | systemd units | Scheduled Tasks `AIClub-API`, `AIClub-Worker`, `AIClub-Legacy` (at startup, run whether the user is logged on or not, restart on failure) under the local user `aiclubsvc` |
+| Services | systemd units | Scheduled Tasks `AIClub-API`, `AIClub-Worker` (at startup, run whether the user is logged on or not, restart on failure) under the local user `aiclubsvc` |
 | Releases | `/srv/ai-club/releases` + symlink | `%ProgramData%\AIClub\releases` + `current` directory junction |
 | Env file | `/etc/ai-club/production.env` | `%ProgramData%\AIClub\production.env` (override with `AICLUB_ENV_FILE`) |
 | HTTPS | Nginx + Let's Encrypt | uvicorn `--ssl-certfile/--ssl-keyfile`, or a reverse proxy (IIS, Caddy) |
@@ -37,8 +37,7 @@ Use an elevated PowerShell for installs (winget ships with current Windows 10/11
 2. **Python 3.12 and uv**: `winget install --id Python.Python.3.12 -e` (tick "all users" if you use the installer
    from python.org) and `winget install --id astral-sh.uv -e`. `deploy.ps1` installs its own Python 3.12 under
    `%ProgramData%\AIClub\python` so the service user does not depend on a per-user interpreter.
-3. **Node.js LTS (22 or newer)**: `winget install --id OpenJS.NodeJS.LTS -e`. Needed to build the frontend and for the
-   temporary legacy Express service.
+3. **Node.js LTS (22 or newer)**: `winget install --id OpenJS.NodeJS.LTS -e`. Needed to build the frontend.
 4. **git**: `winget install --id Git.Git -e`.
 5. **Gpg4win** (optional, for encrypted backups): `winget install --id GnuPG.Gpg4win -e`.
 
@@ -66,7 +65,7 @@ For **development** copy `.env.example` to `.env.development` (setup does this f
 
 ```powershell
 scripts\windows\setup.ps1              # npm ci, uv sync --locked, isolated test PostgreSQL on :5434
-scripts\windows\start.ps1              # legacy Express :3002, API :8000, worker, Vite :5174
+scripts\windows\start.ps1              # API :8000, worker, Vite :5174
 scripts\windows\status.ps1
 scripts\windows\logs.ps1 api
 scripts\windows\test.ps1 -Quick
@@ -107,7 +106,7 @@ scripts\windows\setup.ps1 -Production -OpenFirewall
 Options: `-Domain`, `-TlsCertFile`, `-TlsKeyFile`, `-Port`, `-Workers` (default 4), `-PgHost`, `-PgPort`,
 `-PgSuperUser`, `-ReRegisterTasks`. Re-running setup never changes an existing env file, role or database.
 
-Then review `%ProgramData%\AIClub\production.env` (SMTP, chatbot keys, bootstrap admin) and deploy:
+Then review `%ProgramData%\AIClub\production.env` (SMTP, chatbot keys) and deploy:
 
 ```powershell
 scripts\windows\deploy.ps1 -Ref origin/main                           # plan only
@@ -116,12 +115,21 @@ scripts\windows\deploy.ps1 -Ref origin/main -Execute -ConfirmProduction
 
 `deploy.ps1` requires the ref to be on `origin/main`, then: build (`build.ps1`, clean `git archive`, `npm ci`, production
 build, `uv lock --check`) -> pre-deploy backup (`backup.ps1`) -> unpack into `releases\<stamp>-<sha>` ->
-`uv sync --locked --no-dev` -> `npm ci --omit=dev` -> `alembic upgrade head` -> stop the tasks, switch the `current`
+`uv sync --locked --no-dev` -> `alembic upgrade head` -> remove the retired `AIClub-Legacy` task if present -> stop the tasks, switch the `current`
 junction, start the tasks -> health check (up to 60 s) -> on failure an automatic **code** rollback to the previous release.
 Database migrations are not reverted; restore the `pre-deploy` backup if a release changed the schema. The newest five
 releases are kept (`RELEASES_TO_KEEP`). The first deploy is what makes the Scheduled Tasks runnable.
 
-Day to day: `start.ps1`, `stop.ps1`, `restart.ps1` (all accept `api`, `worker`, `legacy`), `status.ps1`, `logs.ps1`,
+After the first deploy of a new installation, create the first super administrator once (the password is
+prompted for and never printed or stored in plain text):
+
+```powershell
+cd "$env:ProgramData\AIClub\current\backend"
+$env:ENV_FILE = "$env:ProgramData\AIClub\production.env"
+.\.venv\Scripts\python.exe -m app.cli create-super-admin --member-id ADMIN-01 --email admin@example.org --name "Club Administrator"
+```
+
+Day to day: `start.ps1`, `stop.ps1`, `restart.ps1` (all accept `api`, `worker`, `web`), `status.ps1`, `logs.ps1`,
 `health.ps1`. Schedule restarts outside examination windows.
 
 ## 5. HTTPS and LAN mode

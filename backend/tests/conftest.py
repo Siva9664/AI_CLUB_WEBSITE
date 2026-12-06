@@ -41,7 +41,6 @@ if DB_NAME == PRIMARY_DB or ":5433/" in TEST_URL:
 os.environ["DATABASE_URL"] = TEST_URL
 os.environ["APP_ENV"] = "test"
 os.environ.setdefault("SESSION_SECRET", secrets.token_urlsafe(48))
-os.environ["LEGACY_API_UPSTREAM"] = ""
 os.environ["ALLOWED_ORIGINS"] = "http://testserver,http://127.0.0.1:5174"
 os.environ["PUBLIC_SITE_URL"] = "http://127.0.0.1:5174"
 os.environ["DB_POOL_SIZE"] = "10"

@@ -28,18 +28,15 @@ Invoke-Entry {
     $r = Invoke-ScriptFile -Path $testDb -Positional @('start')
     if ($r.Code -ne 0) { throw 'Could not start the isolated test database (run scripts\windows\test-db.ps1 init)' }
 
-    & $gate 'Node lint (legacy server + tests)' { Invoke-Native -File npx -Arguments @('--no-install', 'oxlint', '--deny-warnings', 'server', 'shared', 'test') }
     & $gate 'Frontend lint' { Invoke-Native -File npm -Arguments @('--prefix', 'frontend', 'run', 'lint') }
     & $gate 'Backend lint (ruff)' { Invoke-Native -File uv -Arguments @('--directory', 'backend', 'run', 'ruff', 'check', 'app', 'tests', 'alembic') }
     $pytest = @('--directory', 'backend', 'run', 'pytest', '-q')
     if (-not $Slow) { $pytest += @('-m', 'not slow') }
     & $gate 'Backend tests (pytest, native PostgreSQL)' { Invoke-Native -File uv -Arguments $pytest }
     & $gate 'Frontend unit tests (vitest)' { Invoke-Native -File npm -Arguments @('--prefix', 'frontend', 'test') }
-    & $gate 'Legacy Node tests' { Invoke-Native -File npm -Arguments @('test') }
     if (-not $Quick) {
         & $gate 'Frontend production build' { Invoke-Native -File npm -Arguments @('--prefix', 'frontend', 'run', 'build') }
         & $gate 'npm audit (frontend)' { Invoke-Native -File npm -Arguments @('--prefix', 'frontend', 'audit', '--audit-level=low') }
-        & $gate 'npm audit (legacy server, production deps)' { Invoke-Native -File npm -Arguments @('audit', '--omit=dev', '--audit-level=high') }
     }
     if ($E2e) { & $gate 'Browser e2e (Playwright)' { Invoke-Native -File npm -Arguments @('--prefix', 'frontend', 'run', 'e2e') } }
 

@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-Start the platform. Dev: API, scheduler worker, legacy Express and Vite as background processes.
+Start the platform. Dev: API, scheduler worker and Vite as background processes.
 Prod: the Scheduled Tasks registered by setup.ps1 -Production.
 .EXAMPLE
-scripts\windows\start.ps1 [-DryRun] [api|worker|legacy|web ...]
+scripts\windows\start.ps1 [-DryRun] [api|worker|web ...]
 #>
 [CmdletBinding()]
 param(
@@ -19,7 +19,7 @@ Invoke-Entry {
     $here = $PSScriptRoot
     if ((Get-AppMode) -eq 'prod') {
         Import-AppEnv
-        foreach ($s in (Resolve-Services $Service @('api', 'worker', 'legacy') | Where-Object { $_ -ne 'web' })) { Start-ProdService $s }
+        foreach ($s in (Resolve-Services $Service @('api', 'worker') | Where-Object { $_ -ne 'web' })) { Start-ProdService $s }
         if (-not $DryRun) {
             Start-Sleep -Seconds 3
             $r = Invoke-ScriptFile -Path (Join-Path $here 'health.ps1')
@@ -30,12 +30,11 @@ Invoke-Entry {
 
     Import-AppEnv
     Assert-Tool uv node npm
-    $services = Resolve-Services $Service @('legacy', 'api', 'worker', 'web')
-    $api = Get-ApiPort; $legacy = Get-LegacyPort; $web = Get-WebPort
+    $services = Resolve-Services $Service @('api', 'worker', 'web')
+    $api = Get-ApiPort; $web = Get-WebPort
     foreach ($s in $services) {
         switch ($s) {
-            'legacy' { Start-BackgroundService -Name legacy -File node -Arguments @('--env-file=.env.development', 'server/index.js') -Env @{ JOBS_OWNER = 'fastapi'; PORT = "$legacy" } }
-            'api' { Start-BackgroundService -Name api -File uv -Arguments @('--directory', 'backend', 'run', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', "$api", '--reload', '--reload-dir', 'app') -Env @{ LEGACY_API_UPSTREAM = "http://127.0.0.1:$legacy" } }
+            'api' { Start-BackgroundService -Name api -File uv -Arguments @('--directory', 'backend', 'run', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', "$api", '--reload', '--reload-dir', 'app') }
             'worker' { Start-BackgroundService -Name worker -File uv -Arguments @('--directory', 'backend', 'run', 'python', '-m', 'app.workers.run') -Env @{ JOBS_OWNER = 'fastapi' } }
             'web' { Start-BackgroundService -Name web -File npm -Arguments @('--prefix', 'frontend', 'run', 'dev', '--', '--port', "$web") -Env @{ VITE_API_ORIGIN = "http://127.0.0.1:$api" } }
         }

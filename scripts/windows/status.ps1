@@ -19,7 +19,7 @@ Invoke-Entry {
         '  {0,-12} {1}' -f 'release', $(if (Get-CurrentReleaseName) { Get-CurrentReleaseName } else { 'none' })
     } else {
         Import-AppEnv
-        foreach ($s in 'legacy', 'api', 'worker', 'web') {
+        foreach ($s in 'api', 'worker', 'web') {
             $state = if (Test-ServiceRunning $s) { "running (pid $(Get-ServicePid $s))" } else { 'stopped' }
             '  {0,-10} {1}' -f $s, $state
         }

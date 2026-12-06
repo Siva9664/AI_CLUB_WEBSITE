@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Browser tests run against a full local stack:
-//   FastAPI (E2E_API_ORIGIN, default http://127.0.0.1:8090, with LEGACY_API_UPSTREAM → Express)
+//   FastAPI (E2E_API_ORIGIN, default http://127.0.0.1:8090)
 //   and the Vite dev server started here on E2E_PORT (default 5190) proxying /api to it.
 // Signed-in specs need synthetic accounts in a disposable database:
 //   E2E_ADMIN_ID / E2E_ADMIN_PASSWORD, E2E_STUDENT_ID / E2E_STUDENT_PASSWORD.

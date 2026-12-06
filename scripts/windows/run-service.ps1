@@ -8,7 +8,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File run-service.ps1 -Service
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('api', 'worker', 'legacy')][string]$Service,
+    [Parameter(Mandatory = $true)][ValidateSet('api', 'worker')][string]$Service,
     [string]$EnvFile
 )
 Set-StrictMode -Version Latest
@@ -51,12 +51,6 @@ try {
             $cwd = $backend
         }
         'worker' { $exe = $python; $arguments = @('-m', 'app.workers.run'); $cwd = $backend }
-        'legacy' {
-            $exe = Find-Tool node
-            $arguments = @('server/index.js'); $cwd = $root
-            $env:NODE_ENV = 'production'
-            if (-not $env:HOST) { $env:HOST = '127.0.0.1' }
-        }
     }
     if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { throw "Executable for $Service not found ($exe). Run deploy.ps1 first." }
 

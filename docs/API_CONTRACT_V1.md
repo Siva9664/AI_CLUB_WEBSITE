@@ -7,8 +7,9 @@ cookie). Sessions use the HttpOnly `aiclub_session` cookie. Errors are
 Lists are `{ "items": [...], "total": int, "page": int, "page_size": int }` unless stated.
 Media is always referenced by URL (`/api/v1/media/{file_id}` or a variant), never by disk path.
 
-Legacy `/api/...` paths keep working: routes FastAPI has ported are mounted there too; the rest
-are forwarded to Express until it is retired.
+The legacy Express service has been retired. FastAPI still answers `/api/auth/...` (for browsers holding an
+older build) and `/api/health...`; every other path outside `/api/v1` returns 404. The mapping from each
+retired Express route to its replacement is in [API_PARITY_MATRIX.md](API_PARITY_MATRIX.md).
 
 ## Auth (implemented)
 | Method | Path | Notes |

@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
   // Environment files live at the repository root; only VITE_* values reach the bundle.
   const env = loadEnv(mode, repoRoot, '')
   const webPort = Number(env.VITE_WEB_PORT || 5174)
-  // FastAPI serves /api/v1 and forwards unported legacy /api paths to Express.
+  // FastAPI serves every /api path (the legacy Express service has been retired).
   const apiOrigin = env.VITE_API_ORIGIN || `http://127.0.0.1:${env.VITE_API_PORT || 8000}`
   // Isolate Vite cache between development and E2E browser tests to avoid dependency conflicts
   const cacheDir = env.VITE_CACHE_DIR || (mode === 'development' ? '.vite-dev' : '.vite-e2e')

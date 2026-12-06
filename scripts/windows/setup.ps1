@@ -157,7 +157,7 @@ function Initialize-ProductionEnv {
         if (-not $restoreExists) { [void](Invoke-PgSql -Conn $super -Sql "CREATE ROLE aiclub_restore LOGIN CREATEDB PASSWORD '$restorePw';") }
         else { Write-Warn 'Role aiclub_restore already exists; RESTORE_ADMIN_URL is left empty - set it manually' ; $restorePw = $null }
 
-        # Connection budget: 4 API workers x (DB_POOL_SIZE 15 + DB_MAX_OVERFLOW 15) plus the worker and legacy service.
+        # Connection budget: 4 API workers x (DB_POOL_SIZE 15 + DB_MAX_OVERFLOW 15) plus the worker and maintenance sessions.
         $max = [int](@(Invoke-PgSql -Conn $super -Sql 'SHOW max_connections;')[0])
         if ($max -lt 200) {
             Write-Log "Raising PostgreSQL max_connections from $max to 200 (PostgreSQL restarts once)"
@@ -172,7 +172,6 @@ function Initialize-ProductionEnv {
     $tlsLines = if ($CertPath) { "TLS_CERT_FILE=$($CertPath -replace '\\', '/')`nTLS_KEY_FILE=$($KeyPath -replace '\\', '/')" } else { "#TLS_CERT_FILE=C:/path/to/fullchain.pem`n#TLS_KEY_FILE=C:/path/to/privkey.pem" }
     $content = @"
 APP_ENV=production
-NODE_ENV=production
 DATABASE_URL=postgresql://aiclub_app:${dbPw}@${PgHost}:${PgPort}/ai_club
 DATABASE_SSL=false
 SESSION_SECRET=$secret
@@ -183,8 +182,6 @@ API_PORT=$ListenPort
 API_WORKERS=$Workers
 FRONTEND_DIST=frontend/dist
 HEALTH_BASE_URL=$HealthUrl
-PORT=3002
-LEGACY_API_UPSTREAM=http://127.0.0.1:3002
 JOBS_OWNER=fastapi
 STORAGE_ROOT=$appRoot/storage
 BACKUP_DIRECTORY=$appRoot/backups
@@ -214,6 +211,7 @@ ALLOW_INSECURE_HTTP=$($InsecureHttp.ToString().ToLower())
 
 function Register-ProdTasks {
     param([string]$EnvFile)
+    Remove-RetiredTasks
     $names = Get-TaskNames
     $user = Get-ServiceUser
     $missing = @($names.Keys | Where-Object { -not (Get-ScheduledTask -TaskName $names[$_] -ErrorAction SilentlyContinue) })
@@ -279,8 +277,6 @@ function Install-Development {
         else { Copy-Item -LiteralPath (Join-Path $repo '.env.example') -Destination $envDev; Write-Warn 'Created .env.development from .env.example - fill in DATABASE_URL and SESSION_SECRET' }
     }
     Set-Location -LiteralPath $repo
-    Write-Log 'Installing legacy server dependencies (npm ci)'
-    Invoke-Native -File npm -Arguments @('ci', '--no-audit', '--no-fund') | Out-Null
     Write-Log 'Installing frontend dependencies (npm ci)'
     Invoke-Native -File npm -Arguments @('--prefix', 'frontend', 'ci', '--no-audit', '--no-fund') | Out-Null
     Write-Log 'Installing backend dependencies (uv sync --locked)'
@@ -363,6 +359,8 @@ function Install-Production {
         Write-Warn 'Backups are NOT encrypted yet: export a GPG public key and set BACKUP_GPG_RECIPIENT_FILE (docs/WINDOWS_DEPLOYMENT.md).'
     }
     Write-Ok 'Server prepared. Next: scripts\windows\deploy.ps1 -Ref origin/main (plan), then add -Execute -ConfirmProduction.'
+    Write-Log 'After the first deployment, create the first super administrator (prompts for the password):'
+    Write-Log '  cd <current release>\backend; $env:ENV_FILE = <production.env path>; .\.venv\Scripts\python.exe -m app.cli create-super-admin --member-id ADMIN-01 --email <address> --name "<name>"'
 }
 
 Invoke-Entry {

@@ -1,9 +1,9 @@
 """Automatic route registration.
 
 Each module in ``app.api.v1.routes`` exposes ``router`` and ``PREFIX`` (mounted
-under /api/v1). A module that has reached verified parity with the legacy
-Express API also sets ``LEGACY_PREFIX`` (e.g. "/api/auth") so existing clients
-keep working; any legacy path not claimed here falls through to Express.
+under /api/v1). A module may also set ``LEGACY_PREFIX`` (e.g. "/api/auth") to keep
+serving the pre-v1 path for browsers that still hold an older build; it is not listed in
+the OpenAPI schema. Any other /api/* path is answered with 404.
 """
 
 import importlib

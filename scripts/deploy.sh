@@ -44,12 +44,16 @@ run "$(dirname "$0")/backup.sh" --label pre-deploy
 run mkdir -p "${target}"
 run tar -xzf "${artifact:-<artifact>}" -C "${target}"
 run env UV_PROJECT_ENVIRONMENT="${target}/backend/.venv" uv --directory "${target}/backend" sync --locked --no-dev
-# Legacy Express (temporary until API parity) needs its production dependencies.
-run npm --prefix "${target}" ci --omit=dev --no-audit --no-fund
 load_app_env
 run env ENV_FILE="${PROD_ENV_FILE}" "${target}/backend/.venv/bin/alembic" -c "${target}/backend/alembic.ini" upgrade head
 run ln -sfn "${target}" "${APP_ROOT}/current.next"
 run mv -Tf "${APP_ROOT}/current.next" "${CURRENT_LINK}"
+# The Express service was retired; stop and disable its unit if an older installation still has it.
+for unit in "${RETIRED_UNITS[@]}"; do
+  if systemctl list-unit-files "${unit}" >/dev/null 2>&1 && systemctl cat "${unit}" >/dev/null 2>&1; then
+    run sudo systemctl disable --now "${unit}"
+  fi
+done
 for unit in "${PROD_UNITS[@]}"; do run sudo systemctl restart "${unit}"; done
 if [[ "${DRY_RUN}" == "1" ]]; then ok "Plan complete (dry run)"; exit 0; fi
 sleep 2

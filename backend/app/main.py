@@ -7,7 +7,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import legacy_proxy
 from app.api.v1.router import register
 from app.core.config import settings
 from app.core.database import database_probe, engine
@@ -25,13 +24,12 @@ logger = logging.getLogger("ai_club.errors")
 async def lifespan(app: FastAPI):
     configure_logging()
     yield
-    await legacy_proxy.close()
     await engine.dispose()
 
 
 app = FastAPI(
     title=settings.app_name,
-    version="1.0.0",
+    version="2.0.0rc1",
     docs_url="/api/v1/docs" if settings.app_env != "production" else None,
     openapi_url="/api/v1/openapi.json" if settings.app_env != "production" else None,
     redoc_url=None,
@@ -138,8 +136,6 @@ async def ping() -> dict[str, str]:
 
 
 register(app, settings.api_v1_prefix)
-# Unmatched /api/* paths fall through to the legacy service.
-app.include_router(legacy_proxy.router)
 if settings.frontend_dist:
     # Must stay last: the SPA catch-all serves every remaining non-API path.
     mount_frontend(app, settings.frontend_dist)

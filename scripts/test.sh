@@ -21,17 +21,15 @@ gate() {
   if "$@"; then results+=("PASS  ${name}"); else results+=("FAIL  ${name}"); failed=$((failed + 1)); fi
 }
 "$(dirname "$0")/test-db.sh" start >/dev/null
-gate "Node lint (legacy server + tests)" npx --no-install oxlint --deny-warnings server shared test
 gate "Frontend lint" npm --prefix frontend run lint
+gate "API parity gate (retired Express routes)" uv --directory backend run python ../scripts/dev/parity-check.py
 gate "Backend lint (ruff)" uv --directory backend run ruff check app tests alembic
 pytest_args=(-q); ((slow)) || pytest_args+=(-m "not slow")
 gate "Backend tests (pytest, native PostgreSQL)" uv --directory backend run pytest "${pytest_args[@]}"
 gate "Frontend unit tests (vitest)" npm --prefix frontend test
-gate "Legacy Node tests" npm test
 if ((quick == 0)); then
   gate "Frontend production build" npm --prefix frontend run build
   gate "npm audit (frontend)" npm --prefix frontend audit --audit-level=low
-  gate "npm audit (legacy server, production deps)" npm audit --omit=dev --audit-level=high
 fi
 if ((e2e)); then gate "Browser e2e (Playwright)" bash scripts/dev/e2e.sh --browsers "${E2E_BROWSERS:-chromium,firefox,webkit}"; fi
 printf '\n'; for line in "${results[@]}"; do

@@ -15,7 +15,9 @@ APP_ROOT="${AICLUB_APP_ROOT:-/srv/ai-club}"
 RELEASES_DIR="${APP_ROOT}/releases"
 CURRENT_LINK="${APP_ROOT}/current"
 PROD_ENV_FILE="${AICLUB_ENV_FILE:-/etc/ai-club/production.env}"
-PROD_UNITS=(ai-club-api.service ai-club-worker.service ai-club-legacy.service)
+PROD_UNITS=(ai-club-api.service ai-club-worker.service)
+# Unit of the retired Express service; deploy and setup stop and disable it when present.
+RETIRED_UNITS=(ai-club-legacy.service)
 
 DRY_RUN="${DRY_RUN:-0}"
 ASSUME_YES="${ASSUME_YES:-0}"
@@ -104,12 +106,11 @@ backup_dir() {
 storage_dir() {
   if [[ -n "${STORAGE_ROOT:-}" ]]; then abs_path "${STORAGE_ROOT}"
   elif [[ "$(detect_mode)" == "prod" ]]; then echo "${APP_ROOT}/storage"
-  else echo "${REPO_ROOT}/server/uploads"; fi
+  else echo "${REPO_ROOT}/server/uploads"; fi  # historical development default
 }
 
 api_port()  { echo "${API_PORT:-8000}"; }
 web_port()  { echo "${VITE_WEB_PORT:-5174}"; }
-legacy_port() { echo "${PORT:-3002}"; }
 
 # Dev process management -----------------------------------------------------
 pid_file() { echo "${RUN_DIR}/$1.pid"; }

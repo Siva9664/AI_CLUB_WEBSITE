@@ -3,10 +3,18 @@
 Current, maintained documents:
 
 - [../README.md](../README.md) — overview, quick start, tests
-- [DEPLOYMENT.md](DEPLOYMENT.md) — Ubuntu 24.04 installation, HTTPS/LAN, deploy, backup, restore, rollback
+- [../ACCEPTANCE_REPORT.md](../ACCEPTANCE_REPORT.md) — verified status of every area, with evidence and open items
+- [RELEASE_NOTES.md](RELEASE_NOTES.md) — release candidate contents, upgrade steps and known limitations
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Ubuntu 24.04 installation, HTTPS/LAN, deploy, first administrator, rollback
+- [WINDOWS_DEPLOYMENT.md](WINDOWS_DEPLOYMENT.md) — Windows installation and operation
 - [SCRIPTS.md](SCRIPTS.md) — management script reference
 - [API_CONTRACT_V1.md](API_CONTRACT_V1.md) — `/api/v1` contract
+- [API_PARITY_MATRIX.md](API_PARITY_MATRIX.md) — every retired Express route and its FastAPI replacement (generated)
+- [ASSESSMENT_BACKUP_ACCEPTANCE.md](ASSESSMENT_BACKUP_ACCEPTANCE.md) — assessment, backup and Google Sheets evidence
+- [BACKUP_SYSTEM.md](BACKUP_SYSTEM.md), [GOOGLE_SHEETS_SYNC.md](GOOGLE_SHEETS_SYNC.md) — backup, restore and Sheets design
+- [CONTENT_AND_NEWS.md](CONTENT_AND_NEWS.md), [NEWS_SOURCES.md](NEWS_SOURCES.md) — website content and news collection
+- [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) — load tests up to 500 concurrent students
+- [CHANGELOG.md](CHANGELOG.md)
 
 The other files in this directory are historical reports from earlier development phases. They describe the
-codebase as it was when they were written (Express-only, earlier schema) and are **not** current evidence;
-they will be replaced by the final test, security, performance and acceptance reports.
+codebase as it was when they were written (Express-only, earlier schema) and are **not** current evidence.

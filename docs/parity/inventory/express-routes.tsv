@@ -1,0 +1,171 @@
+method	path	file	guards	permissions
+POST	/api/internal/news/collect	server/news/scheduler.js		
+GET	/api/auth/csrf	server/routes/auth.js		
+POST	/api/auth/login	server/routes/auth.js		
+POST	/api/auth/admin/login	server/routes/auth.js		
+GET	/api/auth/me	server/routes/auth.js	requireUser	
+POST	/api/auth/logout	server/routes/auth.js		
+POST	/api/auth/change-password	server/routes/auth.js	requireUser	
+GET	/api/notifications/unread	server/routes/notifications.js		
+GET	/api/notifications	server/routes/notifications.js		
+POST	/api/notifications/read-all	server/routes/notifications.js		
+POST	/api/notifications/:id/read	server/routes/notifications.js		
+POST	/api/notifications/broadcast	server/routes/notifications.js	requireAdmin requireSuperAdmin	
+GET	/api/public/content	server/routes/public.js		
+GET	/api/public/gallery	server/routes/public.js		
+GET	/api/public/gallery/media/:id	server/routes/public.js		
+GET	/api/public/settings	server/routes/public.js		
+GET	/api/public/media/:name	server/routes/public.js		
+GET	/api/public/achievements	server/routes/public.js		
+GET	/api/public/guests	server/routes/public.js		
+GET	/api/public/files/:id	server/routes/public.js		
+GET	/api/public/news	server/news/routes.js		
+GET	/api/admin/news	server/news/routes.js		
+GET	/api/admin/news/sources	server/news/routes.js		
+PUT	/api/admin/news/sources/:id	server/news/routes.js		
+GET	/api/admin/news/policies	server/news/routes.js		
+PUT	/api/admin/news/policies	server/news/routes.js		
+GET	/api/admin/news/runs	server/news/routes.js		
+POST	/api/admin/news/collect	server/news/routes.js		
+POST	/api/admin/news	server/news/routes.js		
+PUT	/api/admin/news/:id	server/news/routes.js		
+DELETE	/api/admin/news/:id	server/news/routes.js		
+POST	/api/community/uploads	server/community-media.js		
+GET	/api/community/media/:id	server/community-media.js		
+GET	/api/community/media/:id/thumbnail	server/community-media.js		
+DELETE	/api/community/uploads/:id	server/community-media.js		
+PUT	/api/community/posts/:id/vote	server/routes/community.js		
+PUT	/api/community/comments/:id/vote	server/routes/community.js		
+GET	/api/community/posts	server/routes/community.js		
+POST	/api/community/posts	server/routes/community.js		
+GET	/api/community/posts/:id	server/routes/community.js		
+PATCH	/api/community/posts/:id	server/routes/community.js		
+DELETE	/api/community/posts/:id	server/routes/community.js		
+GET	/api/community/posts/:id/comments	server/routes/community.js		
+POST	/api/community/posts/:id/comments	server/routes/community.js		
+PATCH	/api/community/comments/:id	server/routes/community.js		
+DELETE	/api/community/comments/:id	server/routes/community.js		
+POST	/api/community/reports	server/routes/community.js		
+POST	/api/admin/community/posts/:id/moderate	server/routes/community-moderation.js		
+POST	/api/admin/community/comments/:id/moderate	server/routes/community-moderation.js		
+GET	/api/admin/community/media/:id	server/routes/community-moderation.js		
+GET	/api/admin/community/media/:id/thumbnail	server/routes/community-moderation.js		
+GET	/api/admin/community/reports	server/routes/community-moderation.js		
+GET	/api/admin/community/posts	server/routes/community-moderation.js		
+GET	/api/admin/community/posts/:id	server/routes/community-moderation.js		
+GET	/api/admin/community/comments	server/routes/community-moderation.js		
+POST	/api/admin/community/reports/:id/resolve	server/routes/community-moderation.js		
+PUT	/api/admin/community/posts/:id/pin	server/routes/community-moderation.js		
+DELETE	/api/admin/community/posts/:id/pin	server/routes/community-moderation.js		
+GET	/api/admin/students/import-template	server/student-import.js		
+POST	/api/admin/students/import/:mode	server/student-import.js		
+GET	/api/admin/overview	server/routes/admin.js		
+GET	/api/admin/activities	server/routes/admin.js	requirePermission	PERMISSIONS.READ_AUDIT
+GET	/api/admin/content	server/routes/admin.js	requireAnyContentPermission	
+POST	/api/admin/content	server/routes/admin.js		
+PUT	/api/admin/content/:id	server/routes/admin.js		
+DELETE	/api/admin/content/:id	server/routes/admin.js		
+GET	/api/admin/categories	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_GALLERY
+POST	/api/admin/categories	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_GALLERY
+PUT	/api/admin/categories/:id	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_GALLERY
+DELETE	/api/admin/categories/:id	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_GALLERY
+GET	/api/admin/gallery	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_GALLERY
+POST	/api/admin/gallery	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_GALLERY
+PUT	/api/admin/gallery/:id	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_GALLERY
+DELETE	/api/admin/gallery/:id	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_GALLERY
+GET	/api/admin/files	server/routes/admin.js	requireAnyContentPermission	
+GET	/api/admin/files/:id/preview	server/routes/admin.js	requireAnyContentPermission	
+POST	/api/admin/files	server/routes/admin.js	requireAnyContentPermission	
+GET	/api/admin/files/:id/download	server/routes/admin.js	requireAnyContentPermission	
+PUT	/api/admin/files/:id	server/routes/admin.js	requireAnyContentPermission	
+DELETE	/api/admin/files/:id	server/routes/admin.js	requireAnyContentPermission	
+GET	/api/admin/users	server/routes/admin.js		
+POST	/api/admin/users	server/routes/admin.js		
+PUT	/api/admin/users/:id	server/routes/admin.js		
+POST	/api/admin/users/:id/reset-password	server/routes/admin.js		
+DELETE	/api/admin/users/:id	server/routes/admin.js		
+GET	/api/admin/settings	server/routes/admin.js	requirePermission	PERMISSIONS.MANAGE_SETTINGS
+PUT	/api/admin/settings/:key	server/routes/admin.js	requirePermission	PERMISSIONS.MANAGE_SETTINGS
+GET	/api/admin/achievements	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_SITE
+POST	/api/admin/achievements	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_SITE
+PUT	/api/admin/achievements/:id	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_SITE
+DELETE	/api/admin/achievements/:id	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_SITE
+GET	/api/admin/guests	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_SITE
+POST	/api/admin/guests	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_SITE
+PUT	/api/admin/guests/:id	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_SITE
+DELETE	/api/admin/guests/:id	server/routes/admin.js	requirePermission	PERMISSIONS.CONTENT_SITE
+GET	/api/admin/activity-logs	server/routes/admin.js	requirePermission	PERMISSIONS.READ_AUDIT
+GET	/api/students/gallery	server/routes/students.js		
+GET	/api/students/gallery/media/:id	server/routes/students.js		
+GET	/api/students/achievements	server/routes/students.js		
+GET	/api/students/achievement-files/:id	server/routes/students.js		
+GET	/api/students/me/profile	server/routes/students.js		
+PATCH	/api/students/me/profile	server/routes/students.js		
+POST	/api/students/me/profile-photo	server/routes/students.js		
+DELETE	/api/students/me/profile-photo	server/routes/students.js		
+GET	/api/members/media/:id	server/routes/members.js		
+GET	/api/assessments/admin/banks	server/routes/assessments.js		
+POST	/api/assessments/admin/banks	server/routes/assessments.js		
+PUT	/api/assessments/admin/banks/:bankId	server/routes/assessments.js		
+GET	/api/assessments/admin/banks/:bankId/questions	server/routes/assessments.js		
+GET	/api/assessments/admin/banks/:bankId/approved-questions	server/routes/assessments.js		
+POST	/api/assessments/admin/banks/:bankId/questions	server/routes/assessments.js		
+PUT	/api/assessments/admin/banks/:bankId/questions/:questionId	server/routes/assessments.js		
+DELETE	/api/assessments/admin/banks/:bankId/questions/:questionId	server/routes/assessments.js		
+POST	/api/assessments/admin/questions/review-bulk	server/routes/assessments.js		
+POST	/api/assessments/admin/banks/:bankId/questions/:questionId/review	server/routes/assessments.js		
+POST	/api/assessments/admin/banks/:bankId/questions/:questionId/restore	server/routes/assessments.js		
+GET	/api/assessments/admin/banks/:bankId/questions/:questionId/history	server/routes/assessments.js		
+POST	/api/assessments/admin/banks/:bankId/import-preview	server/routes/assessments.js		
+POST	/api/assessments/admin/banks/:bankId/import	server/routes/assessments.js		
+GET	/api/assessments/admin/banks/:bankId/csv-template	server/routes/assessments.js		
+GET	/api/assessments/admin/excel-template	server/routes/assessments.js		
+GET	/api/assessments/admin/assignment-options	server/routes/assessments.js		
+POST	/api/assessments/admin/assignment-options/resolve	server/routes/assessments.js		
+POST	/api/assessments/admin/assignment-options/import	server/routes/assessments.js		
+POST	/api/assessments/admin/student-groups	server/routes/assessments.js		
+GET	/api/assessments/admin/:id/assigned-students	server/routes/assessments.js		
+GET	/api/assessments/admin/review	server/routes/assessments.js		
+GET	/api/assessments/admin/review/export	server/routes/assessments.js		
+GET	/api/assessments/admin/review/student/:studentId	server/routes/assessments.js		
+GET	/api/assessments/admin	server/routes/assessments.js		
+GET	/api/assessments/admin/:id	server/routes/assessments.js		
+POST	/api/assessments/admin	server/routes/assessments.js		
+PUT	/api/assessments/admin/:id	server/routes/assessments.js		
+POST	/api/assessments/admin/preview	server/routes/assessments.js		
+POST	/api/assessments/admin/:id/publish	server/routes/assessments.js		
+POST	/api/assessments/admin/:id/duplicate	server/routes/assessments.js		
+POST	/api/assessments/admin/:id/unpublish	server/routes/assessments.js		
+DELETE	/api/assessments/admin/:id	server/routes/assessments.js		
+POST	/api/assessments/admin/:id/close	server/routes/assessments.js		
+POST	/api/assessments/admin/:id/open	server/routes/assessments.js		
+POST	/api/assessments/admin/:id/cancel	server/routes/assessments.js		
+POST	/api/assessments/admin/:id/archive	server/routes/assessments.js		
+GET	/api/assessments/admin/:id/attempts	server/routes/assessments.js		
+GET	/api/assessments/admin/attempts/:attemptId	server/routes/assessments.js		
+GET	/api/assessments/admin/attempts/:attemptId/export	server/routes/assessments.js		
+PUT	/api/assessments/admin/attempts/:attemptId/evaluation	server/routes/assessments.js		
+PATCH	/api/assessments/admin/attempts/:attemptId/questions/:questionId/grade	server/routes/assessments.js		
+POST	/api/assessments/admin/:id/release-results	server/routes/assessments.js		
+POST	/api/assessments/admin/:id/republish-results	server/routes/assessments.js		
+GET	/api/assessments/student	server/routes/assessments.js		
+GET	/api/assessments/student/:id/instructions	server/routes/assessments.js		
+POST	/api/assessments/student/:id/start	server/routes/assessments.js		
+GET	/api/assessments/student/attempts/:attemptId/status	server/routes/assessments.js		
+GET	/api/assessments/student/attempts/:attemptId/results	server/routes/assessments.js		
+GET	/api/assessments/student/attempts/:attemptId	server/routes/assessments.js		
+PUT	/api/assessments/student/attempts/:attemptId/answers/:questionId	server/routes/assessments.js		
+POST	/api/assessments/student/attempts/:attemptId/advance	server/routes/assessments.js		
+POST	/api/assessments/student/attempts/:attemptId/submit	server/routes/assessments.js		
+GET	/api/assessments/student/:id/history	server/routes/assessments.js		
+GET	/api/analytics	server/routes/analytics.js		
+GET	/api/analytics/activity	server/routes/analytics.js	required	PERMISSIONS.READ_AUDIT
+GET	/api/analytics/assessment/:id	server/routes/analytics.js		
+GET	/api/analytics/student/:id	server/routes/analytics.js		
+GET	/api/analytics/report/:type/:format	server/routes/analytics.js		
+GET	/api/files/:year/:category/:filename	server/routes/files.js		
+GET	/api/media/:mediaId/:variant	server/routes/files.js		
+GET	/api/health	server/app.js		
+GET	/api/health/live	server/app.js		
+GET	/api/health/ready	server/app.js		
+GET	/api/v1/ping	server/app.js		

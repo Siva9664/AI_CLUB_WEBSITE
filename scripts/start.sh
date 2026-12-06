@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Start the platform. Dev: API, scheduler worker, legacy Express and Vite as
-# background processes. Prod: the systemd units.
-# Usage: scripts/start.sh [--dry-run] [api|worker|legacy|web ...]
+# Start the platform. Dev: API, scheduler worker and Vite as background
+# processes. Prod: the systemd units.
+# Usage: scripts/start.sh [--dry-run] [api|worker|web ...]
 # shellcheck source=scripts/lib/common.sh
 source "$(dirname "$0")/lib/common.sh"
 parse_common_flags "$@"; set -- "${REMAINING_ARGS[@]+"${REMAINING_ARGS[@]}"}"
@@ -13,15 +13,13 @@ if [[ "$(detect_mode)" == "prod" ]]; then
 fi
 
 load_app_env
-require_cmd uv node npm curl
-services=("$@"); ((${#services[@]})) || services=(legacy api worker web)
-api="$(api_port)"; legacy="$(legacy_port)"; web="$(web_port)"
+require_cmd uv npm curl
+services=("$@"); ((${#services[@]})) || services=(api worker web)
+api="$(api_port)"; web="$(web_port)"
 
 for service in "${services[@]}"; do
   case "${service}" in
-    legacy) start_bg legacy env JOBS_OWNER=fastapi PORT="${legacy}" node --env-file=.env.development server/index.js ;;
-    api)    start_bg api env LEGACY_API_UPSTREAM="http://127.0.0.1:${legacy}" \
-              uv --directory backend run uvicorn app.main:app --host 127.0.0.1 --port "${api}" --reload --reload-dir app ;;
+    api)    start_bg api uv --directory backend run uvicorn app.main:app --host 127.0.0.1 --port "${api}" --reload --reload-dir app ;;
     worker) start_bg worker env JOBS_OWNER=fastapi uv --directory backend run python -m app.workers.run ;;
     web)    start_bg web env VITE_API_ORIGIN="http://127.0.0.1:${api}" npm --prefix frontend run dev -- --port "${web}" ;;
     *) die "Unknown service: ${service}" ;;

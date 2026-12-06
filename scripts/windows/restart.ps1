@@ -2,7 +2,7 @@
 .SYNOPSIS
 Restart services. In production schedule restarts outside examination windows.
 .EXAMPLE
-scripts\windows\restart.ps1 [-DryRun] [api|worker|legacy|web ...]
+scripts\windows\restart.ps1 [-DryRun] [api|worker|web ...]
 #>
 [CmdletBinding()]
 param(
