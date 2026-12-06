@@ -48,9 +48,12 @@ export default defineConfig(({ mode }) => {
           // (maxSize) so no chunk exceeds the warning limit; all of them load
           // only when the home hero requests the WebGL scene.
           codeSplitting: {
+            // Without this, a group also absorbs every module its members import: the r3f group then took
+            // react, scheduler and use-sync-external-store, so every page loaded it and, through it, three.js.
+            includeDependenciesRecursively: false,
             groups: [
               { name: 'vendor-three', test: /node_modules[\\/]three[\\/]/, maxSize: 240 * 1024, priority: 40 },
-              { name: 'vendor-r3f', test: /node_modules[\\/](@react-three|its-fine|zustand|react-reconciler|suspend-react|react-use-measure|scheduler[\\/]cjs[\\/]scheduler\.(production|development))/, priority: 35 },
+              { name: 'vendor-r3f', test: /node_modules[\\/](@react-three|its-fine|zustand|react-reconciler|suspend-react|react-use-measure)[\\/]/, priority: 35 },
               { name: 'vendor-motion', test: /node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/, priority: 30 },
               { name: 'vendor-lucide', test: /node_modules[\\/]lucide-react[\\/]/, priority: 25 },
               { name: 'vendor-router', test: /node_modules[\\/](react-router|react-router-dom)[\\/]/, priority: 20 },
