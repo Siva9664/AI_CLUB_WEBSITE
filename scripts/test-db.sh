@@ -33,7 +33,10 @@ start() {
   pg_ctl -D "${DATA}" status >/dev/null 2>&1 && { ok "Test cluster running"; return; }
   pg_ctl -D "${DATA}" -l "${DIR}/server.log" -w start >/dev/null && ok "Test cluster started on ${PORT}"
 }
-stop() { [[ -d "${DATA}" ]] && pg_ctl -D "${DATA}" -m fast -w stop >/dev/null 2>&1 && ok "Test cluster stopped" || true; }
+stop() {
+  [[ -d "${DATA}" ]] || return 0
+  if pg_ctl -D "${DATA}" -m fast -w stop >/dev/null 2>&1; then ok "Test cluster stopped"; fi
+}
 status() { pg_ctl -D "${DATA}" status 2>/dev/null | head -1 || echo "not initialised"; }
 clean_orphans() {
   load_env_file "${DIR}/test.env"

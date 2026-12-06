@@ -54,8 +54,14 @@ test('Playwright admin question review and student assessment attempt workflow',
       await page.getByRole('button',{name:'Sign in'}).click();
     };
     const checkLayout=async(page,label)=>{
-      const layout=await page.evaluate(()=>({viewport:window.innerWidth,document:Math.max(document.documentElement.scrollWidth,document.body?.scrollWidth||0)}));
-      assert.ok(layout.document<=layout.viewport+1,`${label} overflows horizontally at ${layout.viewport}px: ${layout.document}px`);
+      const layout=await page.evaluate(()=>{
+        const viewport=window.innerWidth;
+        const offenders=[...document.querySelectorAll('body *')].map(element=>({element,right:element.getBoundingClientRect().right}))
+          .filter(item=>item.right>viewport+1).sort((a,b)=>b.right-a.right).slice(0,6)
+          .map(({element,right})=>`${element.tagName.toLowerCase()}.${String(element.className||'').trim().replace(/\s+/g,'.')} right=${Math.round(right)} text="${(element.textContent||'').trim().slice(0,40)}"`);
+        return {viewport,document:Math.max(document.documentElement.scrollWidth,document.body?.scrollWidth||0),offenders};
+      });
+      assert.ok(layout.document<=layout.viewport+1,`${label} overflows horizontally at ${layout.viewport}px: ${layout.document}px\n${layout.offenders.join('\n')}`);
     };
 
     await login(adminPage,'PW-ADMIN');

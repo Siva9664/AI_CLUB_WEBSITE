@@ -40,7 +40,7 @@ if [[ "${mode}" == "isolated" ]]; then
   scratch="aiclub_restore_check_$(date +%Y%m%d%H%M%S)"
   log "Isolated restore into scratch database ${scratch}"
   run admin_psql -c "CREATE DATABASE ${scratch}"
-  # shellcheck disable=SC2329  # invoked by the EXIT trap
+  # shellcheck disable=SC2317,SC2329  # invoked by the EXIT trap
   cleanup() { ((keep)) || admin_psql -c "DROP DATABASE IF EXISTS ${scratch} WITH (FORCE)" >/dev/null 2>&1 || true; }
   trap cleanup EXIT
   url="$(scratch_url "${scratch}")"
