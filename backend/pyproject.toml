@@ -17,6 +17,7 @@ dependencies = [
     "pillow>=13.0.0",
     "defusedxml>=0.7.1",
     "httpx>=0.29.0",
+    "google-auth>=2.63.3",
 ]
 
 [tool.pytest.ini_options]
