@@ -87,7 +87,7 @@ Set-Location -LiteralPath 'C:\Users\Krith\.codex\visualizations\2026\10\15\01a14
 
 Open [local sign-in](http://127.0.0.1:5182/login). API uses 127.0.0.1:3012. Keep this terminal running; Ctrl+C stops it. If already running, simply open the URL. Do not start a second instance on those ports.
 
-All synthetic accounts use password `Community-QA-2026!`:
+All synthetic accounts use a random password generated when the preview database is created (printed once by `server/scripts/phase2-preview.js`):
 
 | Login | Role |
 |---|---|

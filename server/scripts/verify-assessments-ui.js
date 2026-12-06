@@ -14,7 +14,7 @@ const { db,now }=await import('../db.js');
 const { hashPassword }=await import('../passwords.js');
 const { createApp }=await import('../app.js');
 const { PERMISSIONS }=await import('../permissions.js');
-const password='Assessment-UI-QA-42!';
+const password=(await import('node:crypto')).randomBytes(12).toString('base64url')+'-Aa1';
 const time=now();
 for (const [id,member,email,role,permissions] of [
   ['qa-admin','ADMIN-QA','admin@qa.test','admin',[PERMISSIONS.SUPER_ADMIN]],

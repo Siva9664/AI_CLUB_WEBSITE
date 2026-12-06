@@ -17,8 +17,9 @@ const [{db,now},{hashPassword},{createApp},{setAttachments},{storeUpload},{clean
 const marker=db.prepare("SELECT value FROM settings WHERE key='phase2.qa.preview'").get();
 const count=db.prepare('SELECT count(*) count FROM users').get().count;
 if(!marker&&count)throw new Error('Refusing to seed an unrecognized database.');
+let seededPassword=null;
 if(!marker){
- const password='Community-QA-2026!';
+ const password=seededPassword=(await import('node:crypto')).randomBytes(12).toString('base64url')+'-Aa1';
  for(const [id,member,name,role,permissions] of [
   ['qa-admin','QA-ADMIN','QA Administrator','admin',['platform:super-admin']],
   ['qa-moderator','QA-MODERATOR','QA Moderator','admin',['community:moderate']],
@@ -76,6 +77,6 @@ await vite.listen();
 const cleanup=setInterval(()=>cleanupStagedMedia().catch(error=>console.error(error.message)),15*60000);cleanup.unref();
 console.log('Isolated Phase 2 QA preview: http://127.0.0.1:5182/login');
 console.log('Synthetic logins: QA-ADMIN / QA-MODERATOR / QA-ADMIN-LIMITED / QA-STUDENT / QA-PEER');
-console.log('Local QA password: Community-QA-2026! (never deploy this preview).');
+console.log(seededPassword?`Local QA password (generated for this preview database): ${seededPassword}`:'QA accounts already seeded; their generated password was printed when the preview database was created.');
 async function stop(){clearInterval(cleanup);await vite.close();await new Promise(resolve=>apiServer.close(resolve));db.close();process.exit(0);}
 process.once('SIGINT',stop);process.once('SIGTERM',stop);

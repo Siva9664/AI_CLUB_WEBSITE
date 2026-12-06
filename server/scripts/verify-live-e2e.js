@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 
-const API_BASE = 'http://127.0.0.1:3002';
+const API_BASE = process.env.E2E_API_BASE || 'http://127.0.0.1:3002';
+// Credentials come only from the environment; never commit real account passwords.
+function credential(name) {
+  const value = process.env[name];
+  if (!value) throw new Error(`Set ${name} (see the header of this script).`);
+  return value;
+}
 
 class Client {
   cookies = new Map();
@@ -55,26 +61,26 @@ async function verifyLiveE2E() {
   // 1. Admin login
   const admin = new Client();
   await admin.csrf();
-  console.log('1. Admin authenticating with ADMIN-01...');
+  console.log('1. Admin authenticating...');
   const adminLogin = await admin.request('/api/auth/login', {
     method: 'POST',
-    body: { identifier: 'ADMIN-01', password: 'AdminPass@2026!' },
+    body: { identifier: credential('E2E_ADMIN_ID'), password: credential('E2E_ADMIN_PASSWORD') },
   });
   assert.equal(adminLogin.status, 200, `Admin login failed: ${JSON.stringify(adminLogin.data)}`);
   assert.equal(adminLogin.data.user.role, 'admin');
-  console.log('   ✔ Admin login successful (role: admin, member_id: ADMIN-01)');
+  console.log('   ✔ Admin login successful (role: admin)');
 
   // 2. Student login
   const student = new Client();
   await student.csrf();
-  console.log('2. Student authenticating with 25AM087...');
+  console.log('2. Student authenticating...');
   const studentLogin = await student.request('/api/auth/login', {
     method: 'POST',
-    body: { identifier: '25AM087', password: 'StudentPass@2026!' },
+    body: { identifier: credential('E2E_STUDENT_ID'), password: credential('E2E_STUDENT_PASSWORD') },
   });
   assert.equal(studentLogin.status, 200, `Student login failed: ${JSON.stringify(studentLogin.data)}`);
   assert.equal(studentLogin.data.user.role, 'student');
-  console.log('   ✔ Student login successful (role: student, member_id: 25AM087)');
+  console.log('   ✔ Student login successful (role: student)');
 
   // 3. Question bank creation
   console.log('3. Admin creating question bank...');
