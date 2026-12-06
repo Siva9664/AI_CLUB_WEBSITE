@@ -1,0 +1,119 @@
+"""SSRF-hardened feed fetching (port of server/news/fetch.js).
+
+* only reviewed catalog sources with an exact HTTPS URL;
+* DNS is resolved first and every address must be a public IPv4 address
+  (IPv6 fails closed, as in the legacy service);
+* the connection is pinned to the validated address (Host header and TLS SNI
+  keep the real hostname, so certificates are still verified) to prevent DNS
+  rebinding between check and use;
+* redirects are never followed; non-200 responses are errors;
+* content type must be XML/RSS/Atom, body capped at 1 MiB, total time capped.
+"""
+
+import asyncio
+import ipaddress
+import socket
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+
+from app.services.news import catalog
+from app.services.news.categories import safe_news_url
+
+MAX_BYTES = 1024 * 1024
+TOTAL_TIMEOUT = 12.0
+DNS_TIMEOUT = 3.0
+USER_AGENT = "SIETAIClubNews/1.0 (metadata discovery; daily polling)"
+BLOCKED_NETWORKS = [ipaddress.ip_network(net) for net in (
+    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24",
+    "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
+)]
+
+Resolver = Callable[[str], Awaitable[list[str]]]
+
+
+class FetchError(Exception):
+    def __init__(self, message: str, *, status: int | None = None, retry_after: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
+
+
+def is_public_address(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    if ip.version != 4:
+        return False
+    return ip.is_global and not any(ip in network for network in BLOCKED_NETWORKS)
+
+
+async def system_resolver(host: str) -> list[str]:
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(host, 443, family=socket.AF_INET, type=socket.SOCK_STREAM)
+    return sorted({info[4][0] for info in infos})
+
+
+def _retry_after(value: str | None) -> int:
+    if not value:
+        return 0
+    if value.strip().isdigit():
+        return max(0, int(value.strip()))
+    try:
+        return max(0, int((parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()))
+    except (TypeError, ValueError):
+        return 0
+
+
+async def fetch_source(source: dict, *, resolver: Resolver = system_resolver, transport: httpx.AsyncBaseTransport | None = None) -> str:
+    reviewed = catalog.approved(source.get("id"))
+    if not reviewed or reviewed.get("url") != source.get("url") or not safe_news_url(source.get("url")):
+        raise FetchError("Source is not approved.")
+    try:
+        return await asyncio.wait_for(_fetch(source["url"], resolver, transport), TOTAL_TIMEOUT)
+    except TimeoutError:
+        raise FetchError("Source request timeout.") from None
+
+
+async def _fetch(url: str, resolver: Resolver, transport: httpx.AsyncBaseTransport | None) -> str:
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    try:
+        addresses = await asyncio.wait_for(resolver(host), DNS_TIMEOUT)
+    except TimeoutError:
+        raise FetchError("Source DNS timeout.") from None
+    except OSError:
+        raise FetchError("Source DNS lookup failed.") from None
+    if not addresses or any(not is_public_address(address) for address in addresses):
+        raise FetchError("Source DNS is not public.")
+    pinned = urlunsplit((parts.scheme, addresses[0], parts.path, parts.query, ""))
+    headers = {
+        "Host": host,
+        "Accept": "application/atom+xml,application/rss+xml,application/xml,text/xml",
+        "User-Agent": USER_AGENT,
+        "Accept-Encoding": "identity",
+    }
+    async with httpx.AsyncClient(transport=transport, follow_redirects=False, trust_env=False,
+                                 timeout=httpx.Timeout(10.0, connect=5.0)) as client:
+        try:
+            async with client.stream("GET", pinned, headers=headers, extensions={"sni_hostname": host}) as response:
+                if response.status_code != 200:
+                    raise FetchError(f"Source HTTP {response.status_code}; redirects are not followed.",
+                                     status=response.status_code, retry_after=_retry_after(response.headers.get("retry-after")))
+                content_type = response.headers.get("content-type", "")
+                declared = response.headers.get("content-length")
+                if not any(token in content_type.lower() for token in ("xml", "rss", "atom")) or (
+                        declared and declared.isdigit() and int(declared) > MAX_BYTES):
+                    raise FetchError("Source content type or length rejected.")
+                body = bytearray()
+                async for chunk in response.aiter_bytes():  # decoded size is what is capped
+                    body.extend(chunk)
+                    if len(body) > MAX_BYTES:
+                        raise FetchError("Source body exceeds limit.")
+        except httpx.HTTPError as error:
+            raise FetchError(f"Source request failed: {type(error).__name__}.") from None
+    return bytes(body).decode("utf-8", errors="replace")

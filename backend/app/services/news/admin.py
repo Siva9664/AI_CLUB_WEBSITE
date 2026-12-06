@@ -1,0 +1,260 @@
+"""Administrator news management: manual items, moderation, trending, sources and policies."""
+
+from datetime import datetime
+
+from fastapi import HTTPException
+from pydantic import Field, field_validator
+
+from app.core.audit import audit
+from app.core.database import Executor, as_json, execute, one, rows, scalar
+from app.services.content.common import bad_request, envelope, new_id, not_found, page_params, plain_text
+from app.services.content.crud import get_revision, record_revision, validate_model
+from app.services.content.schemas import Strict
+from app.services.news import catalog, queries
+from app.services.news.categories import ALL_CATEGORIES, AUTO_PUBLISH_ELIGIBLE, KEY_TO_LABEL, safe_news_url, title_key
+
+
+def _category_label(value: str) -> str:
+    label = KEY_TO_LABEL.get(value, value)
+    if label not in ALL_CATEGORIES:
+        raise ValueError("Unknown news category.")
+    return label
+
+
+class NewsIn(Strict):
+    title: str = Field(min_length=1, max_length=220)
+    summary: str = Field(default="", max_length=600)
+    body: str = Field(default="", max_length=10000)
+    category: str = "AI News"
+    source_url: str | None = Field(default=None, max_length=2000)
+    featured: bool = False
+    trending: bool = False
+    trending_boost: int = Field(default=0, ge=-100, le=100)
+    expires_at: datetime | None = None
+    auto_archive: bool = True
+    archived: bool = False
+
+    _category = field_validator("category")(_category_label)
+
+    @field_validator("source_url")
+    @classmethod
+    def public_url(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        safe = safe_news_url(value)
+        if not safe:
+            raise ValueError("Use a public HTTPS URL.")
+        return safe
+
+    @field_validator("expires_at")
+    @classmethod
+    def aware(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("Timestamps must include a timezone offset.")
+        return value
+
+
+EDITABLE = tuple(NewsIn.model_fields)
+AGGREGATED_FIXED = {"body", "source_url"}
+
+
+def _values(item: dict) -> dict:
+    return {"title": item["title"], "summary": item["summary"], "body": item["body"], "category": item["category_label"],
+            "source_url": item["original_url"], "featured": item["featured"], "trending": item["trending"],
+            "trending_boost": item["trending_boost"], "expires_at": item["expires_at"], "auto_archive": item["auto_archive"],
+            "archived": item["archived"]}
+
+
+async def _get(db: Executor, entry_id: str) -> dict:
+    item = await queries.admin_get(db, entry_id)
+    if not item:
+        raise not_found("News entry")
+    return item
+
+
+async def _snapshot(db: Executor, entry_id: str, action: str, actor_id: str) -> int:
+    item = await _get(db, entry_id)
+    return await record_revision(db, "news", entry_id, action,
+                                 {**_values(item), "status": item["status"], "approval": item["approval"]}, actor_id)
+
+
+def _content_type(category: str) -> str:
+    return "hackathon" if category == "Hackathons" else "event" if category == "Events and Opportunities" else "manual"
+
+
+async def _write(db: Executor, entry_id: str, data: NewsIn, actor_id: str, *, aggregated: bool, existing: dict | None) -> None:
+    payload = {"category": data.category, "featured": data.featured}
+    await execute(db, """UPDATE content_entries SET title = :title, excerpt = :summary, body = :body,
+                           payload = COALESCE(payload, '{}'::jsonb) || CAST(:payload AS jsonb), updated_by = :actor, updated_at = NOW()
+                         WHERE id = :id""",
+                  {"id": entry_id, "title": plain_text(data.title, 220), "summary": plain_text(data.summary, 600),
+                   "body": "" if aggregated else (data.body or ""), "payload": as_json(payload), "actor": actor_id})
+    params = {"id": entry_id, "url": existing["original_url"] if aggregated else data.source_url, "category": data.category,
+              "content_type": (existing or {}).get("content_type") if aggregated else _content_type(data.category),
+              "featured": data.featured, "trending": data.trending, "boost": data.trending_boost, "archived": data.archived,
+              "auto_archive": data.auto_archive, "expires": data.expires_at, "title_key": title_key(data.title)}
+    await execute(db, """INSERT INTO news_details (content_id, canonical_url, category, content_type, approval, featured, trending,
+                           trending_boost, archived, auto_archive, expires_at, title_key)
+                         VALUES (:id, :url, :category, :content_type, 'approved', :featured, :trending, :boost, :archived, :auto_archive,
+                                 :expires, :title_key)
+                         ON CONFLICT (content_id) DO UPDATE SET canonical_url = EXCLUDED.canonical_url, category = EXCLUDED.category,
+                           content_type = EXCLUDED.content_type, featured = EXCLUDED.featured, trending = EXCLUDED.trending,
+                           trending_boost = EXCLUDED.trending_boost, archived = EXCLUDED.archived, auto_archive = EXCLUDED.auto_archive,
+                           expires_at = EXCLUDED.expires_at, title_key = EXCLUDED.title_key, updated_at = NOW()""", params)
+
+
+async def _url_conflict(db: Executor, url: str | None, entry_id: str) -> None:
+    if url and await scalar(db, "SELECT 1 FROM news_details WHERE canonical_url = :url AND content_id <> :id", {"url": url, "id": entry_id}):
+        raise HTTPException(status_code=409, detail="This source URL already exists.", headers={"X-Error-Code": "DUPLICATE_URL"})
+
+
+async def create(db: Executor, actor: dict, body: dict) -> dict:
+    data = validate_model(NewsIn, body, "news entry")
+    entry_id = new_id()
+    await _url_conflict(db, data.source_url, entry_id)
+    await execute(db, """INSERT INTO content_entries (id, type, page_key, section_key, title, excerpt, body, payload, status, updated_by)
+                         VALUES (:id, 'news', 'news', :id, :title, '', '', '{}'::jsonb, 'draft', :actor)""",
+                  {"id": entry_id, "title": plain_text(data.title, 220), "actor": actor["id"]})
+    await _write(db, entry_id, data, actor["id"], aggregated=False, existing=None)
+    await _snapshot(db, entry_id, "create", actor["id"])
+    await audit(db, actor["id"], "news.created", "news", entry_id, {"category": data.category})
+    return await _get(db, entry_id)
+
+
+async def update(db: Executor, actor: dict, entry_id: str, patch: dict, *, action: str = "update") -> dict:
+    await execute(db, "SELECT id FROM content_entries WHERE id = :id AND page_key = 'news' FOR UPDATE", {"id": entry_id})
+    item = await _get(db, entry_id)
+    unknown = set(patch) - set(EDITABLE)
+    if unknown:
+        raise bad_request(f"Unknown field(s): {', '.join(sorted(unknown))}.", "VALIDATION_ERROR")
+    aggregated = not item["is_manual"]
+    if aggregated and AGGREGATED_FIXED & {key for key, value in patch.items() if value != _values(item).get(key)}:
+        raise bad_request("Aggregated news keeps its source link and carries no body text.", "AGGREGATED_FIELD")
+    data = validate_model(NewsIn, {**_values(item), **patch}, "news entry")
+    if not aggregated:
+        await _url_conflict(db, data.source_url, entry_id)
+    await _write(db, entry_id, data, actor["id"], aggregated=aggregated, existing=item)
+    revision = await _snapshot(db, entry_id, action, actor["id"])
+    await audit(db, actor["id"], "news.restored" if action == "restore" else "news.updated", "news", entry_id,
+                {"revision": revision, "fields": sorted(patch)})
+    return await _get(db, entry_id)
+
+
+async def _ensure_details(db: Executor, entry_id: str) -> None:
+    await execute(db, """INSERT INTO news_details (content_id, category, content_type, approval)
+                         SELECT c.id, COALESCE(c.payload->>'category', 'Announcements'), 'manual', 'approved'
+                         FROM content_entries c WHERE c.id = :id ON CONFLICT (content_id) DO NOTHING""", {"id": entry_id})
+
+
+async def _source_publishable(db: Executor, item: dict) -> None:
+    if item["is_manual"]:
+        return
+    state = await scalar(db, "SELECT enabled FROM news_sources WHERE id = :id FOR SHARE", {"id": item["source_id"]})
+    if not catalog.approved(item["source_id"]) or not state:
+        raise bad_request("Disabled or unverified sources cannot be published.", "SOURCE_DISABLED")
+
+
+ACTIONS = ("approve", "reject", "hide", "publish", "unpublish")
+
+
+async def moderate(db: Executor, actor: dict, entry_id: str, action: str) -> dict:
+    if action not in ACTIONS:
+        raise not_found("Action")
+    row = await one(db, "SELECT id FROM content_entries WHERE id = :id AND page_key = 'news' FOR UPDATE", {"id": entry_id})
+    if not row:
+        raise not_found("News entry")
+    await _ensure_details(db, entry_id)
+    item = await _get(db, entry_id)
+    status, approval = item["status"], item["approval"]
+    if action == "approve":
+        await _source_publishable(db, item)
+        status, approval = "published", "approved"
+    elif action == "reject":
+        status, approval = "hidden", "rejected"
+    elif action == "hide":
+        status = "hidden"
+    elif action == "publish":
+        if approval != "approved":
+            raise bad_request("Approve the entry before publishing.", "NOT_APPROVED")
+        await _source_publishable(db, item)
+        status = "published"
+    else:
+        status = "draft"
+    await execute(db, """UPDATE content_entries SET status = :status, updated_by = :actor, updated_at = NOW(),
+                           published_at = CASE WHEN :status = 'published' THEN COALESCE(published_at, NOW()) ELSE published_at END
+                         WHERE id = :id""", {"id": entry_id, "status": status, "actor": actor["id"]})
+    await execute(db, "UPDATE news_details SET approval = :approval, updated_at = NOW() WHERE content_id = :id",
+                  {"id": entry_id, "approval": approval})
+    await _snapshot(db, entry_id, action, actor["id"])
+    await audit(db, actor["id"], f"news.{action}", "news", entry_id, {"status": status, "approval": approval})
+    return await _get(db, entry_id)
+
+
+async def delete(db: Executor, actor: dict, entry_id: str) -> None:
+    removed = await execute(db, "DELETE FROM content_entries WHERE id = :id AND page_key = 'news'", {"id": entry_id})
+    if not removed:
+        raise not_found("News entry")
+    await audit(db, actor["id"], "news.deleted", "news", entry_id, {})
+
+
+async def restore(db: Executor, actor: dict, entry_id: str, revision: int) -> dict:
+    snapshot = await get_revision(db, "news", entry_id, revision)
+    item = await _get(db, entry_id)
+    fields = {key: snapshot[key] for key in EDITABLE if key in snapshot}
+    if not item["is_manual"]:
+        for key in AGGREGATED_FIXED:
+            fields.pop(key, None)
+    return await update(db, actor, entry_id, fields, action="restore")
+
+
+async def sources(db: Executor) -> list[dict]:
+    states = {row["id"]: row for row in await rows(db, "SELECT id, enabled, updated_at FROM news_sources")}
+    last = {row["source_id"]: row for row in await rows(db, """
+        SELECT DISTINCT ON (source_id) COALESCE(elem->>'source_id', elem->>'sourceId') AS source_id, r.started_at, elem AS result
+        FROM news_ingestion_runs r, jsonb_array_elements(r.results) elem
+        WHERE jsonb_typeof(r.results) = 'array' AND COALESCE(elem->>'source_id', elem->>'sourceId') IS NOT NULL
+        ORDER BY source_id, r.started_at DESC""")}
+    items = []
+    for entry in catalog.SOURCES:
+        view = catalog.public_view(entry, bool((states.get(entry["id"]) or {}).get("enabled")))
+        latest = last.get(entry["id"])
+        view["last_run"] = {"at": latest["started_at"], "result": latest["result"]} if latest else None
+        items.append(view)
+    return items
+
+
+async def set_source(db: Executor, actor: dict, source_id: str, enabled: bool) -> dict:
+    entry = catalog.source(source_id)
+    if not entry:
+        raise not_found("News source")
+    if enabled and not catalog.approved(source_id):
+        raise bad_request("Only independently reviewed allowlisted sources can be enabled.", "SOURCE_UNVERIFIED")
+    await execute(db, """INSERT INTO news_sources (id, enabled, updated_by) VALUES (:id, :enabled, :actor)
+                         ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = NOW()""",
+                  {"id": source_id, "enabled": enabled, "actor": actor["id"]})
+    await audit(db, actor["id"], "news.source_updated", "news_source", source_id, {"enabled": enabled})
+    return catalog.public_view(entry, enabled)
+
+
+async def policies(db: Executor) -> list[dict]:
+    return await rows(db, "SELECT category, auto_publish FROM news_category_policies ORDER BY category")
+
+
+async def set_policy(db: Executor, actor: dict, category: str, auto_publish: bool) -> list[dict]:
+    label = KEY_TO_LABEL.get(category, category)
+    if not await scalar(db, "SELECT 1 FROM news_category_policies WHERE category = :c", {"c": label}):
+        raise not_found("Category policy")
+    if auto_publish and label not in AUTO_PUBLISH_ELIGIBLE:
+        raise bad_request("Opportunities always require human review.", "POLICY_NOT_ALLOWED")
+    await execute(db, "UPDATE news_category_policies SET auto_publish = :a WHERE category = :c", {"a": auto_publish, "c": label})
+    await audit(db, actor["id"], "news.policy_updated", "news_policy", label, {"auto_publish": auto_publish})
+    return await policies(db)
+
+
+async def runs(db: Executor, page: int, page_size: int) -> dict:
+    page, page_size, offset = page_params(page, page_size, 100)
+    total = await scalar(db, "SELECT count(*) FROM news_ingestion_runs")
+    found = await rows(db, """SELECT r.id, r.trigger_type, r.actor_id, u.name AS actor_name, r.started_at, r.finished_at, r.status, r.results
+                             FROM news_ingestion_runs r LEFT JOIN users u ON u.id = r.actor_id
+                             ORDER BY r.started_at DESC LIMIT :limit OFFSET :offset""", {"limit": page_size, "offset": offset})
+    return envelope(found, total, page, page_size)
