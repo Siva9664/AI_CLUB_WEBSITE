@@ -41,7 +41,8 @@ psql "${TEST_DATABASE_ADMIN_URL}" -XAtqc "CREATE DATABASE ${db}"
 SESSION_SECRET="$(openssl rand -hex 32)"
 export DATABASE_URL="${url}" ALEMBIC_DATABASE_URL="${url}" APP_ENV=development ENV_FILE="${work}/none.env" \
        SESSION_SECRET ALLOWED_ORIGINS="http://127.0.0.1:${web_port}" LEGACY_API_UPSTREAM="" \
-       STORAGE_ROOT="${work}/storage" RUN_JOBS=false
+       STORAGE_ROOT="${work}/storage" RUN_JOBS=false \
+       BACKUP_DIRECTORY="${work}/backups" BACKUP_ENCRYPTION=optional RESTORE_ADMIN_URL="${TEST_DATABASE_ADMIN_URL}"
 unset VIRTUAL_ENV
 log "Migrating ${db}"
 uv --directory "${REPO_ROOT}/backend" run --quiet alembic upgrade head >/dev/null
