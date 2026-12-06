@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { mockFetch, renderWithProviders } from '../test/utils';
-import { buildHistory, chatErrorMessage } from './chat-client';
+import { buildHistory, chatAllowedOn, chatErrorMessage } from './chat-client';
 import ChatWidget from './ChatWidget';
 
 const CSRF = { '/api/v1/auth/csrf': { csrfToken: 'csrf-abcdefghijklmnopqrstuvwxyz012345' } };
@@ -51,5 +51,16 @@ describe('club assistant', () => {
     expect(buildHistory([...turns, { role: 'assistant', content: 'oops', error: true }])).toHaveLength(10);
     expect(buildHistory([{ role: 'assistant', content: 'oops', error: true }])).toEqual([]);
     expect(chatErrorMessage({ status: 404 })).toMatch(/Contact Us/);
+  });
+
+  it('is hidden on administration pages and the exam screen, shown elsewhere', () => {
+    for (const path of ['/admin', '/admin/dashboard', '/admin/students', '/student/attempts/abc', '/student/attempts/abc/']) {
+      expect(chatAllowedOn(path)).toBe(false);
+    }
+    for (const path of ['/', '/news', '/student/dashboard', '/student/attempts/abc/result', '/administrators']) {
+      expect(chatAllowedOn(path)).toBe(true);
+    }
+    renderWithProviders(<ChatWidget />, { path: '/admin/students' });
+    expect(screen.queryByRole('button', { name: 'Open club assistant' })).not.toBeInTheDocument();
   });
 });

@@ -31,3 +31,11 @@ export function chatErrorMessage(error) {
   if (error?.status === 422) return 'Please rephrase your question (up to 1000 characters).';
   return error?.message || 'The assistant could not answer right now. Please try again.';
 }
+
+/**
+ * The floating button is hidden where it would cover work: every administration page (table actions, cards)
+ * and the examination screen.
+ */
+export function chatAllowedOn(pathname) {
+  return !/^\/admin(\/|$)/.test(pathname) && !/^\/student\/attempts\/[^/]+\/?$/.test(pathname);
+}

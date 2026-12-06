@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bot, ExternalLink, Loader2, MessageSquareText, Send, X } from 'lucide-react';
 import { Badge, cx, useFocusTrap } from '../ui';
-import { askClub, chatErrorMessage, MAX_MESSAGE_LENGTH } from './chat-client';
+import { chatAllowedOn, askClub, chatErrorMessage, MAX_MESSAGE_LENGTH } from './chat-client';
 
 export const OPEN_CHAT_EVENT = 'aiclub:open-chat';
 
@@ -73,6 +73,11 @@ function ChatPanel({ onClose, messages, setMessages }) {
 
 /** Floating club-information assistant (POST /api/v1/public/chat). */
 export default function ChatWidget() {
+  const { pathname } = useLocation();
+  return chatAllowedOn(pathname) ? <ChatAssistant /> : null;
+}
+
+function ChatAssistant() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
   const launcherRef = useRef(null);
