@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
 import { AuthContext } from '../context/auth-context';
@@ -58,3 +58,9 @@ export function renderWithProviders(ui, { path = '/', auth = authValue(), site =
 
 export const STUDENT = { id: 'u-student', member_id: 'SIET-S-001', email: 'student@example.test', name: 'Test Student', role: 'student', role_key: 'student', status: 'active', permissions: [], must_change_password: false };
 export const ADMIN = { id: 'u-admin', member_id: 'SIET-A-001', email: 'admin@example.test', name: 'Test Admin', role: 'admin', role_key: 'super_admin', status: 'active', permissions: ['platform:super-admin'], must_change_password: false };
+
+/** Opens the "⋯" menu of the first row about `subject` and picks `label` from it (see ui/RowActions). */
+export async function chooseRowAction(subject, label) {
+  fireEvent.click((await screen.findAllByRole('button', { name: `More actions for ${subject}` }))[0]);
+  fireEvent.click(within(await screen.findByRole('menu', { name: `Actions for ${subject}` })).getByRole('menuitem', { name: label }));
+}

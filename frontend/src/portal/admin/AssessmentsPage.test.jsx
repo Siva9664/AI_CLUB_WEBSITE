@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ADMIN, mockFetch, renderWithProviders } from '../../test/utils';
+import { ADMIN, chooseRowAction, mockFetch, renderWithProviders } from '../../test/utils';
 import AssessmentsPage from './AssessmentsPage';
 
 const ORIGINAL = {
@@ -17,8 +17,7 @@ describe('admin repeat assessment workflow', () => {
       'POST /api/v1/admin/assessments/assessment-1/conduct-again': { id: 'assessment-2', source_assessment_id: ORIGINAL.id, status: 'draft' },
     });
     renderWithProviders(<AssessmentsPage />, { path: '/admin/assessments', routePath: '/admin/assessments', auth: { session: ADMIN, loading: false, signOut: async () => {} } });
-    const buttons = await screen.findAllByRole('button', { name: 'Conduct Python Programming again' });
-    fireEvent.click(buttons[0]);
+    await chooseRowAction('Python Programming', 'Conduct again');
     expect(screen.getByText(/Previous answers, marks and results are preserved/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create new session' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.path === '/api/v1/admin/assessments/assessment-1/conduct-again')).toBe(true));
@@ -29,6 +28,7 @@ describe('admin repeat assessment workflow', () => {
     mockFetch({ '/api/v1/admin/assessments': { items: [{ ...ORIGINAL, status: 'published', lifecycle: 'open' }], total: 1, page: 1, page_size: 25 } });
     renderWithProviders(<AssessmentsPage />, { path: '/admin/assessments', routePath: '/admin/assessments', auth: { session: ADMIN, loading: false, signOut: async () => {} } });
     expect(await screen.findAllByText('Python Programming')).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: 'Conduct Python Programming again' })).not.toBeInTheDocument();
+    fireEvent.click((await screen.findAllByRole('button', { name: 'More actions for Python Programming' }))[0]);
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).not.toContain('Conduct again');
   });
 });

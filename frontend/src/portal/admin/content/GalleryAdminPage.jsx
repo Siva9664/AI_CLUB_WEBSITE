@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Archive, ArrowDown, ArrowUp, Eye, EyeOff, FileUp, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { v1 } from '../../../lib/apiV1';
 import { useResource } from '../../../lib/useResource';
-import { Badge, Button, Card, DataTable, ErrorState, Input, Modal, Pagination, SearchInput, Select, Skeleton, Tabs, Textarea, Toggle, useToast } from '../../../ui';
+import { Badge, Button, Card, DataTable, ErrorState, Input, Modal, Pagination, RowActions, SearchInput, Select, Skeleton, Tabs, Textarea, Toggle, useToast } from '../../../ui';
 import PortalHeading from '../../PortalHeading';
 import PortalShell from '../../PortalShell';
 import { ConfirmDialog } from '../account-shared';
@@ -155,19 +155,20 @@ function Items({ albums }) {
     { key: 'status', header: 'Status', sortable: false, render: (item) => <StatusPill status={item.status} /> },
     { key: 'actions', header: 'Actions', sortable: false, render: (item) => {
       const index = items.findIndex((row) => row.id === item.id);
-      return <div className="flex flex-wrap gap-1.5">
+      return <div className="flex flex-wrap items-center gap-1.5">
         {canOrder && <>
           <Button size="sm" icon={ArrowUp} aria-label={`Move ${item.title} up`} disabled={index === 0} onClick={() => move(index, -1)} />
           <Button size="sm" icon={ArrowDown} aria-label={`Move ${item.title} down`} disabled={index === items.length - 1} onClick={() => move(index, 1)} />
         </>}
-        <Button size="sm" icon={Pencil} aria-label={`Edit ${item.title}`} onClick={() => setEditor(item)}>Edit</Button>
-        {item.media_type !== 'external_video' && <Button size="sm" icon={FileUp} aria-label={`Replace file of ${item.title}`} onClick={() => { setReplacing(item); replacer.current?.click(); }}>Replace file</Button>}
-        {item.status === 'published'
-          ? <Button size="sm" icon={EyeOff} aria-label={`Unpublish ${item.title}`} onClick={() => setPending({ kind: 'unpublish', item })}>Unpublish</Button>
-          : <Button size="sm" icon={Eye} aria-label={`Publish ${item.title}`} onClick={() => setPending({ kind: 'publish', item })}>Publish</Button>}
-        {item.status !== 'archived' && <Button size="sm" icon={Archive} aria-label={`Archive ${item.title}`} onClick={() => setPending({ kind: 'archive', item })}>Archive</Button>}
-        <Button size="sm" icon={History} aria-label={`History of ${item.title}`} onClick={() => setHistory(item)}>History</Button>
-        <Button size="sm" variant="danger" icon={Trash2} aria-label={`Delete ${item.title}`} onClick={() => setPending({ kind: 'delete', item })}>Delete</Button>
+        <RowActions subject={item.title} primary={{ label: 'Edit', icon: Pencil, ariaLabel: `Edit ${item.title}`, onClick: () => setEditor(item) }} items={[
+          item.media_type !== 'external_video' && { label: 'Replace file', icon: FileUp, onClick: () => { setReplacing(item); replacer.current?.click(); } },
+          item.status === 'published'
+            ? { label: 'Unpublish', icon: EyeOff, onClick: () => setPending({ kind: 'unpublish', item }) }
+            : { label: 'Publish', icon: Eye, onClick: () => setPending({ kind: 'publish', item }) },
+          item.status !== 'archived' && { label: 'Archive', icon: Archive, onClick: () => setPending({ kind: 'archive', item }) },
+          { label: 'History', icon: History, onClick: () => setHistory(item) },
+          { label: 'Delete', icon: Trash2, danger: true, onClick: () => setPending({ kind: 'delete', item }) },
+        ]} />
       </div>;
     } },
   ];

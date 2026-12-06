@@ -1,13 +1,12 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ADMIN, authValue, mockFetch, renderWithProviders } from '../../../test/utils';
+import { ADMIN, chooseRowAction, authValue, mockFetch, renderWithProviders } from '../../../test/utils';
 import EventsAdminPage from './EventsAdminPage';
 import { toBody, toForm, validate } from './form-utils';
 import { EVENT_FIELDS } from './configs';
 
 const auth = authValue({ session: ADMIN });
 const EVENTS = '/api/v1/admin/content/events';
-const first = async (name) => (await screen.findAllByRole('button', { name }))[0];
 const EVENT = { id: 'e1', title: 'Hack Night', status: 'published', starts_at: '2031-05-01T04:30:00Z', ends_at: null, venue: 'Lab 2', mode: 'in_person', registration_url: null, summary: '', body: '', image_file_id: null, album_id: null };
 const DRAFT = { ...EVENT, id: 'e2', title: 'Workshop', status: 'draft', venue: null };
 
@@ -54,16 +53,16 @@ describe('events administration', () => {
 
   it('publishes, unpublishes, archives and deletes after confirmation', async () => {
     const { calls } = setup({ [`DELETE ${EVENTS}/e2`]: () => new Response(null, { status: 204 }), [`POST ${EVENTS}/e2/publish`]: { ...DRAFT, status: 'published' }, [`POST ${EVENTS}/e1/unpublish`]: { ...EVENT, status: 'draft' }, [`POST ${EVENTS}/e1/archive`]: { ...EVENT, status: 'archived' } });
-    fireEvent.click(await first('Publish Workshop'));
+    await chooseRowAction('Workshop', 'Publish');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publish' }));
     await waitFor(() => expect(calls.some((call) => call.path === `${EVENTS}/e2/publish`)).toBe(true));
-    fireEvent.click(await first('Unpublish Hack Night'));
+    await chooseRowAction('Hack Night', 'Unpublish');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Unpublish' }));
     await waitFor(() => expect(calls.some((call) => call.path === `${EVENTS}/e1/unpublish`)).toBe(true));
-    fireEvent.click(await first('Archive Hack Night'));
+    await chooseRowAction('Hack Night', 'Archive');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Archive' }));
     await waitFor(() => expect(calls.some((call) => call.path === `${EVENTS}/e1/archive`)).toBe(true));
-    fireEvent.click(await first('Delete Workshop'));
+    await chooseRowAction('Workshop', 'Delete');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete event' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.path === `${EVENTS}/e2`)).toBe(true));
   });
@@ -73,7 +72,7 @@ describe('events administration', () => {
       [`${EVENTS}/e1/revisions`]: { items: [{ revision: 2, action: 'update', created_by_name: 'Editor Two', created_at: '2026-12-02T10:00:00Z' }, { revision: 1, action: 'create', created_by_name: 'Editor One', created_at: '2026-12-01T10:00:00Z' }] },
       [`POST ${EVENTS}/e1/revisions/1/restore`]: EVENT,
     });
-    fireEvent.click(await first('History of Hack Night'));
+    await chooseRowAction('Hack Night', 'History');
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText(/Editor One/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Restore revision 1' }));

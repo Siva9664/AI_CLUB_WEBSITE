@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { ADMIN, authValue, mockFetch, renderWithProviders } from '../../../test/utils';
+import { ADMIN, chooseRowAction, authValue, mockFetch, renderWithProviders } from '../../../test/utils';
 import NewsAdminPage from './NewsAdminPage';
 
 const firstButton = async (name) => (await screen.findAllByRole('button', { name }))[0];
@@ -41,24 +41,24 @@ describe('news administration', () => {
 
   it('unpublishes after a confirmation and republishes a draft', async () => {
     const { calls } = setup({ [`POST ${NEWS}/items/n1/unpublish`]: { ...ARTICLE, status: 'draft' }, [`POST ${NEWS}/items/n2/publish`]: { ...DRAFT, status: 'published' } });
-    fireEvent.click(await firstButton('Unpublish Robots learn to stack'));
+    await chooseRowAction('Robots learn to stack', 'Unpublish');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Unpublish this article?')).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/unpublish'))).toBe(false);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.path === `${NEWS}/items/n1/unpublish`)).toBe(true));
-    fireEvent.click(await firstButton('Publish Unpublished note'));
+    await chooseRowAction('Unpublished note', 'Publish');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Publish' }));
     await waitFor(() => expect(calls.some((call) => call.path === `${NEWS}/items/n2/publish`)).toBe(true));
   });
 
   it('deletes only after confirmation', async () => {
     const { calls } = setup({ [`DELETE ${NEWS}/items/n2`]: () => new Response(null, { status: 204 }) });
-    fireEvent.click(await firstButton('Delete Unpublished note'));
+    await chooseRowAction('Unpublished note', 'Delete');
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
-    fireEvent.click(await firstButton('Delete Unpublished note'));
+    await chooseRowAction('Unpublished note', 'Delete');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete article' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.path === `${NEWS}/items/n2`)).toBe(true));
   });

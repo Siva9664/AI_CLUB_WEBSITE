@@ -19,6 +19,12 @@ function setup(routes = {}) {
 }
 const rowOf = async (name) => (await screen.findAllByText(name)).map((node) => node.closest('tr')).find(Boolean);
 
+/** Opens the row's "⋯" menu and picks an action from it. */
+async function chooseAction(row, subject, label) {
+  fireEvent.click(within(await row).getByRole('button', { name: `More actions for ${subject}` }));
+  fireEvent.click(within(await screen.findByRole('menu', { name: `Actions for ${subject}` })).getByRole('menuitem', { name: label }));
+}
+
 describe('staff validation', () => {
   it('requires identity, a valid email and a role', () => {
     expect(validateStaff({ member_id: 'SIET-A-9', name: 'Some One', email: 'a@b.co', role_key: 'content_editor', send_email: false }, { creating: true })).toEqual({});
@@ -64,7 +70,7 @@ describe('staff accounts page', () => {
 
   it('confirms before suspending and surfaces the final super administrator refusal', async () => {
     const { calls } = setup({ 'POST /api/v1/admin/accounts/a1/suspend': () => jsonResponse(FINAL, 409) });
-    fireEvent.click(within(await rowOf('Root Admin')).getByRole('button', { name: 'Suspend Root Admin' }));
+    await chooseAction(rowOf('Root Admin'), 'Root Admin', 'Suspend');
     expect(calls.some((call) => call.path.endsWith('/suspend'))).toBe(false);
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Suspend this account?' })).getByRole('button', { name: 'Suspend' }));
     expect(await screen.findByText('The final active Super Administrator cannot lose access.')).toBeInTheDocument();
@@ -80,20 +86,28 @@ describe('staff accounts page', () => {
 
   it('confirms before deleting an account', async () => {
     const { calls } = setup({ 'DELETE /api/v1/admin/accounts/a2': () => new Response(null, { status: 204 }) });
-    fireEvent.click(within(await rowOf('Edith Editor')).getByRole('button', { name: 'Delete Edith Editor' }));
+    await chooseAction(rowOf('Edith Editor'), 'Edith Editor', 'Delete');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
-    fireEvent.click(within(await rowOf('Edith Editor')).getByRole('button', { name: 'Delete Edith Editor' }));
+    await chooseAction(rowOf('Edith Editor'), 'Edith Editor', 'Delete');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete account' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.path === '/api/v1/admin/accounts/a2')).toBe(true));
   });
 
   it('resets a password after confirmation and shows it once', async () => {
     setup({ 'POST /api/v1/admin/accounts/a2/reset-password': () => jsonResponse({ ok: true, temporary_password: 'Staff-Reset-5', must_change_password: true }) });
-    fireEvent.click(within(await rowOf('Edith Editor')).getByRole('button', { name: 'Reset password for Edith Editor' }));
+    await chooseAction(rowOf('Edith Editor'), 'Edith Editor', 'Reset password');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reset password' }));
     expect(await screen.findByText('Staff-Reset-5')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'I have saved it' }));
     await waitFor(() => expect(screen.queryByText('Staff-Reset-5')).not.toBeInTheDocument());
   });
+
+  it('unlocks a staff sign-in after confirmation', async () => {
+    const { calls } = setup({ 'POST /api/v1/admin/accounts/a2/unlock': () => jsonResponse({ ok: true }) });
+    await chooseAction(rowOf('Edith Editor'), 'Edith Editor', 'Unlock sign-in');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Unlock sign-in?' })).getByRole('button', { name: 'Unlock sign-in' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.path === '/api/v1/admin/accounts/a2/unlock')).toBe(true));
+  });
 });
+

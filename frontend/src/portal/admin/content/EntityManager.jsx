@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Archive, ArrowDown, ArrowUp, Eye, EyeOff, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { v1 } from '../../../lib/apiV1';
 import { useResource } from '../../../lib/useResource';
-import { Button, Card, DataTable, ErrorState, Pagination, SearchInput, Select, Skeleton, useToast } from '../../../ui';
+import { Button, Card, DataTable, ErrorState, Pagination, RowActions, SearchInput, Select, Skeleton, useToast } from '../../../ui';
 import { ConfirmDialog } from '../account-shared';
 import { errorText, query } from '../api';
 import { EntityFormDialog, RevisionsDialog, StatusPill } from './shared';
@@ -69,18 +69,19 @@ export default function EntityManager({ endpoint, noun, plural = `${noun}s`, fie
     { key: 'actions', header: 'Actions', sortable: false, render: (item) => {
       const index = items.findIndex((row) => row.id === item.id);
       const name = item[nameKey];
-      return <div className="flex flex-wrap gap-1.5">
+      return <div className="flex flex-wrap items-center gap-1.5">
         {canOrder && <>
           <Button size="sm" icon={ArrowUp} aria-label={`Move ${name} up`} disabled={index === 0} onClick={() => move(index, -1)} />
           <Button size="sm" icon={ArrowDown} aria-label={`Move ${name} down`} disabled={index === items.length - 1} onClick={() => move(index, 1)} />
         </>}
-        <Button size="sm" icon={Pencil} aria-label={`Edit ${name}`} onClick={() => setEditor(item)}>Edit</Button>
-        {item.status === 'published'
-          ? <Button size="sm" icon={EyeOff} aria-label={`Unpublish ${name}`} onClick={() => setPending({ kind: 'unpublish', item })}>Unpublish</Button>
-          : <Button size="sm" icon={Eye} aria-label={`Publish ${name}`} onClick={() => setPending({ kind: 'publish', item })}>Publish</Button>}
-        {item.status !== 'archived' && <Button size="sm" icon={Archive} aria-label={`Archive ${name}`} onClick={() => setPending({ kind: 'archive', item })}>Archive</Button>}
-        <Button size="sm" icon={History} aria-label={`History of ${name}`} onClick={() => setHistory(item)}>History</Button>
-        <Button size="sm" variant="danger" icon={Trash2} aria-label={`Delete ${name}`} onClick={() => setPending({ kind: 'delete', item })}>Delete</Button>
+        <RowActions subject={name} primary={{ label: 'Edit', icon: Pencil, ariaLabel: `Edit ${name}`, onClick: () => setEditor(item) }} items={[
+          item.status === 'published'
+            ? { label: 'Unpublish', icon: EyeOff, onClick: () => setPending({ kind: 'unpublish', item }) }
+            : { label: 'Publish', icon: Eye, onClick: () => setPending({ kind: 'publish', item }) },
+          item.status !== 'archived' && { label: 'Archive', icon: Archive, onClick: () => setPending({ kind: 'archive', item }) },
+          { label: 'History', icon: History, onClick: () => setHistory(item) },
+          { label: 'Delete', icon: Trash2, danger: true, onClick: () => setPending({ kind: 'delete', item }) },
+        ]} />
       </div>;
     } },
   ];

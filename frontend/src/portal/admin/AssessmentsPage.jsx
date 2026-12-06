@@ -6,7 +6,7 @@ import { v1 } from '../../lib/apiV1';
 import { allowed, P } from '../../lib/permissions';
 import { useResource } from '../../lib/useResource';
 import { formatDateTime } from '../../site/format';
-import { Badge, Button, DataTable, EmptyState, ErrorState, Modal, Pagination, SearchInput, Select, Skeleton, useToast } from '../../ui';
+import { Badge, Button, DataTable, EmptyState, ErrorState, Modal, Pagination, RowActions, SearchInput, Select, Skeleton, useToast } from '../../ui';
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
 import { errorText, query } from './api';
@@ -66,17 +66,19 @@ export default function AssessmentsPage() {
       const v2 = item.engine === 'v2';
       const published = item.status === 'published';
       const label = item.title;
-      return <div className="flex flex-wrap gap-1.5">
-        {canManage && v2 && ['closed', 'archived'].includes(item.status) && <Button size="sm" icon={RotateCw} onClick={() => setPending({ action: 'conduct-again', item })} aria-label={`Conduct ${label} again`}>Conduct again</Button>}
-        {canManage && v2 && item.status === 'draft' && <Button size="sm" icon={Pencil} to={`/admin/assessments/${encodeURIComponent(item.id)}/edit`} aria-label={`Edit ${label}`}>Edit</Button>}
-        {canMonitor && published && <Button size="sm" icon={MonitorPlay} to={`/admin/live-monitoring/${encodeURIComponent(item.id)}`} aria-label={`Monitor ${label}`}>Monitor</Button>}
-        {item.status !== 'draft' && <Button size="sm" icon={ClipboardCheck} to={`/admin/assessment-review/${encodeURIComponent(item.id)}`} aria-label={`Review ${label}`}>Review</Button>}
-        {canAnalyse && v2 && item.status !== 'draft' && <Button size="sm" icon={BarChart3} to={`/admin/analytics/${encodeURIComponent(item.id)}`} aria-label={`Analytics for ${label}`}>Analytics</Button>}
-        {canManage && v2 && published && <Button size="sm" icon={Undo2} onClick={() => setPending({ action: 'unpublish', item })} aria-label={`Unpublish ${label}`}>Unpublish</Button>}
-        {canManage && v2 && published && <Button size="sm" icon={XCircle} onClick={() => setPending({ action: 'close', item })} aria-label={`Close ${label}`}>Close</Button>}
-        {canManage && ['draft', 'closed', 'unpublished', 'cancelled'].includes(item.status) && <Button size="sm" icon={Archive} onClick={() => setPending({ action: 'archive', item })} aria-label={`Archive ${label}`}>Archive</Button>}
-        {canManage && v2 && item.status === 'draft' && <Button size="sm" variant="danger" icon={Trash2} onClick={() => setPending({ action: 'delete', item })} aria-label={`Delete ${label}`}>Delete</Button>}
-      </div>;
+      const id = encodeURIComponent(item.id);
+      const edit = canManage && v2 && item.status === 'draft' && { label: 'Edit', icon: Pencil, to: `/admin/assessments/${id}/edit`, ariaLabel: `Edit ${label}` };
+      const review = item.status !== 'draft' && { label: 'Review', icon: ClipboardCheck, to: `/admin/assessment-review/${id}`, ariaLabel: `Review ${label}` };
+      return <RowActions subject={label} primary={edit || review || null} items={[
+        edit && review,
+        canMonitor && published && { label: 'Monitor', icon: MonitorPlay, to: `/admin/live-monitoring/${id}` },
+        canAnalyse && v2 && item.status !== 'draft' && { label: 'Analytics', icon: BarChart3, to: `/admin/analytics/${id}` },
+        canManage && v2 && ['closed', 'archived'].includes(item.status) && { label: 'Conduct again', icon: RotateCw, onClick: () => setPending({ action: 'conduct-again', item }) },
+        canManage && v2 && published && { label: 'Unpublish', icon: Undo2, onClick: () => setPending({ action: 'unpublish', item }) },
+        canManage && v2 && published && { label: 'Close', icon: XCircle, onClick: () => setPending({ action: 'close', item }) },
+        canManage && ['draft', 'closed', 'unpublished', 'cancelled'].includes(item.status) && { label: 'Archive', icon: Archive, onClick: () => setPending({ action: 'archive', item }) },
+        canManage && v2 && item.status === 'draft' && { label: 'Delete', icon: Trash2, danger: true, onClick: () => setPending({ action: 'delete', item }) },
+      ]} />;
     } },
   ];
 

@@ -1,0 +1,58 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { Pencil, Trash2 } from 'lucide-react';
+import { RowActions } from './RowActions';
+
+function setup() {
+  const onEdit = vi.fn();
+  const onArchive = vi.fn();
+  const onDelete = vi.fn();
+  render(<RowActions subject="Row one" primary={{ label: 'Edit', icon: Pencil, ariaLabel: 'Edit Row one', onClick: onEdit }}
+    items={[{ label: 'Archive', onClick: onArchive }, false, { label: 'Delete', icon: Trash2, danger: true, onClick: onDelete }]} />);
+  return { onEdit, onArchive, onDelete, trigger: screen.getByRole('button', { name: 'More actions for Row one' }) };
+}
+
+describe('RowActions', () => {
+  it('shows the primary action and hides the others until the menu opens', () => {
+    const { onEdit, trigger } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Row one' }));
+    expect(onEdit).toHaveBeenCalledOnce();
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('opens with focus on the first item, moves with the arrow keys and skips empty entries', () => {
+    const { trigger } = setup();
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const items = screen.getAllByRole('menuitem');
+    expect(items.map((item) => item.textContent)).toEqual(['Archive', 'Delete']);
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0], { key: 'ArrowDown' });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(items[1], { key: 'ArrowDown' });
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0], { key: 'End' });
+    expect(items[1]).toHaveFocus();
+  });
+
+  it('runs the chosen action and closes; Escape closes and returns focus to the button', () => {
+    const { onDelete, trigger } = setup();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(onDelete).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('closes when the pointer goes down outside it', () => {
+    const { trigger } = setup();
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+});

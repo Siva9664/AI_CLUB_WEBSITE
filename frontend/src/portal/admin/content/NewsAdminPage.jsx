@@ -3,7 +3,7 @@ import { Eye, EyeOff, History, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-re
 import { v1 } from '../../../lib/apiV1';
 import { useResource } from '../../../lib/useResource';
 import { formatDateTime } from '../../../site/format';
-import { Badge, Button, Card, DataTable, ErrorState, Input, Modal, Pagination, SearchInput, Select, Skeleton, Tabs, Textarea, Toggle, useToast } from '../../../ui';
+import { Badge, Button, Card, DataTable, ErrorState, Input, Modal, Pagination, RowActions, SearchInput, Select, Skeleton, Tabs, Textarea, Toggle, useToast } from '../../../ui';
 import PortalHeading from '../../PortalHeading';
 import PortalShell from '../../PortalShell';
 import { ConfirmDialog } from '../account-shared';
@@ -96,14 +96,14 @@ function Articles({ categories, sources, onChanged }) {
     { key: 'source', header: 'Source', sortable: false, render: (item) => item.source_name },
     { key: 'status', header: 'Status', sortable: false, render: (item) => <StatusPill status={item.status} /> },
     { key: 'published_at', header: 'Published', sortable: false, render: (item) => (item.published_at ? formatDateTime(item.published_at) : '—') },
-    { key: 'actions', header: 'Actions', sortable: false, render: (item) => <div className="flex flex-wrap gap-1.5">
-      <Button size="sm" icon={Pencil} aria-label={`Edit ${item.title}`} onClick={() => setEditor(item)}>Edit</Button>
-      {item.status === 'published'
-        ? <Button size="sm" icon={EyeOff} aria-label={`Unpublish ${item.title}`} onClick={() => setPending({ kind: 'unpublish', item })}>Unpublish</Button>
-        : <Button size="sm" icon={Eye} aria-label={`Publish ${item.title}`} onClick={() => setPending({ kind: 'publish', item })}>Publish</Button>}
-      <Button size="sm" icon={History} aria-label={`History of ${item.title}`} onClick={() => setHistory(item)}>History</Button>
-      <Button size="sm" variant="danger" icon={Trash2} aria-label={`Delete ${item.title}`} onClick={() => setPending({ kind: 'delete', item })}>Delete</Button>
-    </div> },
+    { key: 'actions', header: 'Actions', sortable: false, render: (item) => <RowActions subject={item.title}
+      primary={{ label: 'Edit', icon: Pencil, ariaLabel: `Edit ${item.title}`, onClick: () => setEditor(item) }} items={[
+        item.status === 'published'
+          ? { label: 'Unpublish', icon: EyeOff, onClick: () => setPending({ kind: 'unpublish', item }) }
+          : { label: 'Publish', icon: Eye, onClick: () => setPending({ kind: 'publish', item }) },
+        { label: 'History', icon: History, onClick: () => setHistory(item) },
+        { label: 'Delete', icon: Trash2, danger: true, onClick: () => setPending({ kind: 'delete', item }) },
+      ]} /> },
   ];
   const copy = {
     publish: ['Publish this article?', 'Publish', false, 'It appears on the public news page.'],

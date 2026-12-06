@@ -206,7 +206,8 @@ test('live monitoring shows the rotating code, the student sits the exam with it
 test('review shows the exact snapshot, grading completes the marks, and releasing shows only obtained / max to the student', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/admin/assessments');
-  await page.getByRole('button', { name: `Close ${TITLE}`, exact: true }).click();
+  await page.getByRole('button', { name: `More actions for ${TITLE}`, exact: true }).first().click();
+  await page.getByRole('menu', { name: `Actions for ${TITLE}` }).getByRole('menuitem', { name: 'Close', exact: true }).click();
   await page.getByRole('dialog', { name: 'Close this assessment now?' }).getByRole('button', { name: 'Close assessment' }).click();
   await expect(page.getByRole('table', { name: 'Assessments' }).getByRole('row').filter({ hasText: TITLE }).getByText('Closed', { exact: true })).toBeVisible();
 

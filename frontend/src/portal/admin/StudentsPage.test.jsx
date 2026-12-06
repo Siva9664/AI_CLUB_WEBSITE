@@ -18,6 +18,12 @@ function setup(routes = {}) {
 }
 const rowOf = async (name) => (await screen.findAllByText(name)).map((node) => node.closest('tr')).find(Boolean);
 
+/** Opens the row's "⋯" menu and picks an action from it. */
+async function chooseAction(row, subject, label) {
+  fireEvent.click(within(await row).getByRole('button', { name: `More actions for ${subject}` }));
+  fireEvent.click(within(await screen.findByRole('menu', { name: `Actions for ${subject}` })).getByRole('menuitem', { name: label }));
+}
+
 describe('student validation', () => {
   const valid = { member_id: 'SIET-S-9', academic_roll_number: '22CS9', name: 'Test Person', email: '', academic_year: '', send_email: false };
   it('accepts a complete form and rejects bad identifiers', () => {
@@ -77,26 +83,26 @@ describe('students page', () => {
   it('asks for confirmation before deleting and only deletes after confirming', async () => {
     const { calls } = setup({ 'DELETE /api/v1/admin/students/s1': () => new Response(null, { status: 204 }) });
     const row = await rowOf('Anitha Rao');
-    fireEvent.click(within(row).getByRole('button', { name: 'Delete Anitha Rao' }));
+    await chooseAction(row, 'Anitha Rao', 'Delete');
     const dialog = await screen.findByRole('dialog', { name: 'Delete this student?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
-    fireEvent.click(within(await rowOf('Anitha Rao')).getByRole('button', { name: 'Delete Anitha Rao' }));
+    await chooseAction(rowOf('Anitha Rao'), 'Anitha Rao', 'Delete');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete student' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.path === '/api/v1/admin/students/s1')).toBe(true));
   });
 
   it('surfaces a refused delete inside the dialog', async () => {
     setup({ 'DELETE /api/v1/admin/students/s1': () => jsonResponse({ error: 'This account has assessment attempts. Suspend it instead of deleting it.', code: 'ACCOUNT_HAS_HISTORY' }, 409) });
-    fireEvent.click(within(await rowOf('Anitha Rao')).getByRole('button', { name: 'Delete Anitha Rao' }));
+    await chooseAction(rowOf('Anitha Rao'), 'Anitha Rao', 'Delete');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete student' }));
     expect(await screen.findByText(/Suspend it instead of deleting it/)).toBeInTheDocument();
   });
 
   it('resets a password after confirmation and shows it only once', async () => {
     const { calls } = setup({ 'POST /api/v1/admin/students/s1/reset-password': () => jsonResponse({ ok: true, temporary_password: 'Reset-Pass-9', must_change_password: true }) });
-    fireEvent.click(within(await rowOf('Anitha Rao')).getByRole('button', { name: 'Reset password for Anitha Rao' }));
+    await chooseAction(rowOf('Anitha Rao'), 'Anitha Rao', 'Reset password');
     expect(calls.some((call) => call.path.endsWith('/reset-password'))).toBe(false);
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reset password' }));
     expect(await screen.findByText('Reset-Pass-9')).toBeInTheDocument();
@@ -122,4 +128,20 @@ describe('students page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'I have saved them' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Download credentials (CSV)' })).not.toBeInTheDocument());
   });
+
+  it('unlocks sign-in after confirmation without changing the password', async () => {
+    const { calls } = setup({ 'POST /api/v1/admin/students/s1/unlock': () => jsonResponse({ ok: true, student: ANITHA }) });
+    await chooseAction(rowOf('Anitha Rao'), 'Anitha Rao', 'Unlock sign-in');
+    expect(calls.some((call) => call.path.endsWith('/unlock'))).toBe(false);
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Unlock sign-in?' })).getByRole('button', { name: 'Unlock sign-in' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.path === '/api/v1/admin/students/s1/unlock')).toBe(true));
+    expect(calls.some((call) => call.path.endsWith('/reset-password'))).toBe(false);
+  });
+
+  it('keeps one visible action per row and moves the rest into the menu', async () => {
+    setup();
+    const row = await rowOf('Anitha Rao');
+    expect(within(row).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Edit Anitha Rao', 'More actions for Anitha Rao']);
+  });
 });
+

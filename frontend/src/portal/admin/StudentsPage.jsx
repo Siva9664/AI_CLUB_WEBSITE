@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Download, FileUp, KeyRound, Pencil, Plus, Trash2, UserCheck, UserMinus, UserX, UsersRound } from 'lucide-react';
+import { Download, FileUp, KeyRound, LockOpen, Pencil, Plus, Trash2, UserCheck, UserMinus, UserX, UsersRound } from 'lucide-react';
 import StudentBulkUpload from '../../components/StudentBulkUpload';
 import { useAuth } from '../../context/useAuth';
 import { v1 } from '../../lib/apiV1';
 import { allowed, P } from '../../lib/permissions';
 import { useResource } from '../../lib/useResource';
 import { formatDateTime } from '../../site/format';
-import { Badge, Button, Card, DataTable, ErrorState, Input, Modal, Pagination, SearchInput, Select, Skeleton, Textarea, Toggle, useToast } from '../../ui';
+import { Badge, Button, Card, DataTable, ErrorState, Input, Modal, Pagination, RowActions, SearchInput, Select, Skeleton, Textarea, Toggle, useToast } from '../../ui';
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
 import { downloadFile, errorText, query } from './api';
@@ -167,6 +167,7 @@ const ACTION_COPY = {
   suspend: { title: 'Suspend this student?', label: 'Suspend', text: 'The student is signed out and cannot sign in until reactivated.' },
   deactivate: { title: 'Deactivate this student?', label: 'Deactivate', text: 'The student is signed out and cannot sign in until reactivated.' },
   reset: { title: 'Reset this password?', label: 'Reset password', text: 'A new temporary password is generated and every session of the student is signed out.' },
+  unlock: { title: 'Unlock sign-in?', label: 'Unlock sign-in', danger: false, text: 'Ends the waiting time caused by recent wrong passwords (for example a classmate guessing). The password does not change.' },
   delete: { title: 'Delete this student?', label: 'Delete student', text: 'The account is permanently deleted. Accounts with assessment attempts or achievements cannot be deleted; suspend them instead.' },
 };
 const BULK_COPY = {
@@ -219,11 +220,12 @@ export default function StudentsPage() {
     else if (kind === 'deactivate') await v1.patch(base, { status: 'inactive' });
     else if (kind === 'reactivate') await v1.post(`${base}/reactivate`);
     else if (kind === 'delete') await v1.del(base);
+    else if (kind === 'unlock') await v1.post(`${base}/unlock`);
     else if (kind === 'reset') {
       const result = await v1.post(`${base}/reset-password`);
       setSecret({ password: result.temporary_password, subject: `${student.name} (${student.member_id})` });
     }
-    if (kind !== 'reset') toast({ title: kind === 'delete' ? 'Student deleted' : 'Student updated', description: student.name, tone: 'success' });
+    if (kind !== 'reset') toast({ title: kind === 'delete' ? 'Student deleted' : kind === 'unlock' ? 'Sign-in unlocked' : 'Student updated', description: student.name, tone: 'success' });
     setPending(null); reload();
   }
 
@@ -249,17 +251,16 @@ export default function StudentsPage() {
     { key: 'department', header: 'Class', sortable: false, render: (item) => <span className="[overflow-wrap:anywhere]">{[item.department, item.academic_year ? `Year ${item.academic_year}` : '', item.batch, item.section && `Sec ${item.section}`].filter(Boolean).join(' · ') || '—'}{item.group && <span className="block text-xs text-subtle">Group {item.group}</span>}</span> },
     { key: 'status', header: 'Status', sortable: false, render: (item) => <span className="inline-flex flex-wrap gap-1"><StatusBadge status={item.status} />{item.must_change_password && <Badge tone="warning">Password change due</Badge>}</span> },
     { key: 'last_login_at', header: 'Last sign-in', sortable: false, render: (item) => (item.last_login_at ? formatDateTime(item.last_login_at) : 'Never') },
-    ...(canManage ? [{ key: 'actions', header: 'Actions', sortable: false, render: (item) => <div className="flex flex-wrap gap-1.5">
-      <Button size="sm" icon={Pencil} aria-label={`Edit ${item.name}`} onClick={() => setEditor(item)}>Edit</Button>
-      <Button size="sm" icon={KeyRound} aria-label={`Reset password for ${item.name}`} onClick={() => setPending({ kind: 'reset', student: item })}>Reset password</Button>
-      {item.status === 'active'
-        ? <>
-          <Button size="sm" icon={UserMinus} aria-label={`Deactivate ${item.name}`} onClick={() => setPending({ kind: 'deactivate', student: item })}>Deactivate</Button>
-          <Button size="sm" icon={UserX} aria-label={`Suspend ${item.name}`} onClick={() => setPending({ kind: 'suspend', student: item })}>Suspend</Button>
-        </>
-        : <Button size="sm" icon={UserCheck} aria-label={`Reactivate ${item.name}`} onClick={() => setPending({ kind: 'reactivate', student: item })}>Reactivate</Button>}
-      <Button size="sm" variant="danger" icon={Trash2} aria-label={`Delete ${item.name}`} onClick={() => setPending({ kind: 'delete', student: item })}>Delete</Button>
-    </div> }] : []),
+    ...(canManage ? [{ key: 'actions', header: 'Actions', sortable: false, render: (item) => <RowActions subject={item.name}
+      primary={{ label: 'Edit', icon: Pencil, ariaLabel: `Edit ${item.name}`, onClick: () => setEditor(item) }}
+      items={[
+        { label: 'Reset password', icon: KeyRound, onClick: () => setPending({ kind: 'reset', student: item }) },
+        { label: 'Unlock sign-in', icon: LockOpen, onClick: () => setPending({ kind: 'unlock', student: item }) },
+        item.status === 'active' && { label: 'Deactivate', icon: UserMinus, onClick: () => setPending({ kind: 'deactivate', student: item }) },
+        item.status === 'active' && { label: 'Suspend', icon: UserX, onClick: () => setPending({ kind: 'suspend', student: item }) },
+        item.status !== 'active' && { label: 'Reactivate', icon: UserCheck, onClick: () => setPending({ kind: 'reactivate', student: item }) },
+        { label: 'Delete', icon: Trash2, danger: true, onClick: () => setPending({ kind: 'delete', student: item }) },
+      ]} /> }] : []),
   ];
 
   const actions = <>
@@ -311,7 +312,7 @@ export default function StudentsPage() {
       onSaved={(result) => { const created = editor === 'new'; setEditor(null); reload(); if (created && result.temporary_password) setSecret({ password: result.temporary_password, subject: `${result.student.name} (${result.student.member_id})` }); }} />}
     {pending && (pending.kind === 'reactivate'
       ? <ConfirmDialog title="Reactivate this student?" danger={false} confirmLabel="Reactivate" onClose={() => setPending(null)} onConfirm={runAction}><p className="m-0"><strong>{pending.student.name}</strong> will be able to sign in again.</p></ConfirmDialog>
-      : <ConfirmDialog title={copy.title} confirmLabel={copy.label} onClose={() => setPending(null)} onConfirm={runAction}><p className="m-0"><strong>{pending.student.name}</strong> ({pending.student.member_id}). {copy.text}</p></ConfirmDialog>)}
+      : <ConfirmDialog title={copy.title} danger={copy.danger !== false} confirmLabel={copy.label} onClose={() => setPending(null)} onConfirm={runAction}><p className="m-0"><strong>{pending.student.name}</strong> ({pending.student.member_id}). {copy.text}</p></ConfirmDialog>)}
     {bulk && <ConfirmDialog title={`${BULK_COPY[bulk].label} for ${selected.length} student${selected.length === 1 ? '' : 's'}?`} danger={BULK_COPY[bulk].danger} confirmLabel={BULK_COPY[bulk].label} onClose={() => setBulk(null)} onConfirm={() => runBulk(bulk)}>
       <p className="m-0">The {selected.length} selected student{selected.length === 1 ? '' : 's'} {BULK_COPY[bulk].text}</p>
     </ConfirmDialog>}

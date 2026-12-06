@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { KeyRound, Pencil, Plus, ShieldCheck, Trash2, UserCheck, UserMinus, UserX } from 'lucide-react';
+import { KeyRound, LockOpen, Pencil, Plus, ShieldCheck, Trash2, UserCheck, UserMinus, UserX } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
 import { v1 } from '../../lib/apiV1';
 import { allowed, P } from '../../lib/permissions';
 import { useResource } from '../../lib/useResource';
 import { formatDateTime } from '../../site/format';
-import { Badge, Button, Card, DataTable, ErrorState, Input, Modal, Pagination, SearchInput, Select, Skeleton, Toggle, useToast } from '../../ui';
+import { Badge, Button, Card, DataTable, ErrorState, Input, Modal, Pagination, RowActions, SearchInput, Select, Skeleton, Toggle, useToast } from '../../ui';
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
 import { errorText, query } from './api';
@@ -71,6 +71,7 @@ const ACTION_COPY = {
   suspend: { title: 'Suspend this account?', label: 'Suspend', text: 'The account is signed out and cannot sign in until reactivated.' },
   deactivate: { title: 'Deactivate this account?', label: 'Deactivate', text: 'The account is signed out and cannot sign in until reactivated.' },
   reset: { title: 'Reset this password?', label: 'Reset password', text: 'A new temporary password is generated and every session of the account is signed out.' },
+  unlock: { title: 'Unlock sign-in?', label: 'Unlock sign-in', danger: false, text: 'Ends the waiting time caused by recent wrong passwords. The password does not change.' },
   delete: { title: 'Delete this account?', label: 'Delete account', text: 'The account is permanently deleted. Accounts with history cannot be deleted; suspend them instead.' },
 };
 
@@ -103,11 +104,12 @@ export default function StaffAccountsPage() {
     else if (kind === 'deactivate') await v1.patch(base, { status: 'inactive' });
     else if (kind === 'reactivate') await v1.post(`${base}/reactivate`);
     else if (kind === 'delete') await v1.del(base);
+    else if (kind === 'unlock') await v1.post(`${base}/unlock`);
     else if (kind === 'reset') {
       const result = await v1.post(`${base}/reset-password`);
       setSecret({ password: result.temporary_password, subject: `${account.name} (${account.member_id})` });
     }
-    if (kind !== 'reset') toast({ title: kind === 'delete' ? 'Account deleted' : 'Account updated', description: account.name, tone: 'success' });
+    if (kind !== 'reset') toast({ title: kind === 'delete' ? 'Account deleted' : kind === 'unlock' ? 'Sign-in unlocked' : 'Account updated', description: account.name, tone: 'success' });
     setPending(null); reload();
   }
 
@@ -118,18 +120,18 @@ export default function StaffAccountsPage() {
     { key: 'status', header: 'Status', sortable: false, render: (item) => <StatusBadge status={item.status} /> },
     { key: 'last_login_at', header: 'Last sign-in', sortable: false, render: (item) => (item.last_login_at ? formatDateTime(item.last_login_at) : 'Never') },
     { key: 'actions', header: 'Actions', sortable: false, render: (item) => {
+      // Your own account is changed from your profile, so only Edit is offered here.
       const own = item.id === session?.id;
-      return <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" icon={Pencil} aria-label={`Edit ${item.name}`} onClick={() => setEditor(item)}>Edit</Button>
-        {!own && <Button size="sm" icon={KeyRound} aria-label={`Reset password for ${item.name}`} onClick={() => setPending({ kind: 'reset', account: item })}>Reset password</Button>}
-        {!own && (item.status === 'active'
-          ? <>
-            <Button size="sm" icon={UserMinus} aria-label={`Deactivate ${item.name}`} onClick={() => setPending({ kind: 'deactivate', account: item })}>Deactivate</Button>
-            <Button size="sm" icon={UserX} aria-label={`Suspend ${item.name}`} onClick={() => setPending({ kind: 'suspend', account: item })}>Suspend</Button>
-          </>
-          : <Button size="sm" icon={UserCheck} aria-label={`Reactivate ${item.name}`} onClick={() => setPending({ kind: 'reactivate', account: item })}>Reactivate</Button>)}
-        {!own && <Button size="sm" variant="danger" icon={Trash2} aria-label={`Delete ${item.name}`} onClick={() => setPending({ kind: 'delete', account: item })}>Delete</Button>}
-      </div>;
+      return <RowActions subject={item.name}
+        primary={{ label: 'Edit', icon: Pencil, ariaLabel: `Edit ${item.name}`, onClick: () => setEditor(item) }}
+        items={own ? [] : [
+          { label: 'Reset password', icon: KeyRound, onClick: () => setPending({ kind: 'reset', account: item }) },
+          { label: 'Unlock sign-in', icon: LockOpen, onClick: () => setPending({ kind: 'unlock', account: item }) },
+          item.status === 'active' && { label: 'Deactivate', icon: UserMinus, onClick: () => setPending({ kind: 'deactivate', account: item }) },
+          item.status === 'active' && { label: 'Suspend', icon: UserX, onClick: () => setPending({ kind: 'suspend', account: item }) },
+          item.status !== 'active' && { label: 'Reactivate', icon: UserCheck, onClick: () => setPending({ kind: 'reactivate', account: item }) },
+          { label: 'Delete', icon: Trash2, danger: true, onClick: () => setPending({ kind: 'delete', account: item }) },
+        ]} />;
     } },
   ];
   const copy = pending && ACTION_COPY[pending.kind];
@@ -161,7 +163,7 @@ export default function StaffAccountsPage() {
       onSaved={(result) => { const created = editor === 'new'; setEditor(null); reload(); if (created && result.temporary_password) setSecret({ password: result.temporary_password, subject: `${result.account.name} (${result.account.member_id})` }); }} />}
     {pending && (pending.kind === 'reactivate'
       ? <ConfirmDialog title="Reactivate this account?" danger={false} confirmLabel="Reactivate" onClose={() => setPending(null)} onConfirm={runAction}><p className="m-0"><strong>{pending.account.name}</strong> will be able to sign in again.</p></ConfirmDialog>
-      : <ConfirmDialog title={copy.title} confirmLabel={copy.label} onClose={() => setPending(null)} onConfirm={runAction}><p className="m-0"><strong>{pending.account.name}</strong> ({pending.account.member_id}). {copy.text}</p></ConfirmDialog>)}
+      : <ConfirmDialog title={copy.title} danger={copy.danger !== false} confirmLabel={copy.label} onClose={() => setPending(null)} onConfirm={runAction}><p className="m-0"><strong>{pending.account.name}</strong> ({pending.account.member_id}). {copy.text}</p></ConfirmDialog>)}
     {secret && <TempPasswordDialog subject={secret.subject} password={secret.password} onClose={() => setSecret(null)} />}
   </PortalShell>;
 }

@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { ADMIN, authValue, mockFetch, renderWithProviders } from '../../../test/utils';
+import { ADMIN, chooseRowAction, authValue, mockFetch, renderWithProviders } from '../../../test/utils';
 import GalleryAdminPage from './GalleryAdminPage';
 
 const auth = authValue({ session: ADMIN });
@@ -24,7 +24,7 @@ describe('gallery administration', () => {
     const { calls } = setup({ [`DELETE ${BASE}/albums/a1`]: () => new Response(null, { status: 204 }) });
     expect((await screen.findAllByText('Hack Night 2026')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Public (website only)').length).toBeGreaterThan(0);
-    fireEvent.click(await first('Delete Hack Night 2026'));
+    await chooseRowAction('Hack Night 2026', 'Delete');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Photos and videos inside the album are deleted too/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete album' }));
@@ -91,11 +91,11 @@ describe('gallery administration', () => {
     vi.stubGlobal('fetch', vi.fn((input, init) => { if (init?.body instanceof FormData) { seen.push(init.body.get('file')?.name); return handle.fetchMock(input, { ...init, body: JSON.stringify({ upload: true }) }); } return handle.fetchMock(input, init); }));
     renderWithProviders(<GalleryAdminPage />, { path: '/admin/gallery', auth });
     fireEvent.click(await screen.findByRole('button', { name: 'Photos and videos' }));
-    fireEvent.click(await first('Replace file of Opening'));
+    await chooseRowAction('Opening', 'Replace file');
     fireEvent.change(screen.getByLabelText('Replacement file'), { target: { files: [new File(['y'], 'new.png', { type: 'image/png' })] } });
     await waitFor(() => expect(seen).toEqual(['new.png']));
     expect(await screen.findByText('File replaced')).toBeInTheDocument();
-    fireEvent.click(await first('History of Opening'));
+    await chooseRowAction('Opening', 'History');
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText(/#2/)).toBeInTheDocument();
     expect(within(dialog).getByText(/replace \(latest\)/)).toBeInTheDocument();

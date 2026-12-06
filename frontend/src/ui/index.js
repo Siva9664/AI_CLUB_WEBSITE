@@ -17,3 +17,4 @@ export { Avatar } from './Avatar';
 export { initials } from './text';
 export { Breadcrumbs } from './Breadcrumbs';
 export { useFocusTrap, focusableWithin } from './useFocusTrap';
+export { RowActions } from './RowActions';
