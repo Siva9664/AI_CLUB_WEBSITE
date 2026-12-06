@@ -4,7 +4,9 @@ import { credentials, expectNoHorizontalOverflow, signIn } from './helpers';
 test('admin sign-in lands on the admin dashboard', async ({ page }) => {
   await signIn(page, credentials('admin'));
   await expect(page).toHaveURL(/\/admin\/dashboard$/);
-  await expect(page.getByRole('complementary', { name: 'Workspace sidebar' }).getByRole('link', { name: 'Question Banks' })).toBeVisible();
+  const sidebar = page.getByRole('complementary', { name: 'Workspace sidebar' });
+  await expect(sidebar.getByRole('link', { name: 'Assessments', exact: true })).toBeVisible();
+  await expect(sidebar.getByRole('link', { name: 'Administration', exact: true })).toBeVisible();
 });
 
 test('student sign-in lands on the student dashboard and cannot open admin pages', async ({ page }) => {

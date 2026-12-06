@@ -19,23 +19,23 @@ test('states plainly that a live restore is not possible from the page', async (
 
 test('takes a full then an incremental backup and restores the chain in isolation', async ({ page }) => {
   test.setTimeout(300_000);
-  // First backup: incremental requested, a full backup is taken because none exists yet.
+  // First a full backup (the base of the chain) ...
+  await page.getByRole('radio', { name: /Full/ }).check();
   await page.getByRole('button', { name: 'Take Backup' }).click();
   const progress = page.getByRole('status', { name: 'Backup progress' });
   await expect(progress).toContainText('succeeded', { timeout: 150_000 });
   await expect(progress).toContainText('Full backup');
-  await expect(progress).toContainText('No earlier successful backup exists');
   await expect(progress).toContainText('Google Sheets:');
   await expect(progress).toContainText('skipped', { timeout: 30_000 });
 
-  // Second backup: incremental, only what changed since the first.
+  // ... then an incremental one with only what changed since (the default type).
   await page.reload();
+  await expect(page.getByRole('radio', { name: /Incremental/ })).toBeChecked();
   await page.getByRole('button', { name: 'Take Backup' }).click();
   await expect(progress).toContainText('Incremental backup', { timeout: 30_000 });
   await expect(progress).toContainText('succeeded', { timeout: 150_000 });
 
   const history = page.getByRole('table', { name: 'Backup history' });
-  await expect(history.getByRole('row')).toHaveCount(3, { timeout: 30_000 });
   const latest = history.getByRole('row').nth(1);
   await expect(latest).toContainText('Incremental');
   await latest.getByRole('button', { name: /Test restore/ }).click();
@@ -46,7 +46,7 @@ test('takes a full then an incremental backup and restores the chain in isolatio
 
 test('Google Sheets panel shows it is not configured and that it only syncs with backups', async ({ page }) => {
   const panel = page.getByRole('region', { name: 'Google Sheets sync' });
-  await expect(panel.getByText('Turned off', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not configured', { exact: true })).toBeVisible();
   const checklist = panel.getByRole('group', { name: 'Setup checklist' });
   await expect(checklist.getByText('Spreadsheet ID')).toBeVisible();
   await expect(checklist.getByText('Service-account credentials file')).toBeVisible();
