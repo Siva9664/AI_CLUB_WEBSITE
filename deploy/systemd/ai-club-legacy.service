@@ -1,0 +1,40 @@
+# Temporary: legacy Express API serving routes not yet ported to FastAPI.
+# Remove this unit when docs/API_PARITY_MATRIX.md shows full parity.
+[Unit]
+Description=SIET AI Club legacy API (Express, temporary)
+After=network.target postgresql.service
+Wants=postgresql.service
+PartOf=ai-club.target
+
+[Service]
+Type=simple
+User=aiclub
+Group=aiclub
+WorkingDirectory=/srv/ai-club/current
+EnvironmentFile=/etc/ai-club/production.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=JOBS_OWNER=fastapi
+ExecStart=/usr/bin/node server/index.js
+Restart=on-failure
+RestartSec=3
+ReadWritePaths=/srv/ai-club/storage /var/log/ai-club
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ai-club-legacy
+
+[Install]
+WantedBy=multi-user.target

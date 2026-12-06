@@ -1,0 +1,38 @@
+[Unit]
+Description=SIET AI Club API (FastAPI)
+After=network.target postgresql.service
+Wants=postgresql.service
+PartOf=ai-club.target
+
+[Service]
+Type=simple
+User=aiclub
+Group=aiclub
+WorkingDirectory=/srv/ai-club/current/backend
+EnvironmentFile=/etc/ai-club/production.env
+Environment=ENV_FILE=/etc/ai-club/production.env
+ExecStart=/srv/ai-club/current/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+LimitNOFILE=65536
+ReadWritePaths=/srv/ai-club/storage /var/log/ai-club
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0027
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ai-club-api
+
+[Install]
+WantedBy=multi-user.target

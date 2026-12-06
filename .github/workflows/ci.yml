@@ -1,0 +1,108 @@
+# Continuous integration only. There is deliberately no deployment job:
+# production releases are run manually on the server with scripts/deploy.sh.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (lint, unit tests, build, audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=low
+
+  backend:
+    name: Backend (ruff, pytest on native PostgreSQL 16)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aiclub_test
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: aiclub_test
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aiclub_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_ADMIN_URL: postgresql://aiclub_test:ci-only-password@127.0.0.1:5434/postgres
+      TEST_DATABASE_URL: postgresql://aiclub_test:ci-only-password@127.0.0.1:5434/aiclub_test
+      SESSION_SECRET: ci-session-secret-not-used-anywhere-else-0123456789
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check app tests alembic
+      - run: uv run pytest -q -m "not slow"
+      - name: Alembic fresh install and downgrade/upgrade of new revisions
+        env:
+          ALEMBIC_DATABASE_URL: postgresql://aiclub_test:ci-only-password@127.0.0.1:5434/aiclub_test
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade 0002_platform_foundation
+          uv run alembic upgrade head
+
+  legacy:
+    name: Legacy Express (lint, Node tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund --prefix frontend
+      - run: npx --no-install oxlint --deny-warnings server shared test
+      - run: npm test
+
+  scripts:
+    name: Shell scripts (shellcheck, dry runs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -q shellcheck
+      - run: shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/lib/*.sh
+      - name: Deploy plan is a dry run without explicit confirmation
+        run: |
+          out="$(scripts/deploy.sh --ref HEAD 2>&1 || true)"
+          echo "$out"
+          grep -q "DRY RUN" <<<"$out"

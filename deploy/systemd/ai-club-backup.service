@@ -1,14 +1,30 @@
 [Unit]
-Description=AI Club Website Backup
-After=network.target postgresql.service
+Description=SIET AI Club nightly backup (database + media)
+After=postgresql.service
 Wants=postgresql.service
 
 [Service]
 Type=oneshot
 User=aiclub
 Group=aiclub
+WorkingDirectory=/srv/ai-club/current
 EnvironmentFile=/etc/ai-club/production.env
-ExecStart=/srv/ai-club/deploy/scripts/backup.sh
+Environment=AICLUB_MODE=prod
+ExecStart=/srv/ai-club/current/scripts/backup.sh --label nightly
+ReadWritePaths=/srv/ai-club/backups /srv/ai-club/storage
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0027
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=ai-club-backup

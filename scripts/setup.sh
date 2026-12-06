@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# One-time setup.
+#
+# Development (default):
+#   scripts/setup.sh [--browsers] [--migrate]
+#     installs locked Node and Python dependencies, initialises the isolated test
+#     PostgreSQL cluster, optionally installs Playwright browsers and (after a
+#     verified backup) applies pending migrations to the development database.
+#
+# Production server (Ubuntu 24.04, run as root, review with --dry-run first):
+#   sudo scripts/setup.sh --prod [--domain example.org --email admin@example.org] [--dry-run]
+#     installs packages, creates the service user, directories, PostgreSQL role and
+#     database (only if absent), /etc/ai-club/production.env (only if absent),
+#     systemd units and the Nginx site. HTTPS is requested from Let's Encrypt only
+#     when --domain and --email are both given. Existing data is never overwritten.
+# shellcheck source=scripts/lib/common.sh
+source "$(dirname "$0")/lib/common.sh"
+prod=0; browsers=0; migrate=0; domain=""; email=""
+parse_common_flags "$@"; set -- "${REMAINING_ARGS[@]+"${REMAINING_ARGS[@]}"}"
+while (($#)); do
+  case "$1" in
+    --prod) prod=1 ;; --browsers) browsers=1 ;; --migrate) migrate=1 ;;
+    --domain) domain="$2"; shift ;; --email) email="$2"; shift ;;
+    *) die "Unknown option $1" ;;
+  esac; shift
+done
+
+setup_dev() {
+  require_cmd node npm uv psql pg_dump initdb pg_ctl openssl curl
+  node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=12)?0:1)' \
+    || die "Node.js >= 22.12 is required (found $(node -v))"
+  cd "${REPO_ROOT}"
+  mkdir -p "${RUN_DIR}" "${LOG_DIR}"
+  [[ -f .env.development ]] || { run cp .env.example .env.development; warn "Created .env.development from .env.example — fill in DATABASE_URL and SESSION_SECRET"; }
+  log "Installing legacy server dependencies (npm ci)"; run npm ci --no-audit --no-fund
+  log "Installing frontend dependencies (npm ci)"; run npm --prefix frontend ci --no-audit --no-fund
+  log "Installing backend dependencies (uv sync --locked)"; run uv --directory backend sync --locked
+  log "Preparing isolated test database cluster"; run "$(dirname "$0")/test-db.sh" init; run "$(dirname "$0")/test-db.sh" start
+  if ((browsers)); then log "Installing Playwright browsers"; run npx --prefix frontend playwright install chromium firefox webkit; fi
+  if ((migrate)); then
+    load_app_env
+    log "Backing up before migrating $(redact_url "${DATABASE_URL}")"
+    run "$(dirname "$0")/backup.sh" --label pre-migrate --verify-restore
+    run uv --directory backend run alembic upgrade head
+  fi
+  ok "Development setup complete. Start with scripts/start.sh"
+}
+
+setup_prod() {
+  [[ "${EUID}" -eq 0 || "${DRY_RUN}" == "1" ]] || die "Run production setup as root (sudo)"
+  [[ -r /etc/os-release ]] && . /etc/os-release
+  [[ "${ID:-}" == "ubuntu" ]] || warn "Expected Ubuntu 24.04; found ${PRETTY_NAME:-unknown}"
+  local app_user="aiclub" env_dir; env_dir="$(dirname "${PROD_ENV_FILE}")"
+
+  log "Installing system packages"
+  run apt-get update -q
+  run apt-get install -y -q nginx postgresql postgresql-contrib python3.12 python3.12-venv curl rsync ca-certificates git \
+    certbot python3-certbot-nginx
+  if ! command -v node >/dev/null || ! node -e 'process.exit(+process.versions.node.split(".")[0]>=22?0:1)'; then
+    warn "Node.js >= 22 is required to build the frontend. Install it from the NodeSource 22.x apt repository (see docs/DEPLOYMENT.md), then re-run."
+  fi
+  command -v uv >/dev/null || { run python3.12 -m venv /opt/uv && run /opt/uv/bin/pip install --quiet uv && run ln -sf /opt/uv/bin/uv /usr/local/bin/uv; }
+
+  log "Creating service user and directories"
+  id -u "${app_user}" >/dev/null 2>&1 || run useradd --system --home "${APP_ROOT}" --shell /usr/sbin/nologin "${app_user}"
+  run install -d -o "${app_user}" -g "${app_user}" -m 750 "${APP_ROOT}" "${RELEASES_DIR}" "${APP_ROOT}/storage" "${APP_ROOT}/backups" /var/log/ai-club
+  run install -d -o root -g "${app_user}" -m 750 "${env_dir}"
+
+  if [[ ! -f "${PROD_ENV_FILE}" ]]; then
+    log "Creating ${PROD_ENV_FILE} and the PostgreSQL role/database"
+    local db_pw secret; db_pw="$(openssl rand -hex 24)"; secret="$(openssl rand -base64 48 | tr -d '\n')"
+    if ! sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_roles WHERE rolname='aiclub_app'" | grep -q 1; then
+      run sudo -u postgres psql -Xqc "CREATE ROLE aiclub_app LOGIN PASSWORD '${db_pw}'"
+    else
+      die "Role aiclub_app exists but ${PROD_ENV_FILE} is missing; restore the env file instead of resetting credentials"
+    fi
+    sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_database WHERE datname='ai_club'" | grep -q 1 \
+      || run sudo -u postgres createdb -O aiclub_app ai_club
+    local origin host_ip
+    host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    origin="http://${host_ip}"
+    [[ -n "${domain}" ]] && origin="https://${domain}"
+    if [[ "${DRY_RUN}" != "1" ]]; then
+      umask 027
+      cat >"${PROD_ENV_FILE}" <<ENV
+APP_ENV=production
+NODE_ENV=production
+DATABASE_URL=postgresql://aiclub_app:${db_pw}@127.0.0.1:5432/ai_club
+DATABASE_SSL=false
+SESSION_SECRET=${secret}
+ALLOWED_ORIGINS=${origin}
+PUBLIC_SITE_URL=${origin}
+API_PORT=8000
+PORT=3002
+LEGACY_API_UPSTREAM=http://127.0.0.1:3002
+JOBS_OWNER=fastapi
+STORAGE_ROOT=${APP_ROOT}/storage
+BACKUP_DIRECTORY=${APP_ROOT}/backups
+BACKUP_RETAIN_COUNT=14
+EMAIL_DELIVERY_ENABLED=false
+CHAT_PROVIDER=faq
+ENV
+      chown root:"${app_user}" "${PROD_ENV_FILE}"; chmod 640 "${PROD_ENV_FILE}"
+    fi
+    ok "Wrote ${PROD_ENV_FILE} (review it; SMTP and chatbot keys stay empty until you add them)"
+  else
+    ok "${PROD_ENV_FILE} exists — left unchanged"
+  fi
+
+  log "Installing systemd units"
+  for unit in "${REPO_ROOT}"/deploy/systemd/*.service "${REPO_ROOT}"/deploy/systemd/*.timer "${REPO_ROOT}"/deploy/systemd/*.target; do
+    run install -m 644 "${unit}" "/etc/systemd/system/$(basename "${unit}")"
+  done
+  run systemctl daemon-reload
+  run systemctl enable ai-club.target ai-club-api.service ai-club-worker.service ai-club-legacy.service ai-club-backup.timer
+
+  log "Installing Nginx site"
+  local site=/etc/nginx/sites-available/ai-club.conf template
+  if [[ -n "${domain}" ]]; then template="${REPO_ROOT}/deploy/nginx/ai-club-https.conf.template"
+  else template="${REPO_ROOT}/deploy/nginx/ai-club-http.conf.template"; fi
+  for snippet in ai-club-common.conf ai-club-proxy.conf ai-club-headers-repeat.conf; do
+    run install -m 644 "${REPO_ROOT}/deploy/nginx/${snippet}" "/etc/nginx/snippets/${snippet}"
+  done
+  run install -m 644 "${REPO_ROOT}/deploy/nginx/ai-club-ratelimit.conf" /etc/nginx/conf.d/ai-club-ratelimit.conf
+  if [[ "${DRY_RUN}" == "1" ]]; then run sed "s/__DOMAIN__/${domain:-_}/g" "${template}"
+  else sed "s/__DOMAIN__/${domain:-_}/g" "${template}" >"${site}"; fi
+  run ln -sfn "${site}" /etc/nginx/sites-enabled/ai-club.conf
+  run rm -f /etc/nginx/sites-enabled/default
+  if [[ -n "${domain}" && -n "${email}" ]]; then
+    run install -d -m 755 /var/www/certbot
+    # Obtain the certificate with a temporary HTTP site first.
+    if [[ ! -d "/etc/letsencrypt/live/${domain}" ]]; then
+      [[ "${DRY_RUN}" == "1" ]] || sed "s/__DOMAIN__/${domain}/g" "${REPO_ROOT}/deploy/nginx/ai-club-http.conf.template" >"${site}"
+      run nginx -t && run systemctl reload nginx
+      run certbot certonly --webroot -w /var/www/certbot -d "${domain}" --email "${email}" --agree-tos --non-interactive
+      [[ "${DRY_RUN}" == "1" ]] || sed "s/__DOMAIN__/${domain}/g" "${template}" >"${site}"
+    fi
+  elif [[ -n "${domain}" ]]; then
+    warn "--domain given without --email: certificate not requested; HTTPS site needs /etc/letsencrypt/live/${domain}"
+  fi
+  run nginx -t
+  run systemctl reload nginx
+  ok "Server prepared. Next: clone the repository, then scripts/deploy.sh --ref origin/main (plan) and --execute --confirm-production."
+}
+
+if ((prod)); then setup_prod; else setup_dev; fi

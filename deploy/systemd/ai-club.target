@@ -1,0 +1,6 @@
+[Unit]
+Description=SIET AI Club platform
+Wants=ai-club-api.service ai-club-worker.service ai-club-legacy.service
+
+[Install]
+WantedBy=multi-user.target

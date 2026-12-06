@@ -1,0 +1,95 @@
+# SIET AI Club — REST API contract v1
+
+Base path: `/api/v1`. JSON in and out (`snake_case` keys). Every non-GET request needs the
+`X-CSRF-Token` header (value from `GET /api/v1/auth/csrf`, double-submitted with the `aiclub_csrf`
+cookie). Sessions use the HttpOnly `aiclub_session` cookie. Errors are
+`{ "error": string, "code"?: string, "issues"?: [...], "request_id": string }`.
+Lists are `{ "items": [...], "total": int, "page": int, "page_size": int }` unless stated.
+Media is always referenced by URL (`/api/v1/media/{file_id}` or a variant), never by disk path.
+
+Legacy `/api/...` paths keep working: routes FastAPI has ported are mounted there too; the rest
+are forwarded to Express until it is retired.
+
+## Auth (implemented)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/auth/csrf` | `{csrfToken}` |
+| POST | `/auth/login` | `{identifier, password, remember}` → `{user, redirect}`; identifier = member ID, register number or email |
+| GET | `/auth/me` | `{user}` (401 when signed out) |
+| POST | `/auth/logout` | `{ok}` |
+| POST | `/auth/change-password` | `{currentPassword, newPassword}` → `{ok, redirect}` |
+| POST | `/auth/forgot-password` | `{identifier}` → always `{ok, message}` |
+| POST | `/auth/reset-password` | `{token, newPassword}` → `{ok}` |
+
+`user`: `{id, member_id, email, name, role: "admin"|"student", role_key, status, permissions[], must_change_password, department?, academic_year?, batch?, section?, academic_roll_number?, avatar_url?}`
+
+## Public site (content track)
+| Method | Path | Response |
+|---|---|---|
+| GET | `/public/site` | `SiteInfo` |
+| GET | `/public/home` | `HomeData` |
+| GET | `/public/gallery/albums?kind=&q=&page=` | list of `Album` |
+| GET | `/public/gallery/albums/{slug}` | `{album: Album, items: GalleryItem[]}` |
+| GET | `/public/gallery/items?kind=&media=photo\|video&album=&year=&q=&page=` | list of `GalleryItem` |
+| GET | `/public/news?category=&q=&source=&page=` | list of `NewsItem` |
+| GET | `/public/news/trending` | `{items: NewsItem[]}` (max 6) |
+| GET | `/public/news/categories` | `{items: [{key, label, count}]}` |
+| POST | `/public/contact` | body `{name, email, phone?, subject, message, website?}` (`website` is a honeypot, must be empty) → `201 {ok, id}` |
+| POST | `/public/chat` | `{message, history?: [{role, content}]}` → `{answer, sources: [{title, url}], provider, fallback: bool}` |
+| GET | `/media/{file_id}` | public file bytes (authorised server-side) |
+
+```ts
+SiteInfo = {
+  club_name: "SIET AI Club", institution: "Sri Shakthi Institute of Engineering and Technology",
+  location: "Coimbatore, Tamil Nadu, India", logo_url: string,
+  tagline: string|null, introduction: string|null, vision: string|null, mission: string|null,
+  objectives: string[], contact: {email: string|null, phone: string|null, address: string|null, map_url: string|null, office_hours: string|null},
+  socials: [{platform: string, url: string}],
+  sections: {[key: string]: boolean}   // which Home sections are published
+}
+HomeData = {
+  site: SiteInfo,
+  research_domains: [{id, title, summary, icon: string|null}],
+  team: Person[], mentors: Person[],
+  projects: [{id, title, summary, tags: string[], status, image_url: string|null, repo_url: string|null, demo_url: string|null}],
+  events: {upcoming: Event[], past: Event[]},
+  achievements: [{id, title, summary, event_name, event_date, position, image_url: string|null, students: [{name, role}]}],
+  gallery_highlights: GalleryItem[], news_highlights: NewsItem[],
+  stats: [{key, label, value: number, source: string}]   // computed from real rows only; empty when none
+}
+Person = {id, name, role_title, department: string|null, bio: string|null, photo_url: string|null, links: [{platform, url}]}
+Event = {id, title, summary, starts_at, ends_at: string|null, venue: string|null, mode: "in_person"|"online"|"hybrid", registration_url: string|null, image_url: string|null, album_slug: string|null}
+Album = {id, slug, title, description, kind: "event"|"achievement"|"general", event_date: string|null, cover_url: string|null, item_count: number}
+GalleryItem = {id, album_slug: string|null, title, caption: string|null, alt_text: string, media_type: "photo"|"video"|"external_video",
+  url: string, thumbnail_url: string|null, external_url: string|null, event_date: string|null, credit: string|null}
+NewsItem = {id, title, summary, category, category_label, source_name, source_url, original_url, published_at, attribution: string, trending_score: number}
+```
+Sections, lists and stats with no published content are returned empty; the frontend shows an
+empty state or hides the section. Nothing is invented.
+
+## Student portal (portals track)
+`/me/profile` GET/PATCH (protected identity fields are read-only), `/me/avatar` GET/PUT,
+`/me/preferences` PATCH, `/me/notifications` GET, `/me/notifications/{id}/read` POST,
+`/me/notifications/read-all` POST, `/student/dashboard` GET, `/student/achievements` GET,
+`/student/gallery` GET, `/student/news` GET, `/community/...` (feed, posts, comments, votes, reports).
+
+## Assessments (assessment track)
+Admin: `/admin/question-banks` (CRUD, versions, approve, import preview/commit CSV/XLSX, export),
+`/admin/assessments` (wizard CRUD, pool check, preview, publish, close), `/admin/assessments/{id}/access-code`
+(current code + `expires_in`), `/admin/assessments/{id}/monitor`, `/admin/assessments/{id}/attempts`,
+`/admin/attempts/{id}` (exact served snapshot + answers + keys), grading/corrections, release,
+analytics and exports (`?format=csv|xlsx|pdf`).
+Student: `/student/assessments` (eligible published only), `/student/assessments/{id}` (instructions,
+deadline preview), `POST /student/assessments/{id}/start` `{access_code}`,
+`GET /student/attempts/{id}` (served questions without keys, saved answers, `server_now`, `deadline`),
+`PUT /student/attempts/{id}/answers/{question_id}` `{response, flagged, client_seq}` → `{saved_at, seq}`,
+`POST /student/attempts/{id}/events` (tab switch/fullscreen exit), `POST /student/attempts/{id}/submit`
+(idempotent, `Idempotency-Key` header), `GET /student/attempts/{id}/result` → `{visible, obtained?, max?}`.
+
+## Administration (operations track)
+`/admin/dashboard`, `/admin/system/health`, `/admin/accounts` (staff), `/admin/students` (+ bulk import
+preview/commit, export), `/admin/roles`, `/admin/permissions`, `/admin/audit-logs`, `/admin/settings`,
+`/admin/media`, `/admin/backups` (+ isolated restore check), `/admin/email/templates`, `/admin/email/outbox`,
+`/admin/notifications`, `/admin/announcements`, `/admin/contact-enquiries`,
+content CRUD under `/admin/content/...` (site, domains, team, mentors, projects, events, albums, gallery
+items, achievements, news sources/items, chatbot FAQ) with draft → preview → publish and revisions.

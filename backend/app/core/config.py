@@ -83,6 +83,13 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL must use PostgreSQL with the psycopg driver")
         return value
 
+    @field_validator("storage_root", mode="after")
+    @classmethod
+    def anchor_storage_root(cls, value: Path) -> Path:
+        # Relative paths (e.g. ./server/data/local-storage) are relative to the repository root,
+        # matching the legacy Express service, regardless of the process working directory.
+        return value if value.is_absolute() else (REPO_ROOT / value).resolve()
+
     @field_validator("allowed_origins", mode="before")
     @classmethod
     def parse_and_restrict_origins(cls, values: list[str] | str) -> list[str]:
