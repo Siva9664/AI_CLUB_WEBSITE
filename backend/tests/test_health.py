@@ -43,3 +43,21 @@ async def test_retired_express_paths_answer_404(client, method, path):
     assert response.status_code in (403, 404)
     if response.status_code == 404:
         assert response.headers["content-type"].startswith("application/json")
+
+
+async def test_pool_timeout_is_reported_as_busy_with_retry_after():
+    import json
+
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+    from starlette.requests import Request
+
+    from app.main import database_error_handler
+
+    request = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "query_string": b""})
+    busy = await database_error_handler(request, PoolTimeout("QueuePool limit reached"))
+    assert busy.status_code == 503 and busy.headers["Retry-After"] == "2"
+    assert json.loads(busy.body)["code"] == "SERVER_BUSY"
+    down = await database_error_handler(request, OperationalError("SELECT 1", {}, Exception("connection refused")))
+    assert down.status_code == 503 and "Retry-After" not in down.headers
+    assert json.loads(down.body)["code"] == "DATABASE_UNAVAILABLE"

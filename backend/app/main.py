@@ -6,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.api.v1.router import register
 from app.core.config import settings
@@ -29,7 +30,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version="2.0.0rc1",
+    version="2.0.0",
     docs_url="/api/v1/docs" if settings.app_env != "production" else None,
     openapi_url="/api/v1/openapi.json" if settings.app_env != "production" else None,
     redoc_url=None,
@@ -89,8 +90,21 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     )
 
 
+BUSY_RETRY_AFTER_SECONDS = 2
+
+
 @app.exception_handler(SQLAlchemyError)
 async def database_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+    if isinstance(exc, PoolTimeout):
+        # Every pooled connection was busy for the whole pool timeout: the server is overloaded, not broken.
+        # Clients (the exam page included) retry after the advertised delay.
+        logger.warning("database_pool_busy", extra={"request_id": _request_id(request)})
+        return JSONResponse(
+            status_code=503,
+            content={"error": "The server is busy. Please try again in a few seconds.", "code": "SERVER_BUSY",
+                     "request_id": _request_id(request)},
+            headers={"Cache-Control": "no-store", "Retry-After": str(BUSY_RETRY_AFTER_SECONDS)},
+        )
     logger.error("database_request_failed", extra={"request_id": _request_id(request), "error": type(exc).__name__},
                  exc_info=settings.app_env != "production")
     return JSONResponse(
