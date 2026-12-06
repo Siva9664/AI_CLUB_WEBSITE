@@ -17,6 +17,7 @@ retired Express route to its replacement is in [API_PARITY_MATRIX.md](API_PARITY
 | GET | `/auth/csrf` | `{csrfToken}` |
 | POST | `/auth/login` | `{identifier, password, remember}` → `{user, redirect}`; identifier = member ID, register number or email |
 | GET | `/auth/me` | `{user}` (401 when signed out) |
+| GET | `/auth/session` | `{user}`, or `{user: null}` when signed out (always 200; used by the website on every page) |
 | POST | `/auth/logout` | `{ok}` |
 | POST | `/auth/change-password` | `{currentPassword, newPassword}` → `{ok, redirect}` |
 | POST | `/auth/forgot-password` | `{identifier}` → always `{ok, message}` |

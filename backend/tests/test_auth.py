@@ -173,3 +173,15 @@ async def test_forgot_password_is_limited_per_account_not_per_campus_network(cli
     for index in range(1, 8):  # 7 other students on the same network: none is blocked by AIC-F0's requests
         response = await client.post("/api/v1/auth/forgot-password", json={"identifier": f"AIC-F{index}"})
         assert response.status_code == 200
+
+
+async def test_session_probe_never_answers_401(client, make_user):
+    signed_out = await client.get("/api/v1/auth/session")
+    assert signed_out.status_code == 200 and signed_out.json() == {"user": None}
+    assert signed_out.headers["Cache-Control"].startswith("private, no-store") or "no-store" in signed_out.headers["Cache-Control"]
+    _, password = make_user("student", member_id="AIC-S1")
+    await client.login("AIC-S1", password)
+    signed_in = await client.get("/api/v1/auth/session")
+    assert signed_in.status_code == 200 and signed_in.json()["user"]["member_id"] == "AIC-S1"
+    assert "password_hash" not in signed_in.text
+    assert (await client.get("/api/v1/auth/me")).status_code == 200

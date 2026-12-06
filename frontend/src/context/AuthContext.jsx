@@ -8,7 +8,8 @@ async function checkSavedSession() {
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const data = await apiV1('/auth/me');
+      // /auth/session answers 200 with user null when signed out, so public pages log no 401 error.
+      const data = await apiV1('/auth/session');
       return { user: data.user, error: null };
     } catch (error) {
       if (error.status === 401 || error.status === 403) return { user: null, error: null };

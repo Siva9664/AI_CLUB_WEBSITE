@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import NO_STORE, current_user
+from app.api.deps import NO_STORE, current_user, optional_user
 from app.core import ratelimit
 from app.core.audit import audit
 from app.core.config import settings
@@ -132,6 +132,13 @@ async def admin_login(body: LoginInput, request: Request, response: Response, db
 @router.post("/student/login", include_in_schema=False)
 async def student_login(body: LoginInput, request: Request, response: Response, db: AsyncSession = Depends(get_session)) -> dict:
     return await _login(body, request, response, db, expected_role="student")
+
+
+@router.get("/session")
+async def session_state(response: Response, user: dict | None = Depends(optional_user)) -> dict:
+    """Session probe for the website: always 200, ``{"user": null}`` when signed out (no console error on public pages)."""
+    response.headers.update(NO_STORE)
+    return {"user": public_user(user) if user else None}
 
 
 @router.get("/me")
