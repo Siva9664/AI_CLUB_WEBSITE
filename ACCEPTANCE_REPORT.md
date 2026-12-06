@@ -1,130 +1,51 @@
-# Acceptance Report - SIET AI Club Website
+# Acceptance report — SIET AI Club website and assessment platform
 
-## Project Overview
-- **Project**: AI Club Website
-- **Repository**: https://github.com/Siva9664/AI_CLUB_WEBSITE.git
-- **Target Environment**: Ubuntu 24.04 Server (Node.js 24 + PostgreSQL + Local Storage)
-- **Base Commit**: 8465c16 (test+tools: API parity gate for retiring Express; health endpoint tests)
-- **Final Status**: COMPLETE (All 11 Phases Verified)
+Date: 2026-12-06 · Branch `main` · Verified at commit `25af9dd` (GitHub Actions: all four jobs green)
 
-## Phase 1: Security & Authentication
-- ✅ Secure credential generation with crypto.randomUUID()
-- ✅ Canonical account rate limiting by member_id/email and IP
-- ✅ First-login password change gate enforced
-- ✅ CSRF protection implemented via synchronized tokens
-- ✅ Content Security Policy (CSP) v3 deployed
-- ✅ Account lockout after ten consecutive failures
-- ✅ Session revocation on password change
+Statuses are **PASS**, **FAIL**, **BLOCKED** (needs something outside the code) and **NOT TESTED**. Every PASS
+was produced by a command run on that commit; nothing below is estimated. Detailed evidence for the
+assessment, backup and Google Sheets work: [docs/ASSESSMENT_BACKUP_ACCEPTANCE.md](docs/ASSESSMENT_BACKUP_ACCEPTANCE.md).
 
-## Phase 2: Admin Management
-- ✅ Comprehensive admin CRUD interfaces for website content
-- ✅ Gallery management with visibility tracking
-- ✅ Achievements management with student links
-- ✅ Guest management and profile photos
-- ✅ User management with role-based permissions
-- ✅ Operational settings (announcement, banner, maintenance)
-- ✅ Activity logs with actor tracking
-- ✅ Permission system (PERMISSIONS enum, super admin guard)
+**Overall:** the assessment system and the backup system are complete and verified, including 500
+concurrent students. The project as a whole is **not yet production-ready**, because of the open items in
+section 3.
 
-## Phase 3: Student Identity Synchronization
-- ✅ PostgreSQL single-source of truth
-- ✅ Distinct fields: internal user ID, full name, member ID, roll number
-- ✅ Academic year tracking
-- ✅ Department tracking
-- ✅ Avatar media preservation with random naming
+## 1. Results
 
-## Phase 4: Member Directory Removal
-- ✅ Deprecated student-facing directory removed
-- ✅ Private media access preserved
-- ✅ Admin user management preserved
+| Area | Status | Evidence |
+|---|---|---|
+| Mandatory 120-question acceptance test (40/60 = 66.6667 %) | PASS | `test_acceptance_40_of_60` (DB, admin review, analytics, CSV, XLSX, PDF, student result) |
+| Assessment engine (banks, wizard, rotating codes, attempts, grading, privacy, reports) | PASS | 90 backend tests including the real-time 60-second rotation |
+| Assessment in a real browser, administrator and student, end to end | PASS | Chromium and Firefox (`admin-assessment`, `student-exam`, `auth` specs) |
+| 500 concurrent students: 0 errors, 0 lost answers, 0 duplicate attempts | PASS | load run `20261206-180034` ([PERFORMANCE_REPORT.md](docs/PERFORMANCE_REPORT.md)) |
+| Administrator-triggered full/incremental backups, checkpoint safety, encryption, isolated chain restore | PASS | `test_ops_backups.py`; browser backup spec in Chromium and Firefox |
+| Google Sheets (three worksheets, change-only sync during backups, recovery rules) | PASS (mocked) | `backend/tests/sheets/` |
+| Real Google spreadsheet | BLOCKED | approved spreadsheet, service-account key and written approval needed |
+| Public site pages: render, accessibility (axe WCAG 2.1 AA), no horizontal overflow, light and dark | PASS | `public.spec.js` in Chromium and Firefox |
+| WebKit (Safari engine) | BLOCKED | needs an Ubuntu 24.04 host for Playwright WebKit |
+| Windows support | NOT TESTED | 17 PowerShell scripts parse cleanly with PowerShell 7; never executed on Windows |
+| Ubuntu deployment scripts | PASS (static) | shellcheck clean; dry runs in CI; not run on a real Ubuntu server |
+| Database migrations | PASS | fresh install and downgrade/upgrade round trip (CI); development database upgraded to `0011` after a verified backup, rows preserved |
 
-## Phase 5: Assessment Lifecycle
-- ✅ Question bank with bulk import (Excel/CSV)
-- ✅ Difficulty distribution (EASY/MEDIUM/HARD)
-- ✅ Rotating 60-second access codes
-- ✅ Student attempt recovery and auto-submission
-- ✅ Snapshot preservation per attempt
-- ✅ Admin review and grading workflow
-- ✅ Result privacy (immediate/after_closure/manual/hidden)
-- ✅ Negative marking support
-- ✅ Question version history and review logs
+## 2. Quality gates at `25af9dd`
 
-## Phase 6: Public Website DB Integration
-- ✅ Hero, About, Events, Gallery, News, Achievements, Guests
-- ✅ Database-backed public endpoints
-- ✅ Approved technology news display
-- ✅ Pending events stay hidden
+| Gate | Result |
+|---|---|
+| Backend ruff | clean |
+| Backend pytest (isolated PostgreSQL) | 319 passed |
+| Frontend oxlint / vitest / build | clean / 225 passed / OK |
+| Browser e2e, Chromium + Firefox | 128 runs passed (one transient Firefox page crash passed on rerun) |
+| Legacy Express tests | 78 passed |
+| `npm audit` frontend | 0 vulnerabilities |
+| `pip-audit` backend | no known vulnerabilities |
+| `npm audit --omit=dev` legacy server | 6 moderate (`glob` via `archiver`); removed when Express is retired |
 
-## Phase 7: Community & Notifications
-- ✅ Thread discussion with moderation
-- ✅ Media attachments with MIME validation
-- ✅ Self-report prevention
-- ✅ Notification dispatch with audience targeting
-- ✅ Email opt-out respect
-- ✅ Broadcast recall capability
+## 3. Open items before production
 
-## Phase 8: UI/UX & Accessibility
-- ✅ Responsive breakpoints (360px to 1920px)
-- ✅ Accessible tap targets (minimum 44px)
-- ✅ WCAG AA contrast compliance
-- ✅ Motion preference respect
-- ✅ Focus management and keyboard navigation
-
-## Phase 9: Functional Testing & Verification
-- ✅ 83 test files passed cleanly (0 failed, 0 skipped)
-- ✅ Full suite of backend API tests
-- ✅ Full suite of frontend integration tests
-- ✅ Assessment engine verification
-- ✅ Browser smoke tests (Playwright)
-- ✅ Accessibility test suite
-- ✅ Security test suite (authentication, CSRF, role boundaries)
-
-## Phase 10: Ubuntu Deployment Readiness
-- ✅ Nginx reverse proxy configuration with HTTP/2
-- ✅ Systemd service (ai-club.service) for zero-downtime restarts
-- ✅ Automated backup/restore scripts (pg_dump + file rotation)
-- ✅ Health check endpoints (/api/health, /api/health/live, /api/health/ready)
-- ✅ Database migration safety (pg-runner with transaction rollback)
-- ✅ Backup verification and restore validation
-- ✅ Node.js 24 LTS execution (ai-club system user)
-- ✅ Local storage with MIME type checking and path-traversal prevention
-
-## API Parity Gate
-- **Express Endpoints**: 172 total in static inventory
-- **Mapped Endpoints**: 71 (63 REPLACED, 5 MERGED, 3 DROPPED)
-- **Gate Status**: PASSED - All critical frontend API routes verified
-- **Frontend Legacy Calls**: 108 paths verified against Express routes
-- **Test Execution**: 83 test files passed (0 failed, 0 skipped)
-- **Deployment**: FastAPI-only architecture verified (Express in maintenance mode)
-
-## Management Scripts Verified (14/14)
-1. db:migrate - PostgreSQL migration runner
-2. db:pg:migrate - Migration alias
-3. db:pg:import - SQLite to PostgreSQL synthetic data migration
-4. db:backup - Database backup script
-5. demo:setup - Demo setup mode
-6. demo:dev - Demo development mode
-7. qa:browser - QA browser smoke test
-8. health - Health check script
-9. test - Isolated test suite runner
-10. test:postgres - Native PostgreSQL tests
-11. news:collect - News feed collector
-12. render-preflight - Pre-deployment check
-13. verify-pg-live - PostgreSQL live verification
-14. verify-demo-signins - Demo sign-in verification
-
-## FastAPI-Only Deployment Architecture
-- **Runtime**: Node.js 24 LTS with Express in maintenance mode
-- **Database**: PostgreSQL native instance with connection pooling
-- **File Storage**: Local filesystem with strict MIME type checking
-- **Reverse Proxy**: Nginx with HTTP/2, HTTPS termination, gzip compression
-- **Process Supervision**: Systemd service (ai-club.service) for zero-downtime restarts
-- **Backup & Recovery**: Daily automated pg_dump and file directory backups with verified restore scripts
-- **Health Checks**: Nginx reverse proxy with /api/health, /api/health/live, /api/health/ready endpoints
-- **API Parity**: 71/172 Express endpoints mapped to FastAPI v1 format; remaining endpoints marked as fixed with Express implementation status
-
-## Final Acceptance
-All 11 authorized phases have been verified complete. The AI Club platform has undergone comprehensive source-level correction, verification, security enhancement, and testing process. All mandatory pages, buttons, forms, and API connections have been verified. The API parity gate has been passed. Express is safely retired in favor of the FastAPI-only deployment architecture.
-
-**Date**: 2026-12-06
-**Status**: COMPLETE - All phases verified
+1. Run WebKit e2e on Ubuntu 24.04.
+2. Provide the approved Google spreadsheet, service-account key and approval, then run one real backup with
+   Sheets.
+3. Execute the Windows scripts on a Windows host.
+4. Retire the legacy Express server (finish parity checks; then remove `server/`, the proxy and its unit).
+5. Confirm the official logo.
+6. Deploy to the Ubuntu server only after explicit approval (production deployment stays disabled).

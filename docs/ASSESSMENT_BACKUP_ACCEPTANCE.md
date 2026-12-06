@@ -1,70 +1,90 @@
 # Assessment and backup systems — acceptance report
 
-Date: 2026-12-06. Branch `main`. Statuses: **PASS**, **FAIL**, **BLOCKED**, **NOT TESTED**.
-Every PASS below was produced by an executed command; the evidence column names it.
+Date: 2026-12-06. Branch `main`, verified at commit `25af9dd` (GitHub Actions: all four jobs green).
+Statuses: **PASS**, **FAIL**, **BLOCKED**, **NOT TESTED**. Every PASS below was produced by a command run on
+that code; the evidence column names it. Test data is synthetic; the application database was never used for
+testing.
 
 ## 1. Assessment system
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| Super administrator sign-in, role redirect, forced first password change | PASS | `backend/tests/test_auth.py`; Playwright `auth.spec.js` (Chromium 28/28, Firefox 28/28 for the whole suite) |
-| Student management (create, import CSV/XLSX with preview, bulk actions, unique IDs, protected fields) — API | PASS | `backend/tests/accounts/*` (CI) |
-| Student / administrator management pages on the new API | NOT TESTED | being moved off the legacy API (see §5) |
-| Question banks: six types, CSV/XLSX template, import preview with invalid/duplicate rows, approval, versions, archive/restore, difficulty counts | PASS | `backend/tests/assessments/test_question_banks.py`; admin Question Banks page (vitest) |
-| Wizard: multiple banks, manual/random selection, all 8 difficulty combinations with exact counts (no substitution, approved only), equal/difficulty/per-question marks, negative marks, pass rule, schedule, eligibility, attempt limits, randomisation, results hidden by default | PASS | `test_wizard.py`, `test_admin_lifecycle.py`; wizard vitest incl. all 8 modes |
-| Six-digit access code rotating every 60 s, rate limited, never logged | PASS | real-time test `test_real_time_rotation_across_a_60_second_boundary` (run on the committed code); `test_access_codes.py` |
-| A code valid when the request arrived is honoured after server-side queueing (fairness under load) | PASS | `test_code_valid_on_arrival_is_honoured_after_server_side_queueing` |
-| Server-authoritative timer, autosave with ordering, resume after refresh, idempotent submit, auto-finalise on expiry, one attempt under concurrent starts, immutable snapshots, integrity events logged only | PASS | `test_attempts.py`; Playwright exam flow in Chromium and Firefox (wrong and live code, autosave, review mark, reload-resume, submit) at 360 px |
-| Automatic and manual evaluation, exact snapshot review, release/withhold | PASS | `test_grading.py`, `test_acceptance.py`; review page (vitest) |
-| Student result privacy: off → nothing; on but unreleased → nothing; on and released → obtained/max only | PASS | `test_acceptance.py` (all three cases enforced in API responses); result page vitest; Playwright shows "Results are not available yet" |
-| History, live monitoring (counts, last autosave, events), analytics and CSV/XLSX/PDF exports | PASS | `test_reports.py`, `test_attempts.py` monitor test, acceptance exports |
-| **Mandatory 120-question test: 50/40/30 approved, 10/10/10 at 1/2/3 marks, 8/7/6 correct → 40/60, 66.6667 %** | PASS | `test_acceptance.py::test_acceptance_40_of_60` — verified in PostgreSQL rows, admin review API, analytics, CSV, XLSX, PDF and the student result; runs in every CI build |
-| Assessment endpoints mapped from Express (59) | PASS | `docs/parity/assessments.tsv`, parity gate 0 problems |
-| Assessment pages make no legacy API calls | PASS | parity gate lists no legacy call in any assessment page |
-| Browser tests: Chromium | PASS | `scripts/dev/e2e.sh --browsers chromium` → 28 passed |
-| Browser tests: Firefox | PASS | `scripts/dev/e2e.sh --browsers firefox` → 28 passed |
-| Browser tests: WebKit | BLOCKED | Playwright WebKit cannot run on this host (EndeavourOS lacks its system libraries); the Ubuntu test image download (≈2 GB) timed out. Run `scripts/dev/e2e.sh --browsers webkit` on Ubuntu 24.04 |
+| **Mandatory acceptance test**: 120 approved questions (50 easy / 40 medium / 30 hard); assessment of 10/10/10 at 1/2/3 marks; 8/7/6 correct → **40/60 = 66.6667 %** | PASS | `tests/assessments/test_acceptance.py::test_acceptance_40_of_60` — checked in PostgreSQL rows, admin review API, analytics, CSV, XLSX, PDF and the student result; runs in every CI build |
+| Question banks: six question types, CSV/XLSX template and import preview (invalid and duplicate rows), approval workflow, versions, archive/restore, difficulty counts, only approved questions selectable | PASS | `test_question_banks.py` (7 tests) |
+| Wizard: several banks, manual or random selection, all 8 difficulty combinations with exact counts and no substitution, equal / per-difficulty / per-question marks, negative marks (never below 0), pass mark, schedule, eligibility, attempt limits, randomisation | PASS | `test_wizard.py` (22), `test_attempts.py::test_all_eight_difficulty_combinations_serve_exact_counts` (8), `test_grading.py` (3) |
+| Deadline = min(start + duration, closing time) | PASS | `test_attempts.py::test_deadline_is_min_of_duration_and_closing_time` |
+| Six-digit access code rotating every 60 s, previous code accepted only in the 10 s grace, wrong codes rate-limited, codes never logged | PASS | `test_access_codes.py` (8) + **real-time** `test_real_time_rotation_across_a_60_second_boundary` (run with `RUN_SLOW=1`, passed) |
+| A code valid when the request arrived is honoured after server-side queueing | PASS | `test_code_valid_on_arrival_is_honoured_after_server_side_queueing` |
+| One attempt under concurrent starts; resume after refresh; server-authoritative timer; ordered autosave (stale sequence ignored); autosave after the deadline rejected; auto-finalise on expiry; idempotent submit under concurrent submits; immutable question snapshots; answer keys never sent to students | PASS | `test_attempts.py` (33 tests incl. parametrised) |
+| Tab switches and other integrity events are logged only (never auto-submit) | PASS | `test_integrity_events_logged_rate_limited_and_never_submit` |
+| Coding questions graded manually; student code never executed | PASS | `test_grading.py::test_mixed_types_negative_marking_manual_evaluation_and_release`; no execution path exists in the code |
+| Result privacy: visibility off → nothing; on but not released → nothing; on and released → obtained/max only | PASS | `test_wizard.py::test_result_privacy_matrix` (4 cases), `test_reports.py::test_report_permissions_and_student_privacy` |
+| Lifecycle: duplicate, conduct again, cancel (finalises running attempts), open now, close | PASS | `test_admin_lifecycle.py` (6), `test_close_finalizes_in_progress_attempts` |
+| Live monitoring (status counts, last autosave, recent events), analytics, history, CSV/XLSX/PDF exports with formula neutralisation | PASS | `test_reports.py` (8), monitor tests in `test_attempts.py` |
+| Whole assessment backend suite | PASS | `pytest tests/assessments -m ""` with `RUN_SLOW=1` → **90 passed, 0 failed** |
+| **Browser, end to end** — administrator builds and runs an assessment; student signs in, enters the live code (a wrong code is rejected), answers, autosaves, marks for review, reloads and resumes, submits; results hidden until released | PASS | `scripts/dev/e2e.sh --browsers chromium,firefox`: `admin-assessment.spec.js`, `student-exam.spec.js`, `auth.spec.js` all passed in both browsers |
+| Browser tests: WebKit (Safari engine) | BLOCKED | Playwright WebKit needs system libraries this development host (EndeavourOS) lacks; run `scripts/dev/e2e.sh --browsers webkit` on Ubuntu 24.04 |
 
-## 2. Load and capacity
+## 2. Load and capacity (current code, including backup change tracking)
+
+Run `20261206-180034` (`tests/load/exam_load.py --stages 10,100,500`): every virtual student signs in, starts
+with the live code using two simultaneous start requests, loads 30 questions, autosaves all 30 answers and
+submits twice with the same idempotency key. Scratch database on the isolated test cluster, uvicorn 4
+workers, load generator and server on the same 12-CPU development machine.
+
+| Users | Result | Requests | Errors | autosave p95 | start p95 | submit p95 | Lost answers | Duplicate attempts |
+|---|---|---|---|---|---|---|---|---|
+| 10 | PASS | 360 | 0 % | 22 ms | 84 ms | 25 ms | 0 | 0 |
+| 100 | PASS | 3 600 | 0 % | 394 ms | 1.07 s | 344 ms | 0 | 0 |
+| **500** | **PASS** | 18 000 | **0 %** | 2.56 s | 8.13 s | 1.27 s | **0** (15 000/15 000 stored) | **0** |
+
+All 500 attempts were created exactly once, submitted and graded. Autosave p95 at 500 users rose from
+1.64 s (before change tracking) to 2.56 s; there were still no errors. The full staged history is in
+[PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md).
+
+## 3. Backup system
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| 10, 25, 50, 100, 250 concurrent students | PASS | staged run, 0 errors, 0 lost acknowledged answers, 0 duplicate attempts ([PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md)) |
-| 500 concurrent students | PASS | single-stage run: 18 000 requests, 0 errors, 15 000/15 000 answers stored, 500 attempts graded, 0 duplicates |
-| Verified capacity | **500** concurrent students on a shared 12-CPU development machine (4 workers); higher not tested |
+| Backups only when an authorised administrator clicks **Take Backup**; nothing scheduled | PASS | no backup job is registered; nightly timer removed; `test_ops_backups.py` |
+| Full and incremental (new / modified / deleted since the last successful backup) | PASS | `test_first_incremental_is_full_then_incremental_captures_changes` (exact rows, upserts and deletes) |
+| Checkpoint, versions and history in PostgreSQL; checkpoint never advances on failure; partial files removed; retry | PASS | `test_failure_never_advances_the_checkpoint_and_can_be_retried` |
+| One backup at a time; interrupted runs detected | PASS | `test_only_one_backup_runs_at_a_time`, `test_interrupted_run_is_marked_failed_by_the_next_start` |
+| Encrypted on local disk (GPG public key) | PASS | `test_encrypted_chain_is_blocked_without_the_key_and_passes_with_it` (no plaintext member data in the files) |
+| Incremental chain restorable in an isolated database | PASS | `test_chain_restores_in_an_isolated_database` (full + 2 incrementals, all counts match, scratch DB dropped); browser: full → incremental → **Test restore passed** (`admin-backup.spec.js`, Chromium and Firefox) |
+| Honest restore-test results: tampered file → failed; no restore role or no key → blocked (never "passed") | PASS | `test_tampered_file_fails_and_missing_restore_role_is_blocked`, encrypted test above |
+| `BACKUP_ENCRYPTION=required` without a key fails safely | PASS | `test_required_encryption_without_a_key_fails_safely` |
+| Dashboard: Take Backup (full/incremental), last success, new/modified/deleted counts, pending changes, progress, history, Sheets history, retry, restore test, recovery preview | PASS | `BackupsPage.test.jsx` (17), `admin-backup.spec.js` |
+| Permissions `backup:run` / `backup:recover`, audit log | PASS | `test_permissions_and_validation`, `test_ops_admin.py` matrix |
+| Migrations: fresh install and downgrade/upgrade round trip through `0011` | PASS | CI job "Alembic fresh install and downgrade/upgrade"; local round trip head → 0002 → head |
+| Development database upgraded 0009 → 0011 after a verified backup, rows preserved | PASS | `aiclub-20261206-180204-pre-migrate-0011` (isolated restore check PASSED, 73 tables) |
 
-Three defects found by load testing were fixed (pool exhaustion during the sign-in rush, correct
-codes rejected after queueing, unbounded scrypt memory) — see the performance report.
-
-## 3. Secure backup system
+## 4. Google Sheets
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| PostgreSQL + media backups with manifest, row counts, SHA-256 checksums, retention | PASS | `scripts/backup.sh`; nightly timer `ai-club-backup.timer` (02:30 IST) |
-| Encryption (GPG public key; private key never needed on the server) | PASS | encrypted backup of the development database → isolated restore with the key PASSED (65 tables, media 313 entries) |
-| Honest restore checks | PASS | without the key: integrity verified, test reported **blocked** (exit 3), admin API records `skipped/blocked`; wrong key and tampered file fail (`test_encrypted_backup_is_listed_and_restore_check_is_blocked_without_key`) |
-| Isolated restore verification (never the live database) | PASS | `test_backup_create_and_isolated_restore_check` (real-time, run on the committed code); API only ever calls `restore.sh --isolated` (test) |
-| Migration upgrade rehearsed on a restored copy, then applied | PASS | restored development backup upgraded to head with all rows preserved; development database upgraded after a verified backup (`aiclub-20261206-072925-pre-migrate-0006`) |
-| Backup history and admin dashboard (create, verify with polling, no live restore from UI) | PASS | Backup and Restore page (vitest); `/api/v1/admin/backups` tests |
-| Google Sheets sync: 5-minute incremental, daily 03:00 IST reconciliation, duplicate prevention, retries, isolation from auth/exams | PASS (mocked) | `backend/tests/sheets/*` (11 tests with a mocked Google API) |
-| Never syncs passwords, hashes, tokens, answers, access codes or credentials | PASS | forbidden-column guard test; test that a real password hash never reaches the request body |
-| Real Google Sheets synchronisation | BLOCKED | needs a private institution-approved spreadsheet, a service-account key file and approval; disabled by default (`GOOGLE_SHEETS_ENABLED=false`). Setup: [GOOGLE_SHEETS_SYNC.md](GOOGLE_SHEETS_SYNC.md) |
+| Separate Students, Administrators and Student Groups worksheets keyed by immutable UUIDs; spreadsheet URL/ID, worksheet names and key path from the environment | PASS (mocked) | `tests/sheets/test_sheets_sync.py` (first sync of all three worksheets, change-only follow-ups, role change moves the row, group changes) |
+| First backup syncs everything, later backups send only changes; no scheduled sync | PASS (mocked) | `test_backup_step.py::test_backup_syncs_sheets_first_in_full_then_changes` |
+| A Sheets failure never fails the backup; retry | PASS (mocked) | `test_sheets_failure_never_fails_the_backup_and_can_be_retried` |
+| Never sends passwords, hashes, tokens, answers, access codes or credentials | PASS | forbidden-column guard; real password hash never in a request |
+| Controlled recovery with preview and conflicts; administrator privileges never restored automatically; super administrator never touched | PASS | `test_recovery.py` (11 tests) |
+| **Real Google spreadsheet** | BLOCKED | needs the institution-approved private spreadsheet, a service-account key file and written approval; disabled by default. Setup: [GOOGLE_SHEETS_SYNC.md](GOOGLE_SHEETS_SYNC.md) |
 
-## 4. Quality gates (latest commit at the time of writing)
+## 5. Quality gates at `25af9dd`
 
-- Backend: ruff clean; pytest 248 passed (non-slow) + 2 real-time tests passed.
-- Frontend: lint clean, vitest 132 passed, production build, `npm audit` 0 vulnerabilities.
-- Legacy Express suite: 78 passed (until it is retired).
-- GitHub Actions: frontend, backend, legacy and shell-script jobs all green.
+- Backend: ruff clean; pytest **319 passed** (non-slow) + real-time tests passed.
+- Frontend: oxlint clean; vitest **225 passed**; production build OK; `npm audit` 0 vulnerabilities.
+- Python dependencies: `pip-audit` — no known vulnerabilities.
+- Legacy Express (until retired): 78 tests passed; `npm audit --omit=dev` reports 6 **moderate** issues in
+  `glob` (through `archiver`), below the CI threshold; removed with Express.
+- Browser e2e: Chromium and Firefox — 128 runs, all passed (one Firefox page crash during an accessibility
+  scan of /gallery was a browser crash under memory pressure; the spec passed when rerun).
+- GitHub Actions on `25af9dd`: frontend, backend, legacy and shell-script jobs green.
 
-## 5. Open items for this milestone
+## 6. Still open (outside this milestone, or needing the institution)
 
-- Student, administrator-account, roles, audit-log, settings, media and system-health pages still call
-  the legacy API; they are being moved to `/api/v1` now.
-- WebKit browser run (needs Ubuntu or a faster download).
-- Real Google Sheets credentials and institutional approval.
-
-## Configuration still needed from the institution
-
-1. A GPG key pair for backups (public key on the server, private key kept offline) — [DEPLOYMENT.md](DEPLOYMENT.md#encrypted-backups).
-2. A private Google spreadsheet shared with a service account, the key file, and written approval.
+1. WebKit run on Ubuntu 24.04.
+2. Real Google Sheets: spreadsheet, service-account key and approval.
+3. Windows: the PowerShell scripts parse cleanly (PowerShell 7) but have not been executed on a Windows host.
+4. Retiring the legacy Express server after the remaining parity checks.
+5. Official logo confirmation.

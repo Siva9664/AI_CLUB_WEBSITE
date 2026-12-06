@@ -26,7 +26,23 @@ of free memory and is aborted below 300 MB.
 
 ## Results
 
-### Final configuration (`DB_POOL_SIZE=15`, `DB_MAX_OVERFLOW=15`, `DB_POOL_TIMEOUT_SECONDS=30`)
+### Latest run — current code with backup change tracking (`20261206-180034`)
+
+Migration `0008` added a change-log trigger to every application table (including `assessment_answers`), so
+every autosave now writes one more row. The test was repeated on that code:
+
+| Users | Result | Requests | Req/s | Errors | autosave p95 | start p95 | submit p95 | CPU avg/max | RSS max | DB conns max | Lost answers | Duplicate attempts |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 10 | PASS | 360 | 360 | 0 % | 22 ms | 84 ms | 25 ms | — | — | — | 0 | 0 |
+| 100 | PASS | 3 600 | 296 | 0 % | 394 ms | 1.07 s | 344 ms | 295/455 % | 894 MB | 106 | 0 | 0 |
+| **500** | **PASS** | 18 000 | 276 | 0 % | 2.56 s | 8.13 s | 1.27 s | 340/915 % | 1 165 MB | 121 | 0 | 0 |
+
+500 students: every attempt created once, 15 000/15 000 acknowledged answers stored, all submitted and graded.
+Autosave p95 went from 1.64 s to 2.56 s with change tracking; there were still no errors.
+
+### Earlier runs (before change tracking)
+
+#### Final configuration (`DB_POOL_SIZE=15`, `DB_MAX_OVERFLOW=15`, `DB_POOL_TIMEOUT_SECONDS=30`)
 
 Staged run `20261206-125948`:
 
