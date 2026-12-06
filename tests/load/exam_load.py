@@ -69,6 +69,7 @@ class Stats:
     def __init__(self) -> None:
         self.latency: dict[str, list[float]] = {}
         self.errors: dict[str, int] = {}
+        self.retries: dict[str, int] = {}
         self.error_samples: list[str] = []
 
     def add(self, kind: str, seconds: float, ok: bool, detail: str = "") -> None:
@@ -79,13 +80,27 @@ class Stats:
                 self.error_samples.append(f"{kind}: {detail[:200]}")
 
 
-async def timed(stats: Stats, kind: str, coro, expect=(200, 201)):
+BUSY = (429, 503)
+CLIENT_ATTEMPTS, CLIENT_MAX_WAIT = 5, 8.0
+
+
+async def timed(stats: Stats, kind: str, make, expect=(200, 201)):
+    """Sends ``make()`` like the browser does: a busy answer (503 SERVER_BUSY or a proxy 429) is retried after
+    Retry-After (or 1, 2, 4 s) with jitter, up to five attempts. Retries are counted separately; only a request
+    that still fails counts as an error. Latency covers the whole exchange, waits included."""
     started = time.perf_counter()
-    try:
-        response = await coro
-    except Exception as exc:  # network errors count as failures
-        stats.add(kind, time.perf_counter() - started, False, repr(exc))
-        return None
+    for attempt in range(1, CLIENT_ATTEMPTS + 1):
+        try:
+            response = await make()
+        except Exception as exc:  # network errors count as failures
+            stats.add(kind, time.perf_counter() - started, False, repr(exc))
+            return None
+        hinted = float(response.headers.get("Retry-After") or 2 ** (attempt - 1))
+        if response.status_code in BUSY and attempt < CLIENT_ATTEMPTS and hinted <= CLIENT_MAX_WAIT:
+            stats.retries[kind] = stats.retries.get(kind, 0) + 1
+            await asyncio.sleep(hinted * random.uniform(0.75, 1.25))  # noqa: S311 - jitter, not security sensitive
+            continue
+        break
     ok = response.status_code in expect
     stats.add(kind, time.perf_counter() - started, ok, f"{response.status_code} {response.text}")
     return response if ok else None
@@ -185,13 +200,13 @@ async def student_session(base: str, member_id: str, assessment_id: str, code_bo
     session = Session(base)
     try:
         await session.prepare()
-        if not await timed(stats, "login", session.send("POST", "/api/v1/auth/login", json={"identifier": member_id, "password": PASSWORD})):
+        if not await timed(stats, "login", lambda: session.send("POST", "/api/v1/auth/login", json={"identifier": member_id, "password": PASSWORD})):
             return
         start_url = f"/api/v1/student/assessments/{assessment_id}/start"
         # Two concurrent start requests (double click / two tabs) must yield one attempt.
         first, second = await asyncio.gather(
-            timed(stats, "start", session.send("POST", start_url, json={"access_code": code_box["code"]})),
-            timed(stats, "start", session.send("POST", start_url, json={"access_code": code_box["code"]})),
+            timed(stats, "start", lambda: session.send("POST", start_url, json={"access_code": code_box["code"]})),
+            timed(stats, "start", lambda: session.send("POST", start_url, json={"access_code": code_box["code"]})),
         )
         ids = {r.json()["attempt_id"] for r in (first, second) if r is not None}
         if not ids:
@@ -200,7 +215,7 @@ async def student_session(base: str, member_id: str, assessment_id: str, code_bo
             stats.add("duplicate_attempt", 0, False, f"{member_id}: {ids}")
             return
         attempt_id = ids.pop()
-        attempt = await timed(stats, "load_attempt", session.send("GET", f"/api/v1/student/attempts/{attempt_id}"))
+        attempt = await timed(stats, "load_attempt", lambda: session.send("GET", f"/api/v1/student/attempts/{attempt_id}"))
         if attempt is None:
             return
         questions = attempt.json()["questions"]
@@ -210,7 +225,7 @@ async def student_session(base: str, member_id: str, assessment_id: str, code_bo
             response = await timed(
                 stats,
                 "autosave",
-                session.send(
+                lambda question=question, option=option, seq=seq: session.send(
                     "PUT",
                     f"/api/v1/student/attempts/{attempt_id}/answers/{question['id']}",
                     json={"response": {"option_id": option}, "client_seq": seq},
@@ -221,8 +236,8 @@ async def student_session(base: str, member_id: str, assessment_id: str, code_bo
         ack[attempt_id] = saved
         key = str(uuid.uuid4())
         submit_url = f"/api/v1/student/attempts/{attempt_id}/submit"
-        await timed(stats, "submit", session.send("POST", submit_url, headers={"Idempotency-Key": key}))
-        await timed(stats, "submit_retry", session.send("POST", submit_url, headers={"Idempotency-Key": key}))
+        await timed(stats, "submit", lambda: session.send("POST", submit_url, headers={"Idempotency-Key": key}))
+        await timed(stats, "submit_retry", lambda: session.send("POST", submit_url, headers={"Idempotency-Key": key}))
     finally:
         await session.close()
 
@@ -380,6 +395,7 @@ async def run_stage(base: str, admin: Session, users: int, members: list[str], q
         "throughput_rps": round(requests / elapsed, 1) if elapsed else 0,
         "error_rate_pct": round(errors / requests * 100, 3) if requests else 0,
         "errors": stats.errors,
+        "client_retries": stats.retries,
         "error_samples": stats.error_samples,
         "latency_ms": {
             k: {
@@ -423,12 +439,14 @@ def write_summary(out: Path, results: dict) -> None:
         f"# Examination load test — {results['started_at']}",
         "",
         f"Host: {results['host']['cpus']} CPUs, {results['host']['mem_gb']} GB RAM (load generator and server on the same machine).",
-        f"Server: uvicorn, {results['workers']} workers, PostgreSQL {results['postgres']} (isolated test cluster).",
+        f"Server: uvicorn, {results['workers']} workers, PostgreSQL {results['postgres']} (isolated test cluster)"
+        + (f"; API and database pinned to {len(results['server_cpus'])} CPUs {results['server_cpus']}." if results.get("server_cpus") else "."),
+        "Clients retry 503/429 like the exam page (Retry-After or 1, 2, 4 s, five attempts); a request counts as an error only if it still fails.",
         f"Session: login, double start, load attempt, {results['questions']} autosaves, submit twice (idempotent).",
         "",
         "| Users | Result | Duration s | Requests | Req/s | Errors % | autosave p95 ms | start p95 ms | submit p95 ms | "
-        "CPU avg/max % | RSS max MB | DB conns max | Lock waits max | Lost answers | Duplicate attempts |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "CPU avg/max % | RSS max MB | DB conns max | Lock waits max | Lost answers | Duplicate attempts | Client retries |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for s in results["stages"]:
         lat, srv, v = s["latency_ms"], s["server"], s["verification"]
@@ -436,7 +454,8 @@ def write_summary(out: Path, results: dict) -> None:
             f"| {s['users']} | {'PASS' if passed(s) else 'FAIL'} | {s['duration_s']} | {s['requests']} | {s['throughput_rps']} | "
             f"{s['error_rate_pct']} | {lat.get('autosave', {}).get('p95', '—')} | {lat.get('start', {}).get('p95', '—')} | "
             f"{lat.get('submit', {}).get('p95', '—')} | {srv['cpu_pct_avg']}/{srv['cpu_pct_max']} | {srv['rss_mb_max']} | "
-            f"{srv['db_connections_max']} | {srv['lock_waits_max']} | {v['lost_acknowledged_answers']} | {v['duplicate_attempts']} |"
+            f"{srv['db_connections_max']} | {srv['lock_waits_max']} | {v['lost_acknowledged_answers']} | {v['duplicate_attempts']} | "
+            f"{sum(s.get('client_retries', {}).values())} |"
         )
     if results.get("stopped"):
         lines += ["", f"Stopped early: {results['stopped']}"]
@@ -450,7 +469,13 @@ async def main() -> int:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--questions", type=int, default=30)
     parser.add_argument("--keep-db", action="store_true")
+    parser.add_argument(
+        "--server-cpus",
+        default="",
+        help="emulate a smaller server: run the API and new PostgreSQL backends only on these CPUs, e.g. 0,1",
+    )
     args = parser.parse_args()
+    server_cpus = {int(cpu) for cpu in args.server_cpus.split(",") if cpu.strip()}
     stages = [int(s) for s in args.stages.split(",")]
 
     admin_url = env_file_value(ROOT / ".local-runtime/pg-test/test.env", "TEST_DATABASE_ADMIN_URL")
@@ -464,6 +489,7 @@ async def main() -> int:
     out = ROOT / ".local-runtime/load" / datetime.now().strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True)
     server = None
+    postmaster_affinity = None
     try:
         env = {
             **os.environ,
@@ -481,8 +507,15 @@ async def main() -> int:
         subprocess.run([uv, "run", "--quiet", "alembic", "upgrade", "head"], cwd=BACKEND, env=env, check=True)  # noqa: S603
         admin_member, members = seed_users(db_url, sum(stages))
         port = free_port()
+        pinned = ["taskset", "-c", ",".join(map(str, sorted(server_cpus)))] if server_cpus else []
+        if server_cpus:
+            # New PostgreSQL backends inherit the postmaster's CPU affinity; restored in the finally block.
+            postmaster = int((ROOT / ".local-runtime/pg-test/data/postmaster.pid").read_text().split()[0])
+            postmaster_affinity = (postmaster, os.sched_getaffinity(postmaster))
+            os.sched_setaffinity(postmaster, server_cpus)
         server = subprocess.Popen(  # noqa: S603
             [
+                *pinned,
                 uv,
                 "run",
                 "--quiet",
@@ -521,6 +554,7 @@ async def main() -> int:
         results = {
             "started_at": datetime.now().isoformat(timespec="seconds"),
             "workers": args.workers,
+            "server_cpus": sorted(server_cpus) or None,
             "questions": args.questions,
             "postgres": postgres_version,
             "host": {"cpus": os.cpu_count(), "mem_gb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)},
@@ -560,6 +594,8 @@ async def main() -> int:
         if server is not None:
             os.killpg(server.pid, signal.SIGTERM)
             server.wait(timeout=30)
+        if postmaster_affinity:
+            os.sched_setaffinity(*postmaster_affinity)
         if not args.keep_db:
             with psycopg.connect(admin_url, autocommit=True) as conn:
                 for _ in range(30):  # wait for the stopped server's connections to close

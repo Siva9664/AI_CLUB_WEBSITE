@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiV1, clearCsrfToken, safeRedirect } from '../lib/apiV1';
 import { workspacePath } from '../lib/auth-routing';
+import { retryBusy } from '../lib/retry';
 import { AuthContext } from './auth-context';
 
 // A temporary network error must not be confused with a signed-out session.
@@ -50,7 +51,9 @@ export function AuthProvider({ children }) {
 
   const signIn = useCallback(async (identifier, password, remember = true) => {
     try {
-      const data = await apiV1('/auth/login', { method: 'POST', body: { identifier, password, remember } });
+      // A busy server (503) or a dropped connection is retried; a 429 is this account's sign-in delay and is shown.
+      const data = await retryBusy(() => apiV1('/auth/login', { method: 'POST', body: { identifier, password, remember } }),
+        { retryOn: (error) => error?.status === 503 || error?.status === 0 });
       setConnectionError('');
       setSessionExpired(false);
       setSession(data.user);
