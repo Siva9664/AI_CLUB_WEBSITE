@@ -95,8 +95,12 @@ failure and are sandboxed (`ProtectSystem=strict`, `NoNewPrivileges`, write acce
 
 ## 4. Backups and restore
 
-- `ai-club-backup.timer` runs `scripts/backup.sh --label nightly` at 02:30 IST: `pg_dump` (custom format),
-  per-table row counts, media archive, `SHA256SUMS` and a manifest.
+- Backups are taken **only** when an authorised administrator clicks **Take Backup** on the admin
+  Backup and Restore page (full or incremental; see [BACKUP_SYSTEM.md](BACKUP_SYSTEM.md)). There is no
+  scheduled backup.
+- `scripts/backup.sh` is an operator tool (used by `deploy.sh` for its pre-deploy safety backup): `pg_dump`
+  (custom format), per-table row counts, media archive, `SHA256SUMS` and a manifest. It does not change the
+  application's backup checkpoint.
 - Verify a backup without touching the live database:
   `scripts/restore.sh /srv/ai-club/backups/<backup>` (restores into a scratch database, compares row counts
   with the manifest, drops the scratch database).

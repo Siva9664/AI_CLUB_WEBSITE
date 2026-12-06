@@ -146,11 +146,16 @@ ENV
   fi
 
   log "Installing systemd units"
-  for unit in "${REPO_ROOT}"/deploy/systemd/*.service "${REPO_ROOT}"/deploy/systemd/*.timer "${REPO_ROOT}"/deploy/systemd/*.target; do
+  for unit in "${REPO_ROOT}"/deploy/systemd/*.service "${REPO_ROOT}"/deploy/systemd/*.target; do
     run install -m 644 "${unit}" "/etc/systemd/system/$(basename "${unit}")"
   done
+  # Backups are taken only from the admin Backup and Restore page; remove the old nightly timer if present.
+  if [[ -f /etc/systemd/system/ai-club-backup.timer ]]; then
+    run systemctl disable --now ai-club-backup.timer
+    run rm -f /etc/systemd/system/ai-club-backup.timer /etc/systemd/system/ai-club-backup.service
+  fi
   run systemctl daemon-reload
-  run systemctl enable ai-club.target ai-club-api.service ai-club-worker.service ai-club-legacy.service ai-club-backup.timer
+  run systemctl enable ai-club.target ai-club-api.service ai-club-worker.service ai-club-legacy.service
 
   log "Installing Nginx site"
   local site=/etc/nginx/sites-available/ai-club.conf template

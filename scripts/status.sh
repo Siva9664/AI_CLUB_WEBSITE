@@ -5,7 +5,7 @@ source "$(dirname "$0")/lib/common.sh"
 mode="$(detect_mode)"
 log "Mode: ${mode}"
 if [[ "${mode}" == "prod" ]]; then
-  for unit in "${PROD_UNITS[@]}" ai-club-backup.timer nginx.service postgresql.service; do
+  for unit in "${PROD_UNITS[@]}" nginx.service postgresql.service; do
     printf '  %-28s %s\n' "${unit}" "$(systemctl is-active "${unit}" 2>/dev/null || true)"
   done
   printf '  %-28s %s\n' "release" "$(readlink -f "${CURRENT_LINK}" 2>/dev/null || echo none)"
