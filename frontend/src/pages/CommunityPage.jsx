@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Plus,Search,ShieldCheck,MessagesSquare,ArrowUpRight,LockKeyhole } from 'lucide-react';
 import DashboardShell from '../components/DashboardShell';
 import { useAuth } from '../context/useAuth';
-import { hasPermission,PERMISSIONS } from '../../../shared/permissions';
+import { hasPermission, P } from '../lib/permissions';
 import { PostCard,PostEditor } from '../components/CommunityComponents';
 import { communityApi,COMMUNITY_TAGS } from '../lib/community';
 import './Community.css';
@@ -16,7 +16,7 @@ export default function CommunityPage(){
  const filter=new URLSearchParams({sort,...(tag?{tag}:{}),...(query?{q:query}:{})}).toString();
  const key=filter+':'+version;
  const data=result?.key===key?result:null;
- const canModerate=hasPermission(session,PERMISSIONS.MODERATE_COMMUNITY);
+ const canModerate=hasPermission(session,P.MODERATE);
  useEffect(()=>{
   const controller=new AbortController();
   communityApi('/community/posts?'+filter,{signal:controller.signal}).then(value=>setResult({...value,key}))

@@ -43,7 +43,7 @@ const PortalShell = lazy(() => import('./portal/PortalShell'));
 // Existing portal pages (some still on legacy /api endpoints, rendered inside the new PortalShell).
 const CommunityPage = lazy(() => import('./pages/CommunityPage'));
 const CommunityPostPage = lazy(() => import('./pages/CommunityPostPage'));
-const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
+const NotificationsAdminPage = lazy(() => import('./portal/admin/NotificationsAdminPage'));
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
 const SystemHealthPage = lazy(() => import('./portal/admin/SystemHealthPage'));
 const AuditLogsPage = lazy(() => import('./portal/admin/AuditLogsPage'));
@@ -165,7 +165,7 @@ export function AppRoutes() {
         <Route path="/admin/moderation" element={admin('/admin/moderation', <AdminModerationPage />)} />
         <Route path="/admin/community" element={admin('/admin/moderation', <CommunityPage />, [P.MODERATE])} />
         <Route path="/admin/community/posts/:postId" element={admin('/admin/moderation', <CommunityPostPage />, [P.MODERATE])} />
-        <Route path="/admin/notifications" element={admin('/admin/notifications', <NotificationsPage />)} />
+        <Route path="/admin/notifications" element={admin('/admin/notifications', <NotificationsAdminPage />)} />
         <Route path="/admin/inbox" element={admin('/admin/inbox', <InboxPage />)} />
         <Route path="/admin/accounts" element={admin('/admin/accounts', <StaffAccountsPage />)} />
         <Route path="/admin/roles" element={admin('/admin/roles', <RolesPage />)} />

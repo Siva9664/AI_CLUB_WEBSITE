@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiV1, clearCsrfToken, safeRedirect } from '../lib/apiV1';
-import { clearClientCsrfToken } from '../lib/api';
 import { workspacePath } from '../lib/auth-routing';
 import { AuthContext } from './auth-context';
 
@@ -63,7 +62,7 @@ export function AuthProvider({ children }) {
   const signOut = useCallback(async () => {
     try { await apiV1('/auth/logout', { method: 'POST' }); }
     catch { /* the session is cleared locally either way */ }
-    finally { clearCsrfToken(); clearClientCsrfToken(); setSession(null); }
+    finally { clearCsrfToken(); setSession(null); }
   }, []);
 
   const changePassword = useCallback(async (currentPassword, newPassword) => {
@@ -71,7 +70,7 @@ export function AuthProvider({ children }) {
       const data = await apiV1('/auth/change-password', { method: 'POST', body: { currentPassword, newPassword } });
       // The server rotates the session; refresh the CSRF pairing and the user.
       clearCsrfToken();
-      clearClientCsrfToken();
+     
       const user = await refreshSession();
       if (!user) return { ok: false, message: 'Password updated. Sign in again to continue.' };
       return { ok: true, user, redirect: safeRedirect(data?.redirect, workspacePath(user)) };

@@ -5,14 +5,14 @@ import DashboardShell from '../components/DashboardShell';
 import {analyticsAllowed} from '../lib/analytics-access';
 import { v1 } from '../lib/apiV1';
 import { useAuth } from '../context/useAuth';
-import { hasPermission,PERMISSIONS } from '../../../shared/permissions';
+import { hasPermission, P } from '../lib/permissions';
 import { PageHead,StateMessage } from './StudentDashboardPage';
 
 export default function AdminDashboardPage() {
   const { session } = useAuth();
   const [overview,setOverview] = useState(null);
   const [error,setError] = useState('');
-  const canManage = hasPermission(session,PERMISSIONS.MANAGE_STUDENTS);
+  const canManage = hasPermission(session,P.STUDENTS);
   useEffect(() => {
     let active = true;
     v1.get('/admin/dashboard').then(data => { if (active) setOverview(data); }).catch(cause => { if (active) setError(cause.message); });

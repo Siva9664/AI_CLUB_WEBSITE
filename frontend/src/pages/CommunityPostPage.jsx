@@ -6,13 +6,13 @@ import { PostCard,PostEditor } from '../components/CommunityComponents';
 import { communityApi,communityPath } from '../lib/community';
 import { CommentComposer,CommentThread } from '../components/CommunityComments';
 import { useAuth } from '../context/useAuth';
-import { hasPermission,PERMISSIONS } from '../../../shared/permissions';
+import { hasPermission, P } from '../lib/permissions';
 import './Community.css';
 
 export default function CommunityPostPage(){
  const {postId}=useParams(),[params]=useSearchParams(),{session}=useAuth(),navigate=useNavigate();
  const [post,setPost]=useState(null),[error,setError]=useState(''),[version,setVersion]=useState(0),[editor,setEditor]=useState(null);
- const canModerate=hasPermission(session,PERMISSIONS.MODERATE_COMMUNITY),review=canModerate&&params.get('review')==='1';
+ const canModerate=hasPermission(session,P.MODERATE),review=canModerate&&params.get('review')==='1';
  useEffect(()=>{
   const controller=new AbortController();
   communityApi((review?'/admin/community':'/community')+'/posts/'+postId,{signal:controller.signal}).then(data=>{setPost(data.post);setError('');}).catch(cause=>{if(!controller.signal.aborted){setError(cause.message);setPost(null);}});
