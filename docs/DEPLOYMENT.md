@@ -89,6 +89,36 @@ prune old releases.
 
 Schedule deployments outside examination windows.
 
+### Safe migration order
+
+`deploy.sh` always applies database migrations in this order, and changes must be written to fit it:
+
+1. **Backup first.** The pre-deploy backup is taken before anything changes; the deploy stops if it fails.
+2. **Migrate while the old code is still running.** `alembic upgrade head` runs from the new release
+   *before* `current` is switched, so for a short time the **previous** code runs against the **new**
+   schema. Every migration must therefore be backward compatible ("expand"): add tables, nullable columns or
+   columns with defaults, and indexes; never rename or drop something the previous release still reads.
+3. **Switch the code, restart, health check.** On a failed health check the code is rolled back
+   automatically; the schema stays migrated, which is safe because of rule 2.
+4. **Remove old structures one release later ("contract").** Dropping or renaming a column or table happens
+   in a later release, after no deployed or rollback-candidate release uses it.
+
+Further rules:
+
+- Never run `alembic upgrade` by hand while a deploy is running, and never run two deploys at once.
+- Migrations are numbered (`0001` … `0012`) and applied strictly in order; never edit one that has been
+  released — add a new one.
+- Index builds lock writes to their table while they run. The current tables are small, so this takes well
+  under a second; for a table with millions of rows use `CREATE INDEX CONCURRENTLY` in its own migration.
+- Rolling back **code** past a migration is safe for expand-only migrations. To undo a migration itself,
+  restore the `pre-deploy` backup (see section 4); `alembic downgrade` exists for the newer revisions but
+  is meant for development, and the baseline (`0001`) cannot be downgraded.
+- Before the first production deploy of a release, run its migrations against a restored copy of the
+  production backup (`scripts/restore.sh` creates an isolated scratch database) and check the row counts.
+
+Release 2.0.0 adds migration `0012` (a column with a default on `rate_limit_counters` and foreign-key
+indexes): additive only, safe with the previous release running.
+
 ### First administrator (new installations)
 
 A new database has no accounts. After the first deployment, create the first super administrator once; the
