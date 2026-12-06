@@ -5,7 +5,7 @@ import { apiV1 } from '../../../lib/apiV1';
 import { Badge, Button, ErrorState, LoadingState, Modal, Select, Textarea, cx } from '../../../ui';
 import ExamShell from '../../ExamShell';
 import { clockOffset, formatCountdown, remainingSeconds } from '../assessment-state';
-import { answersFromView, draftsToRestore, highestClientSeq, paletteCounts, paletteState, responseFor, SUBMISSION_REASON, TEXT_LIMITS, toggleOption, TYPE_LABEL } from './exam-model';
+import { answersFromView, draftsToRestore, highestClientSeq, paletteCounts, paletteState, responseFor, retryBusy, SUBMISSION_REASON, TEXT_LIMITS, toggleOption, TYPE_LABEL } from './exam-model';
 import { AnswerSaver, clearDrafts, EventLog, readDrafts, removeDraft, submitKey, writeDraft } from './exam-session';
 
 const EMPTY = { response: null, flagged: false };
@@ -171,7 +171,7 @@ export default function ExamPage() {
   // Load (and resume after a refresh): the server copy plus any newer local drafts.
   useEffect(() => {
     let active = true;
-    apiV1(base).then((data) => {
+    retryBusy(() => apiV1(base), { attempts: 5 }).then((data) => {
       if (!active) return;
       const receivedAt = Date.now();
       const delta = clockOffset(data.server_now, receivedAt);
@@ -251,7 +251,7 @@ export default function ExamPage() {
     (async () => {
       await saverRef.current?.flushAll().catch(() => {});
       try {
-        const data = await apiV1(base);
+        const data = await retryBusy(() => apiV1(base));
         setView(data);
       } catch { /* the server settles the attempt regardless */ }
       clearDrafts(attemptId);
@@ -300,7 +300,10 @@ export default function ExamPage() {
     }
     try {
       await logRef.current?.flush();
-      await apiV1(`${base}/submit`, { method: 'POST', headers: { 'Idempotency-Key': submitKey(attemptId) } });
+      // Safe to repeat: the Idempotency-Key makes a retried submit return the first result.
+      await retryBusy(() => apiV1(`${base}/submit`, { method: 'POST', headers: { 'Idempotency-Key': submitKey(attemptId) } }),
+        { attempts: 5, onWait: () => setSubmitError('The server is busy. Retrying your submission…') });
+      setSubmitError('');
       clearDrafts(attemptId);
       navigate(`${base}/result`, { replace: true, state: { submitted: true } });
     } catch (error) {

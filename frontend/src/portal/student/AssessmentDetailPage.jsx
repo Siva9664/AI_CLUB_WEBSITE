@@ -8,7 +8,7 @@ import { Badge, Button, Card, ErrorState, Input, Skeleton } from '../../ui';
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
 import { assessmentStatus } from './assessment-state';
-import { SUBMISSION_REASON } from './exam/exam-model';
+import { retryBusy, SUBMISSION_REASON } from './exam/exam-model';
 
 const ATTEMPT_STATUS = { in_progress: ['In progress', 'warning'], submitted: ['Submitted', 'success'] };
 
@@ -24,7 +24,8 @@ function StartForm({ item }) {
     setBusy(true);
     setError('');
     try {
-      const data = await apiV1(`/student/assessments/${encodeURIComponent(item.id)}/start`, { method: 'POST', body: { access_code: value } });
+      // Safe to repeat: starting again resumes the attempt the first request may already have created.
+      const data = await retryBusy(() => apiV1(`/student/assessments/${encodeURIComponent(item.id)}/start`, { method: 'POST', body: { access_code: value } }));
       navigate(`/student/attempts/${encodeURIComponent(data.attempt_id || data.attempt?.id)}`);
     } catch (failure) {
       setBusy(false);

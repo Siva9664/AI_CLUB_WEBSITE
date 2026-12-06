@@ -110,6 +110,22 @@ describe('exam screen', () => {
     expect(submit.headers['Idempotency-Key']).toMatch(/.{8,}/);
   });
 
+  it('retries a submit that met a busy server (503), with the same idempotency key', async () => {
+    let tries = 0;
+    const { calls } = setup({
+      'POST /api/v1/student/attempts/a1/submit': () => (++tries === 1
+        ? jsonResponse({ error: 'The server is busy.', code: 'SERVER_BUSY' }, 503, { 'Retry-After': '1' })
+        : jsonResponse({ id: 'a1', status: 'submitted', submitted_at: '2026-03-01T10:05:00Z' })),
+    });
+    await screen.findByText('What does AI stand for?');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Submit now' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/student/attempts/a1/result'), { timeout: 4000 });
+    const submits = calls.filter((call) => call.path.endsWith('/submit'));
+    expect(submits).toHaveLength(2);
+    expect(submits[1].headers['Idempotency-Key']).toBe(submits[0].headers['Idempotency-Key']);
+  });
+
   it('resumes after a refresh, restoring a newer unsaved local answer', async () => {
     localStorage.setItem('aiclub-exam-draft:a1', JSON.stringify({ q2: { response: { text: 'Computer vision' }, flagged: false, at: Date.now() } }));
     const { calls } = setup();
