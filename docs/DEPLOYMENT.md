@@ -105,6 +105,35 @@ failure and are sandboxed (`ProtectSystem=strict`, `NoNewPrivileges`, write acce
 
 Copy backups off the server regularly; a backup on the same disk does not protect against disk loss.
 
+### Encrypted backups
+
+Backups are encrypted with a GPG **public** key, so a copied backup is useless without the private key,
+which never needs to be on the server.
+
+1. On a trusted computer (not the server), create the key pair and export the public half:
+   ```bash
+   gpg --quick-gen-key "SIET AI Club backups" ed25519 cert never
+   gpg --quick-add-key <FINGERPRINT> cv25519 encr never
+   gpg --armor --export <FINGERPRINT> > backup-public-key.asc
+   gpg --armor --export-secret-keys <FINGERPRINT> > backup-secret-key.asc   # keep offline, e.g. two USB drives
+   ```
+2. Install the public key on the server and require encryption:
+   ```bash
+   sudo install -m 640 -o root -g aiclub backup-public-key.asc /etc/ai-club/backup-public-key.asc
+   # in /etc/ai-club/production.env
+   BACKUP_GPG_RECIPIENT_FILE=/etc/ai-club/backup-public-key.asc
+   BACKUP_ENCRYPTION=required
+   ```
+   From then on `db.dump.gpg` and `media.tar.gz.gpg` replace the plaintext files; `SHA256SUMS` covers the
+   encrypted files and `manifest.json` records the key fingerprint.
+3. Restore checks: without the private key, `scripts/restore.sh` (and **Verify** in the admin Backup page)
+   checks the checksums and the encrypted packet structure and reports the restore test as **blocked**
+   (exit status 3). To run full isolated restore tests on the server, also install the secret key
+   (`BACKUP_GPG_SECRET_KEY_FILE`, mode 600, plus `BACKUP_GPG_PASSPHRASE_FILE` if it has a passphrase) —
+   a trade-off: whoever can read that file can decrypt backups.
+4. Restoring a backup on another machine: copy the backup directory and run
+   `BACKUP_GPG_SECRET_KEY_FILE=backup-secret-key.asc scripts/restore.sh <dir>`.
+
 ## 5. Roll back
 
 ```bash

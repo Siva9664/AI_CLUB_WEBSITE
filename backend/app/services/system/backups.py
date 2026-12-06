@@ -39,11 +39,19 @@ def backup_root() -> Path:
     return Path.home() / "aiclub-backups"
 
 
+DUMP_FILES = ("db.dump", "db.dump.gpg")
+BLOCKED_EXIT = 3  # restore.sh: encrypted backup, decryption key not available
+
+
+def _has_dump(path: Path) -> bool:
+    return any((path / name).is_file() for name in DUMP_FILES)
+
+
 def resolve(name: str) -> Path:
     if not NAME_RE.match(name or ""):
         raise fail(404, "Backup not found.", "NOT_FOUND")
     path = (backup_root() / name).resolve()
-    if path.parent != backup_root().resolve() or not (path / "db.dump").is_file():
+    if path.parent != backup_root().resolve() or not _has_dump(path):
         raise fail(404, "Backup not found.", "NOT_FOUND")
     return path
 
@@ -57,7 +65,8 @@ def _describe(path: Path) -> dict:
     files = {item.name: item.stat().st_size for item in path.iterdir() if item.is_file()}
     return {"name": path.name, "created_at": manifest.get("created_at"), "label": manifest.get("label"),
             "alembic_version": manifest.get("alembic_version"), "code": manifest.get("code"),
-            "has_media": "media.tar.gz" in files, "has_checksums": "SHA256SUMS" in files, "complete": "manifest.json" in files,
+            "has_media": "media.tar.gz" in files or "media.tar.gz.gpg" in files, "has_checksums": "SHA256SUMS" in files,
+            "complete": "manifest.json" in files, "encrypted": "db.dump.gpg" in files,
             "size_bytes": sum(files.values()), "files": sorted(files)}
 
 
@@ -65,7 +74,7 @@ def list_backups() -> list[dict]:
     root = backup_root()
     if not root.is_dir():
         return []
-    found = [path for path in root.iterdir() if path.is_dir() and NAME_RE.match(path.name) and (path / "db.dump").is_file()]
+    found = [path for path in root.iterdir() if path.is_dir() and NAME_RE.match(path.name) and _has_dump(path)]
     return [_describe(path) for path in sorted(found, key=lambda item: item.name, reverse=True)]
 
 
@@ -95,6 +104,11 @@ async def _run(run_id: str, args: list[str]) -> None:
             text = output.decode(errors="replace")
             status = "succeeded" if process.returncode == 0 else "failed"
             detail = {"exit_code": process.returncode, "output": _clean_output(text)}
+            if process.returncode == BLOCKED_EXIT and args[1].endswith("restore.sh"):
+                # Encrypted backup without the private key: integrity verified, restore test not run.
+                status = "skipped"
+                detail["blocked"] = True
+                detail["error"] = "Restore test blocked: the backup is encrypted and the decryption key is not configured."
             lines = [line.strip() for line in ANSI_RE.sub("", text).splitlines() if line.strip()]
             if status == "succeeded" and args[1].endswith("backup.sh") and lines:
                 detail["backup"] = Path(lines[-1]).name

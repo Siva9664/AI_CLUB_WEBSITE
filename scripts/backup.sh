@@ -2,6 +2,11 @@
 # Consistent backup of the database (pg_dump custom format) and media storage,
 # with a manifest of row counts and checksums, then retention pruning.
 # Usage: scripts/backup.sh [--label NAME] [--no-media] [--verify-restore] [--dry-run]
+#
+# Encryption: set BACKUP_GPG_RECIPIENT_FILE to an exported GPG *public* key. The dump and the
+# media archive are then encrypted (db.dump.gpg, media.tar.gz.gpg) and the plaintext removed;
+# only the holder of the matching private key can restore. BACKUP_ENCRYPTION=required makes
+# an unencrypted backup an error (recommended in production).
 # shellcheck source=scripts/lib/common.sh
 source "$(dirname "$0")/lib/common.sh"
 label="manual"; media=1; verify=0
@@ -11,6 +16,25 @@ while (($#)); do case "$1" in --label) label="$2"; shift ;; --no-media) media=0 
 load_app_env
 require_cmd pg_dump pg_restore psql sha256sum tar flock
 [[ -n "${DATABASE_URL:-}" ]] || die "DATABASE_URL is not configured"
+recipient="${BACKUP_GPG_RECIPIENT_FILE:-}"
+if [[ -n "${recipient}" ]]; then
+  require_cmd gpg
+  recipient="$(abs_path "${recipient}")"
+  [[ -r "${recipient}" ]] || die "BACKUP_GPG_RECIPIENT_FILE ${recipient} is not readable"
+elif [[ "${BACKUP_ENCRYPTION:-optional}" == "required" ]]; then
+  die "BACKUP_ENCRYPTION=required but BACKUP_GPG_RECIPIENT_FILE is not set"
+fi
+
+# encrypt FILE — FILE.gpg for the configured public key, then remove the plaintext.
+encrypt() {
+  local file="$1" home
+  home="$(mktemp -d)"; chmod 700 "${home}"
+  gpg --homedir "${home}" --batch --quiet --no-tty --yes --trust-model always \
+      --recipient-file "${recipient}" --compress-algo none --output "${file}.gpg" --encrypt "${file}" \
+    || { rm -rf "${home}"; die "Encryption of $(basename "${file}") failed"; }
+  rm -rf "${home}"
+  if command -v shred >/dev/null; then shred -u "${file}"; else rm -f "${file}"; fi
+}
 url="$(libpq_url)"; db="$(db_name_from_url "${url}")"
 root="$(backup_dir)"; stamp="$(date +%Y%m%d-%H%M%S)"; dest="${root}/aiclub-${stamp}-${label}"
 mkdir -p "${root}"; chmod 700 "${root}"
@@ -36,12 +60,23 @@ if ((media)); then
     warn "Storage directory ${storage} not found; media skipped"
   fi
 fi
+encrypted=false; fingerprint=""
+if [[ -n "${recipient}" ]]; then
+  log "Encrypting backup files for $(basename "${recipient}")"
+  if [[ "${DRY_RUN}" != "1" ]]; then
+    encrypt "${dest}/db.dump"
+    [[ -f "${dest}/media.tar.gz" ]] && encrypt "${dest}/media.tar.gz"
+    encrypted=true
+    fingerprint="$(gpg --batch --quiet --with-colons --show-keys "${recipient}" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')"
+    ok "Encrypted (key ${fingerprint: -16})"
+  fi
+fi
 if [[ "${DRY_RUN}" != "1" ]]; then
   (cd "${dest}" && sha256sum ./* >SHA256SUMS)
   alembic="$(psql "${url}" -XAtqc "SELECT version_num FROM alembic_version" 2>/dev/null || echo none)"
   git_sha="$(git -C "${REPO_ROOT}" rev-parse --short=12 HEAD 2>/dev/null || readlink -f "${CURRENT_LINK}" 2>/dev/null || echo unknown)"
   cat >"${dest}/manifest.json" <<JSON
-{"created_at":"$(date -Iseconds)","label":"${label}","database":"${db}","alembic_version":"${alembic}","code":"${git_sha}","media":$( ((media)) && echo true || echo false ),"host":"$(hostname)"}
+{"created_at":"$(date -Iseconds)","label":"${label}","database":"${db}","alembic_version":"${alembic}","code":"${git_sha}","media":$( ((media)) && echo true || echo false ),"encrypted":${encrypted},"encryption_key_fingerprint":"${fingerprint}","host":"$(hostname)"}
 JSON
   chmod -R go-rwx "${dest}"
   ok "Backup complete: ${dest} ($(du -sh "${dest}" | cut -f1))"

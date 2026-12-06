@@ -113,6 +113,11 @@ RESTORE_ADMIN_URL=postgresql://aiclub_restore:${restore_pw}@127.0.0.1:5432/postg
 BACKUP_RETAIN_COUNT=14
 EMAIL_DELIVERY_ENABLED=false
 CHAT_PROVIDER=faq
+# Encrypted backups: install the public key (see docs/DEPLOYMENT.md), then uncomment.
+#BACKUP_GPG_RECIPIENT_FILE=/etc/ai-club/backup-public-key.asc
+#BACKUP_ENCRYPTION=required
+# Google Sheets member sync stays off until institutional approval (docs/GOOGLE_SHEETS_SYNC.md).
+GOOGLE_SHEETS_ENABLED=false
 ALLOW_INSECURE_HTTP=${insecure_http}
 ENV
       chown root:"${app_user}" "${PROD_ENV_FILE}"; chmod 640 "${PROD_ENV_FILE}"
@@ -156,6 +161,8 @@ ENV
   fi
   run nginx -t
   run systemctl reload nginx
+  grep -q '^BACKUP_GPG_RECIPIENT_FILE=' "${PROD_ENV_FILE}" 2>/dev/null \
+    || warn "Backups are NOT encrypted yet: install a backup public key and set BACKUP_GPG_RECIPIENT_FILE (docs/DEPLOYMENT.md)"
   ok "Server prepared. Next: clone the repository, then scripts/deploy.sh --ref origin/main (plan) and --execute --confirm-production."
 }
 
