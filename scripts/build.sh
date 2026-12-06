@@ -10,6 +10,8 @@ cd "${REPO_ROOT}" || exit 1
 sha="$(git rev-parse --short=12 "${ref}")"
 if ((package)); then
   work="$(mktemp -d "${TMPDIR:-/tmp}/aiclub-build.XXXXXX")"
+  # mktemp creates 0700; the archive root keeps this mode, and Nginx must be able to traverse the release.
+  chmod 755 "${work}"
   trap 'rm -rf "${work}"' EXIT
   log "Exporting ${ref} (${sha}) from git (uncommitted changes are NOT included)"
   run git archive --format=tar "${ref}" | run tar -x -C "${work}"

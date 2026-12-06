@@ -13,12 +13,13 @@ Nothing deploys automatically. Pushing to `main` runs CI only. The old Vercel an
 
 | Path | Purpose | Owner / mode |
 |---|---|---|
-| `/srv/ai-club/releases/<timestamp>-<sha>` | unpacked releases (5 kept) | aiclub, 750 |
+| `/srv/ai-club`, `/srv/ai-club/releases` | application root and release directories | aiclub, 751 |
+| `/srv/ai-club/releases/<timestamp>-<sha>` | unpacked releases (5 kept); files owned by root, read-only to the service | root, 755 |
 | `/srv/ai-club/current` | symlink to the active release | |
 | `/srv/ai-club/storage` | uploaded media (private; never served directly by Nginx) | aiclub, 750 |
 | `/srv/ai-club/backups` | database + media backups | aiclub, 750 |
 | `/etc/ai-club/production.env` | secrets and settings | root:aiclub, 640 |
-| `/var/log/ai-club` | application logs (also in journald) | aiclub |
+| `/var/log/ai-club` | application logs (also in journald) | aiclub, 750 |
 
 ## 1. Prepare the server (once)
 
@@ -69,10 +70,16 @@ Keys go only in this file. Never paste them into chat, tickets or the repository
 
 ```bash
 cd /opt/ai-club-src
-sudo -u aiclub git fetch origin
-scripts/deploy.sh --ref origin/main                                   # plan only (dry run)
-scripts/deploy.sh --ref origin/main --execute --confirm-production    # deploy
+sudo git fetch origin
+sudo scripts/deploy.sh --ref origin/main                                   # plan only (dry run)
+sudo scripts/deploy.sh --ref origin/main --execute --confirm-production    # deploy
 ```
+
+Run `deploy.sh` and `rollback.sh` as root: they write into `/srv/ai-club/releases` (owned by `aiclub`) and
+restart the units. Release files are unpacked owned by root (`--no-same-owner`) with world-readable modes,
+so the `aiclub` service user and Nginx can read the code but cannot change it; `/srv/ai-club` and
+`releases/` are `751` (Nginx may pass through, not list), while `storage/` and `backups/` stay `750` and are
+never readable by Nginx.
 
 Steps performed: verify the commit is on `origin/main` → `scripts/build.sh` (clean `git archive`, `npm ci`,
 production build, locked Python environment check) → **pre-deploy backup** → unpack into a new release
@@ -162,13 +169,8 @@ which never needs to be on the server.
 ## 5. Roll back
 
 ```bash
-scripts/rollback.sh --list
-scripts/rollback.sh --to <release>      # switches the code and restarts
+sudo scripts/rollback.sh --list
+sudo scripts/rollback.sh --to <release>      # switches the code and restarts
 ```
 
 Rollback changes code only. If the failed release ran database migrations, restore its `pre-deploy` backup.
-
-## 6. Retiring the hosted previews
-
-`vercel.json` and `render.yaml` belong to earlier hosted previews. They stay in the repository, with
-automatic deployment disabled, until it is confirmed they are no longer needed.

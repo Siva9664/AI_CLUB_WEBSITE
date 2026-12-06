@@ -58,8 +58,10 @@ GOOGLE_SHEETS_ENABLED=false
 ENV
 umask 022
 log "Running the staging install in ubuntu:24.04 (API ${api_port}, Nginx ${web_port})"
-docker run --rm --network host -e API_PORT="${api_port}" -e WEB_PORT="${web_port}" \
-  -v "${work}:/work" -v "$(command -v uv):/usr/local/bin/uv:ro" ubuntu:24.04 bash -s <<'IN_CONTAINER'
+# -i: the check script below is passed on standard input. The summary line is required, so a container
+# that ran nothing can never count as a pass.
+docker run -i --rm --network host -e API_PORT="${api_port}" -e WEB_PORT="${web_port}" \
+  -v "${work}:/work" -v "$(command -v uv):/usr/local/bin/uv:ro" ubuntu:24.04 bash -s <<'IN_CONTAINER' | tee "${work}/checks.log"
 set -Eeuo pipefail
 pass=0; fail=0
 check() { local name="$1"; shift; if "$@"; then echo "PASS  ${name}"; pass=$((pass + 1)); else echo "FAIL  ${name}"; fail=$((fail + 1)); fi; }
@@ -68,18 +70,19 @@ apt-get update -qq >/dev/null
 apt-get install -y -qq nginx curl ca-certificates python3.12 systemd >/dev/null 2>&1
 useradd --system --home /srv/ai-club --shell /usr/sbin/nologin aiclub
 release=/srv/ai-club/releases/staging
-install -d -o aiclub -g aiclub -m 750 /srv/ai-club /srv/ai-club/releases /srv/ai-club/storage /srv/ai-club/backups /var/log/ai-club
+# Same ownership and modes as scripts/setup.sh --prod.
+install -d -o aiclub -g aiclub -m 751 /srv/ai-club /srv/ai-club/releases
+install -d -o aiclub -g aiclub -m 750 /srv/ai-club/storage /srv/ai-club/backups /var/log/ai-club
 install -d -o root -g aiclub -m 750 /etc/ai-club
 install -o root -g aiclub -m 640 /work/production.env /etc/ai-club/production.env
-mkdir -p "${release}" && tar -xzf /work/release.tar.gz -C "${release}"
+# As deploy.sh does it (run as root).
+mkdir -p "${release}" && tar -xzf /work/release.tar.gz -C "${release}" --no-same-owner && chmod 755 "${release}"
 ln -sfn "${release}" /srv/ai-club/current
-chown -R aiclub:aiclub /srv/ai-club/releases
 check "release unpacked (frontend build present, no Express code)" bash -c "[[ -f ${release}/frontend/dist/index.html && ! -e ${release}/server/index.js && ! -e ${release}/package.json ]]"
 
 cd /srv/ai-club/current/backend
 check "uv sync --locked --no-dev" env UV_PROJECT_ENVIRONMENT="${release}/backend/.venv" UV_PYTHON=python3.12 UV_PYTHON_DOWNLOADS=never \
   uv sync --locked --no-dev --quiet
-chown -R aiclub:aiclub "${release}"
 check "alembic upgrade head" runuser -u aiclub -- env ENV_FILE=/etc/ai-club/production.env .venv/bin/alembic upgrade head
 admin_password="$(python3.12 -c 'import secrets; print("Stg-" + secrets.token_urlsafe(18) + "9a")')"
 check "first super administrator (app.cli create-super-admin)" bash -c \
@@ -109,9 +112,13 @@ base="http://127.0.0.1:${WEB_PORT}"
 
 headers="$(curl -s -D - -o /tmp/index.html "${base}/")"
 check "website served by Nginx" grep -q '<div id="root">' /tmp/index.html
+grep -q '<div id="root">' /tmp/index.html || { echo "--- response"; head -c 400 /tmp/index.html; echo; echo "--- nginx error log"; tail -5 /var/log/nginx/ai-club-error.log; ls -ld /srv/ai-club /srv/ai-club/releases /srv/ai-club/current/frontend/dist; }
+echo "probe" >/srv/ai-club/storage/private-probe.txt; chown aiclub:aiclub /srv/ai-club/storage/private-probe.txt
+check "storage is unreadable to Nginx (www-data)" bash -c "! runuser -u www-data -- cat /srv/ai-club/storage/private-probe.txt 2>/dev/null"
+check "storage is not reachable over HTTP" bash -c "! curl -s '${base}/storage/private-probe.txt' | grep -q probe && ! curl -s '${base}/srv/ai-club/storage/private-probe.txt' | grep -q probe"
 check "security headers (CSP, frame, nosniff, referrer)" bash -c "grep -qi '^content-security-policy:' <<<\"${headers}\" && grep -qi '^x-frame-options: DENY' <<<\"${headers}\" && grep -qi '^x-content-type-options: nosniff' <<<\"${headers}\" && grep -qi '^referrer-policy:' <<<\"${headers}\""
 check "no server version disclosed" bash -c "! grep -qiE '^server: nginx/[0-9]' <<<\"${headers}\""
-asset="$(grep -o '/assets/[^"]*\.js' /tmp/index.html | head -1)"
+asset="$(grep -o '/assets/[^"]*\.js' /tmp/index.html | head -1 || true)"
 check "hashed assets cached for a year" bash -c "curl -s -D - -o /dev/null '${base}${asset}' | grep -qi 'cache-control: public, max-age=31536000, immutable'"
 check "SPA route served (deep link)" bash -c "curl -s '${base}/admin/dashboard' | grep -q '<div id=\"root\">'"
 check "source and env files are not exposed" bash -c "! curl -s '${base}/.env' | grep -q SESSION_SECRET && ! curl -s '${base}/backend/app/main.py' | grep -q FastAPI"
@@ -135,4 +142,5 @@ check "API log free of errors" bash -c "! grep -qiE 'traceback|error' /tmp/api.l
 echo "staging checks: ${pass} passed, ${fail} failed"
 ((fail == 0))
 IN_CONTAINER
+grep -qE '^staging checks: [1-9][0-9]* passed, 0 failed$' "${work}/checks.log" || die "Staging verification failed"
 ok "Staging verification passed"

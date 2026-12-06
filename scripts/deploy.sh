@@ -42,7 +42,9 @@ else
 fi
 run "$(dirname "$0")/backup.sh" --label pre-deploy
 run mkdir -p "${target}"
-run tar -xzf "${artifact:-<artifact>}" -C "${target}"
+# Files are owned by the deploying administrator (root), not the builder's UID; the service user only reads them.
+run tar -xzf "${artifact:-<artifact>}" -C "${target}" --no-same-owner
+run chmod 755 "${target}"
 run env UV_PROJECT_ENVIRONMENT="${target}/backend/.venv" uv --directory "${target}/backend" sync --locked --no-dev
 load_app_env
 run env ENV_FILE="${PROD_ENV_FILE}" "${target}/backend/.venv/bin/alembic" -c "${target}/backend/alembic.ini" upgrade head

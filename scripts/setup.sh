@@ -62,7 +62,10 @@ setup_prod() {
 
   log "Creating service user and directories"
   id -u "${app_user}" >/dev/null 2>&1 || run useradd --system --home "${APP_ROOT}" --shell /usr/sbin/nologin "${app_user}"
-  run install -d -o "${app_user}" -g "${app_user}" -m 750 "${APP_ROOT}" "${RELEASES_DIR}" "${APP_ROOT}/storage" "${APP_ROOT}/backups" /var/log/ai-club
+  # Nginx (www-data) must traverse the application root and releases to serve frontend/dist: 751 lets it
+  # pass through without listing them. Uploaded media, backups and logs stay 750, unreadable to Nginx.
+  run install -d -o "${app_user}" -g "${app_user}" -m 751 "${APP_ROOT}" "${RELEASES_DIR}"
+  run install -d -o "${app_user}" -g "${app_user}" -m 750 "${APP_ROOT}/storage" "${APP_ROOT}/backups" /var/log/ai-club
   run install -d -o root -g "${app_user}" -m 750 "${env_dir}"
 
   if [[ ! -f "${PROD_ENV_FILE}" ]]; then
