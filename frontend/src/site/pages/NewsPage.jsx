@@ -8,6 +8,7 @@ import { NewsCard } from '../cards';
 import { OutboundLink } from '../ExternalLink';
 import { formatDate } from '../format';
 import { PageHeader } from '../Section';
+import PortalHeading from '../../portal/PortalHeading';
 
 function newsQuery(category, q, page) {
   const params = new URLSearchParams();
@@ -18,7 +19,7 @@ function newsQuery(category, q, page) {
   return text ? `?${text}` : '';
 }
 
-export default function NewsPage() {
+export default function NewsPage({ portal = false }) {
   const [params, setParams] = useSearchParams();
   const category = params.get('category') || '';
   const q = params.get('q') || '';
@@ -39,7 +40,7 @@ export default function NewsPage() {
 
   const categories = useResource('/public/news/categories');
   const trending = useResource('/public/news/trending');
-  const news = useResource(`/public/news${newsQuery(category, q, page)}`);
+  const news = useResource(`${portal ? '/student/news' : '/public/news'}${newsQuery(category, q, page)}`);
   const categoryItems = Array.isArray(categories.data?.items) ? categories.data.items : [];
   const trendingItems = Array.isArray(trending.data?.items) ? trending.data.items.slice(0, 6) : [];
   const items = Array.isArray(news.data?.items) ? news.data.items : [];
@@ -53,10 +54,11 @@ export default function NewsPage() {
   }
 
   return <>
-    <PageHeader eyebrow="News" title="AI news" description="Curated artificial intelligence news from external publishers, with links to every original article.">
+    {portal ? <PortalHeading eyebrow="News" title="AI news" description="Curated artificial intelligence news from external publishers. Retrieved daily at 5:00 AM IST." />
+      : <PageHeader eyebrow="News" title="AI news" description="Curated artificial intelligence news from external publishers, with links to every original article.">
       <p className="mb-0 mt-4 inline-flex items-center gap-2 text-sm text-subtle"><Clock3 size={15} aria-hidden="true" />Retrieved daily at 5:00 AM IST. Articles belong to their original publishers.</p>
-    </PageHeader>
-    <div className="site-container grid gap-10 py-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    </PageHeader>}
+    <div className={portal ? 'grid min-w-0 gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]' : 'site-container grid gap-10 py-10 lg:grid-cols-[minmax(0,1fr)_20rem]'}>
       <div className="grid min-w-0 content-start gap-6">
         <div className="ui-glass grid gap-4 p-4 md:p-5">
           <SearchInput value={search} onChange={setSearch} label="Search news" placeholder="Search headlines and summaries" />

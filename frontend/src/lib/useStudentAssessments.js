@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { api } from './api';
+import { v1 } from './apiV1';
 
 // Keep server state outside component effects so focus and polling refreshes do
 // not synchronously enqueue React state updates during an effect.
@@ -24,7 +24,7 @@ function publish(next) {
 async function refresh() {
   const currentRequest = ++requestNumber;
   try {
-    const result = await api('/api/assessments/student');
+    const result = await v1.get('/student/assessments');
     if (currentRequest === requestNumber) {
       publish({ items: result.items || [], loading: false, error: '' });
     }

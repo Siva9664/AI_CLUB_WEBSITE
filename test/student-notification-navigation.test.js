@@ -25,12 +25,12 @@ test('student sidebar has exactly the requested sections in order', () => {
 test('the top-bar bell is a router link with an accessible unread label', () => {
   assert.match(shell, /<Link to=\{notificationsPath\} className="ui-icon-btn relative" aria-label=\{unread > 0 \? `Notifications, \$\{unread\} unread` : 'Notifications'\}>/);
   assert.match(shell, /unread > 99 \? '99\+' : unread/);
-  assert.match(shell, /role === 'admin' \? '\/admin\/notifications' : '\/student\/notifications'/);
+  assert.match(shell, /role === 'admin' \? '\/admin\/inbox' : '\/student\/notifications'/);
 });
 
 test('/notifications sends each role to its own inbox and protected pages stay guarded', () => {
   assert.match(app, /<Route path="\/notifications" element=\{<NotificationsRedirect \/>\} \/>/);
-  assert.match(app, /session\.role === 'admin' \? '\/admin\/notifications' : '\/student\/notifications'/);
+  assert.match(app, /session\.role === 'admin' \? '\/admin\/inbox' : '\/student\/notifications'/);
   assert.match(app, /<Route path="\/student\/notifications" element=\{student\(/);
   assert.match(app, /<Route path="\/student\/members\/\*" element=\{student\(<Navigate to="\/student\/dashboard" replace \/>\)\} \/>/);
 });

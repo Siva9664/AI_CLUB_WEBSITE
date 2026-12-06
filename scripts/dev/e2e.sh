@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Browser end-to-end tests against a disposable stack: a scratch database on the isolated test
+# cluster (never the application database), migrated with Alembic, three synthetic accounts with
+# random passwords, FastAPI only (no legacy Express), and the Vite dev server started by Playwright.
+#
+# Usage: scripts/dev/e2e.sh [--browsers chromium,firefox,webkit] [--keep-db] [-- playwright args...]
+# shellcheck source=scripts/lib/common.sh
+source "$(dirname "$0")/../lib/common.sh"
+browsers="chromium"; keep_db=0; pw_args=()
+while (($#)); do
+  case "$1" in
+    --browsers) browsers="$2"; shift ;;
+    --keep-db) keep_db=1 ;;
+    --) shift; pw_args=("$@"); break ;;
+    *) die "Unknown option $1" ;;
+  esac; shift
+done
+require_cmd uv npx psql curl openssl
+load_env_file "${RUNTIME_DIR}/pg-test/test.env"
+[[ -n "${TEST_DATABASE_ADMIN_URL:-}" ]] || die "Run scripts/test-db.sh init first"
+[[ "${TEST_DATABASE_ADMIN_URL}" != *":5433/"* ]] || die "Refusing to use the application database port"
+"$(dirname "$0")/../test-db.sh" start >/dev/null
+
+free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'; }
+db="aiclub_e2e_$(date +%Y%m%d%H%M%S)"
+url="${TEST_DATABASE_ADMIN_URL%/*}/${db}"
+api_port="$(free_port)"; web_port="$(free_port)"
+work="$(mktemp -d)"; chmod 700 "${work}"
+api_pid=""; web_pid=""
+# shellcheck disable=SC2317,SC2329  # invoked by the EXIT trap
+teardown() {
+  for pid in "${web_pid}" "${api_pid}"; do
+    if [[ -n "${pid}" ]]; then kill -TERM -- "-${pid}" 2>/dev/null || true; wait "${pid}" 2>/dev/null || true; fi
+  done
+  if ((keep_db)); then warn "Kept database ${db}"; else psql "${TEST_DATABASE_ADMIN_URL}" -XAtqc "DROP DATABASE IF EXISTS ${db} WITH (FORCE)" >/dev/null 2>&1 || true; fi
+  rm -rf -- "${work}"
+}
+trap teardown EXIT
+
+psql "${TEST_DATABASE_ADMIN_URL}" -XAtqc "CREATE DATABASE ${db}"
+SESSION_SECRET="$(openssl rand -hex 32)"
+export DATABASE_URL="${url}" ALEMBIC_DATABASE_URL="${url}" APP_ENV=development ENV_FILE="${work}/none.env" \
+       SESSION_SECRET ALLOWED_ORIGINS="http://127.0.0.1:${web_port}" LEGACY_API_UPSTREAM="" \
+       STORAGE_ROOT="${work}/storage" RUN_JOBS=false
+unset VIRTUAL_ENV
+log "Migrating ${db}"
+uv --directory "${REPO_ROOT}/backend" run --quiet alembic upgrade head >/dev/null
+
+# Synthetic accounts; passwords exist only in this process environment.
+E2E_ADMIN_ID="E2E-ADMIN"; E2E_STUDENT_ID="E2E-STUDENT"; E2E_TEMP_ID="E2E-TEMP"
+E2E_ADMIN_PASSWORD="Adm-$(openssl rand -hex 10)"; E2E_STUDENT_PASSWORD="Stu-$(openssl rand -hex 10)"; E2E_TEMP_PASSWORD="Tmp-$(openssl rand -hex 10)"
+export E2E_ADMIN_ID E2E_STUDENT_ID E2E_TEMP_ID E2E_ADMIN_PASSWORD E2E_STUDENT_PASSWORD E2E_TEMP_PASSWORD
+uv --directory "${REPO_ROOT}/backend" run --quiet python - <<'PY'
+import os, uuid
+from datetime import UTC, datetime
+import psycopg
+from app.core.security import hash_node_scrypt
+
+now = datetime.now(UTC)
+url = os.environ["DATABASE_URL"]
+accounts = [
+    (os.environ["E2E_ADMIN_ID"], "e2e-admin@e2e.invalid", "E2E Administrator", os.environ["E2E_ADMIN_PASSWORD"], "admin", "super_admin", '["platform:super-admin"]', False),
+    (os.environ["E2E_STUDENT_ID"], "e2e-student@e2e.invalid", "E2E Student", os.environ["E2E_STUDENT_PASSWORD"], "student", "student", "[]", False),
+    (os.environ["E2E_TEMP_ID"], "e2e-temp@e2e.invalid", "E2E Temporary", os.environ["E2E_TEMP_PASSWORD"], "student", "student", "[]", True),
+]
+with psycopg.connect(url) as conn:
+    for member, email, name, password, role, role_key, permissions, must_change in accounts:
+        user_id = str(uuid.uuid4())
+        conn.execute("""INSERT INTO users (id, member_id, email, name, password_hash, role, role_key, status, permissions,
+                        must_change_password, created_at, updated_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, 'active', %s, %s, %s, %s)""",
+                     (user_id, member, email, name, hash_node_scrypt(password), role, role_key, permissions, must_change, now, now))
+        if role == "student":
+            conn.execute("""INSERT INTO student_profiles (user_id, academic_year, department, batch, section, created_at, updated_at)
+                            VALUES (%s, 2, 'AI', '2024-2028', 'A', %s, %s)""", (user_id, now, now))
+PY
+
+log "Starting FastAPI on ${api_port} (no legacy Express)"
+(
+  cd "${REPO_ROOT}/backend" || exit 1
+  exec setsid uv run --quiet uvicorn app.main:app --host 127.0.0.1 --port "${api_port}" --workers 2 --log-level warning \
+    >"${work}/api.log" 2>&1
+) &
+api_pid=$!
+wait_http "http://127.0.0.1:${api_port}/api/v1/health/ready" 60 || { cat "${work}/api.log"; die "API did not start"; }
+
+# Our own Vite instance (a developer's dev server may already be running for this project).
+log "Starting Vite on ${web_port}"
+(
+  cd "${REPO_ROOT}/frontend" || exit 1
+  VITE_API_ORIGIN="http://127.0.0.1:${api_port}" exec setsid npx --no-install vite --host 127.0.0.1 --port "${web_port}" \
+    --strictPort --bypass-lock >"${work}/web.log" 2>&1
+) &
+web_pid=$!
+wait_http "http://127.0.0.1:${web_port}/" 60 || { cat "${work}/web.log"; die "Vite did not start"; }
+
+log "Running Playwright (${browsers})"
+status=0
+(
+  cd "${REPO_ROOT}/frontend" || exit 1
+  E2E_BROWSERS="${browsers}" E2E_BASE_URL="http://127.0.0.1:${web_port}" \
+    npx --no-install playwright test "${pw_args[@]+"${pw_args[@]}"}"
+) || status=$?
+if ((status)); then warn "API log tail:"; tail -20 "${work}/api.log" >&2 || true; fi
+exit "${status}"

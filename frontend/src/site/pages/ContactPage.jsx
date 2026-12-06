@@ -11,9 +11,9 @@ import { useSite } from '../site-context';
 const EMPTY = { name: '', email: '', phone: '', subject: '', message: '', website: '' };
 
 function Detail({ icon: Icon, label, children }) {
-  return <div className="flex gap-4">
-    <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-surface-2 text-link" aria-hidden="true"><Icon size={18} /></span>
-    <div className="min-w-0"><dt className="text-xs font-semibold uppercase tracking-wider text-subtle">{label}</dt><dd className="m-0 mt-0.5 break-words text-ink">{children}</dd></div>
+  return <div className="relative min-h-10 min-w-0 pl-14">
+    <dt className="text-xs font-semibold uppercase tracking-wider text-subtle"><span className="absolute left-0 top-0 grid h-10 w-10 place-items-center rounded-xl bg-surface-2 text-link" aria-hidden="true"><Icon size={18} /></span>{label}</dt>
+    <dd className="m-0 mt-0.5 break-words text-ink">{children}</dd>
   </div>;
 }
 
@@ -25,14 +25,15 @@ function ContactDetails() {
   const map = safeUrl(contact.map_url);
   const socials = (site?.socials || []).filter((item) => safeUrl(item.url) && item.platform);
   const any = contact.email || contact.phone || contact.address || contact.office_hours || map || socials.length;
-  return <dl className="m-0 grid gap-5">
+  return <><dl className="m-0 grid gap-5">
     <Detail icon={MapPin} label="Institution">{INSTITUTION}<br /><span className="text-muted">{contact.address || LOCATION}</span>{map && <><br /><OutboundLink href={map} className="text-sm font-semibold text-link">Open in maps</OutboundLink></>}</Detail>
     {contact.email && <Detail icon={Mail} label="Email"><a className="text-link underline-offset-2 hover:underline" href={`mailto:${contact.email}`}>{contact.email}</a></Detail>}
     {contact.phone && <Detail icon={Phone} label="Phone"><a className="text-link underline-offset-2 hover:underline" href={`tel:${contact.phone.replace(/[^+\d]/g, '')}`}>{contact.phone}</a></Detail>}
     {contact.office_hours && <Detail icon={Clock3} label="Office hours">{contact.office_hours}</Detail>}
     {socials.length > 0 && <div><dt className="mb-2 text-xs font-semibold uppercase tracking-wider text-subtle">Follow</dt><dd className="m-0 flex flex-wrap gap-3">{socials.map((item) => <OutboundLink key={item.url} href={item.url} className="ui-btn ui-btn--sm">{item.platform}</OutboundLink>)}</dd></div>}
-    {!any && <p className="m-0 text-sm text-muted">Verified contact details have not been published yet. You can still send an enquiry with the form.</p>}
-  </dl>;
+  </dl>
+  {!any && <p className="mb-0 mt-5 text-sm text-muted">Verified contact details have not been published yet. You can still send an enquiry with the form.</p>}
+  </>;
 }
 
 export default function ContactPage() {

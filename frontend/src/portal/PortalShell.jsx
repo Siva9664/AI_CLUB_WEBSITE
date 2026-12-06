@@ -63,7 +63,7 @@ export default function PortalShell({ section, children, legacy = false, crumbs 
   const assessments = useStudentAssessmentsV1(role === 'student');
   const groups = navigationFor(session, { showAssessments: hasEligibleAssessment(assessments.items) });
   const home = role === 'admin' ? '/admin/dashboard' : '/student/dashboard';
-  const notificationsPath = role === 'admin' ? '/admin/notifications' : '/student/notifications';
+  const notificationsPath = role === 'admin' ? '/admin/inbox' : '/student/notifications';
 
   useEffect(() => { if (section) document.title = `${section} — SIET AI Club`; }, [section]);
 

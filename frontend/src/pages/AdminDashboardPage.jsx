@@ -2,9 +2,8 @@ import { ArrowRight,Plus } from 'lucide-react';
 import { useEffect,useState } from 'react';
 import { Link } from 'react-router-dom';
 import DashboardShell from '../components/DashboardShell';
-import {AdminAnalyticsOverview} from './AdminAnalyticsPage';
 import {analyticsAllowed} from '../lib/analytics-access';
-import { api } from '../lib/api';
+import { v1 } from '../lib/apiV1';
 import { useAuth } from '../context/useAuth';
 import { hasPermission,PERMISSIONS } from '../../../shared/permissions';
 import { PageHead,StateMessage } from './StudentDashboardPage';
@@ -16,12 +15,12 @@ export default function AdminDashboardPage() {
   const canManage = hasPermission(session,PERMISSIONS.MANAGE_STUDENTS);
   useEffect(() => {
     let active = true;
-    api('/api/admin/overview').then(data => { if (active) setOverview(data); }).catch(cause => { if (active) setError(cause.message); });
+    v1.get('/admin/dashboard').then(data => { if (active) setOverview(data); }).catch(cause => { if (active) setError(cause.message); });
     return () => { active = false; };
   },[]);
   return <DashboardShell section="Overview">
     <PageHead eyebrow="ADMINISTRATION" title="Club operations." text="A clear view of the club. The right tools to keep it running." action={canManage && <Link className="dash-action" to="/admin/students?create=1"><Plus size={16}/>Create student</Link>}/>
-    {analyticsAllowed(session)&&<AdminAnalyticsOverview/>}
+    {analyticsAllowed(session)&&<section className="dash-card portal-admin-overview"><div><span className="portal-eyebrow">ASSESSMENTS</span><h2>Assessment analytics and reports.</h2><p>Scores, participation and question performance for every assessment, with CSV, Excel and PDF downloads.</p><Link className="portal-text-link" to="/admin/analytics">Open analytics <ArrowRight size={16}/></Link></div></section>}
     {error && <StateMessage tone="error">{error}</StateMessage>}
     {!overview && !error && <StateMessage>Loading administration…</StateMessage>}
     {overview && <>

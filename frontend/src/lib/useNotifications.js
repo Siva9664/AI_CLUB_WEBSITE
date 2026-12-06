@@ -1,5 +1,5 @@
 import { useCallback,useEffect,useState } from 'react';
-import { api } from './api';
+import { v1 } from './apiV1';
 
 export const notifyInboxChanged = () => window.dispatchEvent(new Event('aiclub:notifications-changed'));
 
@@ -10,7 +10,7 @@ export function useUnreadNotifications(userId) {
   const refresh = useCallback(async () => {
     if (!userId) { setUnread(0); return; }
     try {
-      const result = await api('/api/notifications/unread');
+      const result = await v1.get('/me/notifications/unread-count');
       setUnread(Math.max(0,Number(result.unread)||0));
     } catch { setUnread(0); }
   },[userId]);

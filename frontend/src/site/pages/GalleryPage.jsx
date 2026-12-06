@@ -9,6 +9,7 @@ import { formatDate, yearOf } from '../format';
 import { GalleryTile } from '../GalleryTile';
 import { Lightbox } from '../Lightbox';
 import { PageHeader } from '../Section';
+import PortalHeading from '../../portal/PortalHeading';
 
 const KINDS = [{ value: '', label: 'All' }, { value: 'event', label: 'Events' }, { value: 'achievement', label: 'Achievements' }];
 const MEDIA = [{ value: '', label: 'All media' }, { value: 'photo', label: 'Photos' }, { value: 'video', label: 'Videos' }];
@@ -36,7 +37,7 @@ function AlbumCard({ album, onOpen, active }) {
   </Card>;
 }
 
-export default function GalleryPage() {
+export default function GalleryPage({ portal = false }) {
   const [params, setParams] = useSearchParams();
   const kind = params.get('kind') || '';
   const media = params.get('media') || '';
@@ -68,8 +69,8 @@ export default function GalleryPage() {
     return () => clearTimeout(timer);
   }, [search, q, params, setParams]);
 
-  const albums = useResource(`/public/gallery/albums${query({ kind })}`);
-  const items = useResource(`/public/gallery/items${query({ kind, media, album, year, q, page })}`);
+  const albums = useResource(`${portal ? '/student/gallery/albums' : '/public/gallery/albums'}${query({ kind })}`);
+  const items = useResource(`${portal ? '/student/gallery' : '/public/gallery/items'}${query({ kind, media, album, year, q, page })}`);
   const albumList = useMemo(() => (Array.isArray(albums.data?.items) ? albums.data.items : []), [albums.data]);
   const itemList = Array.isArray(items.data?.items) ? items.data.items : [];
   const years = useMemo(() => [...new Set(albumList.map((entry) => yearOf(entry.event_date)).filter(Boolean))].sort((a, b) => b - a), [albumList]);
@@ -77,8 +78,9 @@ export default function GalleryPage() {
   const filtered = Boolean(media || album || year || q);
 
   return <>
-    <PageHeader eyebrow="Gallery" title="Club gallery" description="Photos and videos from club events and achievements." />
-    <div className="site-container grid gap-8 py-10">
+    {portal ? <PortalHeading eyebrow="Gallery" title="Club gallery" description="Photos and videos from club events and achievements, including those shared with members only." />
+      : <PageHeader eyebrow="Gallery" title="Club gallery" description="Photos and videos from club events and achievements." />}
+    <div className={portal ? 'grid min-w-0 gap-8' : 'site-container grid gap-8 py-10'}>
       <div className="ui-glass grid gap-4 p-4 md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Tabs asFilter label="Album type" value={kind} onChange={(value) => update({ kind: value, album: '' })} items={KINDS} />

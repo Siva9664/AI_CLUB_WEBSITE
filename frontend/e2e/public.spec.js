@@ -38,8 +38,10 @@ test('navbar has exactly Home, Gallery, News, Contact Us, the theme switch and L
 });
 
 test('theme choice persists across reloads and pages', async ({ page }) => {
-  await useTheme(page, 'dark');
+  // Seed the starting theme once (an init script would re-apply it on every reload).
   await page.goto('/');
+  await page.evaluate(() => window.localStorage.setItem('aiclub-theme', 'dark'));
+  await page.reload();
   await expectTheme(page, 'dark');
   await page.getByRole('banner').getByRole('switch', { name: 'Dark theme' }).first().click();
   await expectTheme(page, 'light');

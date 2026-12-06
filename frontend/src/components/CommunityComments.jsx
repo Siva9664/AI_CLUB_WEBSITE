@@ -1,28 +1,28 @@
 import { useEffect,useState } from 'react';
 import { MessageSquare,Flag,Pencil,Trash2,ShieldCheck } from 'lucide-react';
-import { api } from '../lib/api';
+import { v1 } from '../lib/apiV1';
 import { Byline,VoteControl,ActionDialog } from './CommunityComponents';
 
 export function CommentComposer({postId,parentId=null,onSaved,onCancel,label='Add a comment'}){
  const [body,setBody]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  async function submit(event){
   event.preventDefault();setBusy(true);setError('');
-  try{await api('/api/community/posts/'+postId+'/comments',{method:'POST',body:JSON.stringify({body,parentId})});setBody('');onSaved();}
+  try{await v1.post('/community/posts/'+postId+'/comments',{body:JSON.stringify({body,parentId})});setBody('');onSaved();}
   catch(cause){setError(cause.message);}finally{setBusy(false);}
  }
  return <form className="community-comment-composer" onSubmit={submit}><label>{label}<textarea aria-label={label} required maxLength={5000} rows={3} value={body} onChange={e=>setBody(e.target.value)} placeholder="Keep it thoughtful. Add something to the conversation."/></label>{error&&<p role="alert" className="community-error">{error}</p>}<div className="community-form-actions">{onCancel&&<button type="button" className="community-button secondary" disabled={busy} onClick={onCancel}>Cancel</button>}<button className="community-button" disabled={busy||!body.trim()}>{busy?'Posting…':parentId?'Post reply':'Post comment'}</button></div></form>;
 }
 export function CommentThread({postId,parentId=null,version,locked,canModerate,onChange}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const query='/api/community/posts/'+postId+'/comments'+(parentId?'?parentId='+parentId:'');
- useEffect(()=>{
-  const controller=new AbortController();
-  api(query,{signal:controller.signal}).then(result=>{setData(result);setError('');}).catch(cause=>{if(!controller.signal.aborted)setError(cause.message);});
-  return()=>controller.abort();
- },[query,version]);
- async function more(){
-  setBusy(true);try{const result=await api(query+(parentId?'&':'?')+'cursor='+encodeURIComponent(data.nextCursor));setData(previous=>({...result,items:[...new Map([...previous.items,...result.items].map(item=>[item.id,item])).values()]}));}catch(cause){setError(cause.message);}finally{setBusy(false);}
- }
+  const query='/api/v1/community/posts/'+postId+'/comments'+(parentId?'?parentId='+parentId:'');
+  useEffect(()=>{
+   const controller=new AbortController();
+   v1.get(query,{signal:controller.signal}).then(result=>{setData(result);setError('');}).catch(cause=>{if(!controller.signal.aborted)setError(cause.message);});
+   return()=>controller.abort();
+  },[query,version]);
+  async function more(){
+   setBusy(true);try{const result=await v1.get(query+(parentId?'&':'?')+'cursor='+encodeURIComponent(data.nextCursor));setData(previous=>({...result,items:[...new Map([...previous.items,...result.items].map(item=>[item.id,item])).values()]}));}catch(cause){setError(cause.message);}finally{setBusy(false);}
+  }
  return <div className={parentId?'community-comment-thread is-nested':'community-comment-thread'}>{error&&<p role="alert" className="community-error">{error}</p>}{!data&&!error&&<p role="status">Loading replies…</p>}
   {data?.items.map(item=><Comment key={item.id} item={item} locked={locked} version={version} canModerate={canModerate} onChange={onChange}/>)}
   {data?.items.length===0&&!parentId&&<p className="community-no-comments">No comments yet. Add the first perspective.</p>}

@@ -17,7 +17,7 @@ describe('public navbar', () => {
     expect(within(header).getByRole('switch', { name: 'Dark theme' })).toBeInTheDocument();
     expect(within(header).getByRole('link', { name: 'Login' })).toHaveAttribute('href', '/login');
     // The six visible controls: 4 links, the theme switch and Login (plus brand and the mobile menu button).
-    const controls = within(header).getAllByRole('link').filter((link) => !link.getAttribute('aria-label')).map((link) => link.textContent);
+    const controls = within(header).getAllByRole('link').filter((link) => !link.getAttribute('aria-label') && !/home$/.test(link.textContent)).map((link) => link.textContent);
     expect(controls).toEqual(['Home', 'Gallery', 'News', 'Contact Us', 'Login']);
     expect(within(header).getAllByRole('switch')).toHaveLength(1);
   });

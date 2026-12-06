@@ -38,11 +38,12 @@ export function BrandLogo({ size = 36 }) {
 }
 
 export function Brand({ to = '/', subtitle, className, onClick, size = 36 }) {
-  return <Link to={to} onClick={onClick} className={cx('group inline-flex min-w-0 items-center gap-3 rounded-xl', className)} aria-label={`${CLUB_NAME} — home`}>
+  return <Link to={to} onClick={onClick} className={cx('group inline-flex min-w-0 items-center gap-3 rounded-xl', className)}>
     <BrandLogo size={size} />
     <span className="grid min-w-0 leading-tight">
       <span className="truncate font-display text-[1.05rem] font-bold tracking-tight text-ink">{CLUB_NAME}</span>
       {subtitle && <span className="truncate text-[0.7rem] font-semibold uppercase tracking-[0.14em] text-subtle">{subtitle}</span>}
     </span>
+    <span className="sr-only"> — home</span>
   </Link>;
 }

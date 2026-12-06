@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -27,16 +27,18 @@ const SessionExpiredPage = lazy(() => import('./auth/StatusPages').then((m) => (
 const ModulePendingPage = lazy(() => import('./portal/ModulePendingPage'));
 const StudentSettingsPage = lazy(() => import('./portal/student/StudentSettingsPage'));
 
-// Existing portal pages (legacy /api endpoints, rendered inside the new PortalShell).
-const StudentDashboardPage = lazy(() => import('./pages/StudentDashboardPage'));
-const StudentProfilePage = lazy(() => import('./pages/StudentProfilePage'));
-const StudentAchievementsPage = lazy(() => import('./pages/StudentAchievementsPage'));
-const StudentGalleryPage = lazy(() => import('./pages/StudentGalleryPage'));
-const StudentNewsPage = lazy(() => import('./pages/StudentNewsPage'));
-const StudentAssessmentsPage = lazy(() => import('./pages/StudentAssessmentsPage'));
-const StudentAssessmentAttemptPage = lazy(() => import('./pages/StudentAssessmentAttemptPage'));
-const StudentAssessmentInstructionsPage = lazy(() => import('./pages/StudentAssessmentDetailsPages').then((m) => ({ default: m.StudentAssessmentInstructionsPage })));
-const StudentAssessmentResultsPage = lazy(() => import('./pages/StudentAssessmentDetailsPages').then((m) => ({ default: m.StudentAssessmentResultsPage })));
+const StudentDashboardPage = lazy(() => import('./portal/student/StudentDashboardPage'));
+const StudentProfilePage = lazy(() => import('./portal/student/StudentProfilePage'));
+const StudentAchievementsPage = lazy(() => import('./portal/student/StudentAchievementsPage'));
+const StudentAssessmentsPage = lazy(() => import('./portal/student/StudentAssessmentsPage'));
+const AssessmentDetailPage = lazy(() => import('./portal/student/AssessmentDetailPage'));
+const ExamPage = lazy(() => import('./portal/student/exam/ExamPage'));
+const AttemptResultPage = lazy(() => import('./portal/student/AttemptResultPage'));
+const HistoryPage = lazy(() => import('./portal/student/HistoryPage'));
+const InboxPage = lazy(() => import('./portal/InboxPage'));
+const PortalShell = lazy(() => import('./portal/PortalShell'));
+
+// Existing portal pages (some still on legacy /api endpoints, rendered inside the new PortalShell).
 const CommunityPage = lazy(() => import('./pages/CommunityPage'));
 const CommunityPostPage = lazy(() => import('./pages/CommunityPostPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
@@ -46,12 +48,13 @@ const AdminContentPage = lazy(() => import('./pages/AdminContentPage'));
 const AdminCatalogPage = lazy(() => import('./pages/AdminCatalogPage'));
 const AdminNewsPage = lazy(() => import('./pages/AdminNewsPage'));
 const AdminStudentsPage = lazy(() => import('./pages/AdminStudentsPage'));
-const AdminAssessmentsPage = lazy(() => import('./pages/AdminAssessmentsPage'));
-const AdminAssessmentReviewPage = lazy(() => import('./pages/AdminAssessmentReviewPage'));
-const AdminAssessmentAttemptReviewPage = lazy(() => import('./pages/AdminAssessmentReviewPage').then((m) => ({ default: m.AdminAssessmentAttemptReviewPage })));
-const AdminStudentPerformancePage = lazy(() => import('./pages/AdminAssessmentReviewPage').then((m) => ({ default: m.AdminStudentPerformancePage })));
-const AdminAnalyticsPage = lazy(() => import('./pages/AdminAnalyticsPage'));
-const AdminAnalyticsDetailPage = lazy(() => import('./pages/AdminAnalyticsPage').then((m) => ({ default: m.AdminAnalyticsDetailPage })));
+const QuestionBanksPage = lazy(() => import('./portal/admin/QuestionBanksPage'));
+const AssessmentsPage = lazy(() => import('./portal/admin/AssessmentsPage'));
+const AssessmentWizard = lazy(() => import('./portal/admin/AssessmentWizard'));
+const LiveMonitoringPage = lazy(() => import('./portal/admin/LiveMonitoringPage'));
+const ReviewPages = lazy(() => import('./portal/admin/ReviewPages'));
+const AnalyticsPage = lazy(() => import('./portal/admin/AnalyticsPage'));
+const BackupsPage = lazy(() => import('./portal/admin/BackupsPage'));
 const AdminModerationPage = lazy(() => import('./pages/AdminModerationPage'));
 const AdminAccountsPage = lazy(() => import('./pages/AdminAccountsPage'));
 
@@ -61,11 +64,17 @@ function DashboardRedirect() {
   return <Navigate to={session ? workspacePath(session) : '/login'} replace />;
 }
 
+/** Old assessment URLs (pre-v1 engine) → their v1 equivalents. */
+function LegacyRedirect({ to }) {
+  const params = useParams();
+  return <Navigate to={to(Object.fromEntries(Object.entries(params).map(([key, value]) => [key, encodeURIComponent(value)])))} replace />;
+}
+
 function NotificationsRedirect() {
   const { session, loading } = useAuth();
   if (loading) return null;
   if (!session) return <Navigate to="/login" replace />;
-  return <Navigate to={session.role === 'admin' ? '/admin/notifications' : '/student/notifications'} replace />;
+  return <Navigate to={session.role === 'admin' ? '/admin/inbox' : '/student/notifications'} replace />;
 }
 
 const student = (element) => <RequireAuth role="student">{element}</RequireAuth>;
@@ -102,16 +111,19 @@ export function AppRoutes() {
         <Route path="/student/dashboard" element={student(<StudentDashboardPage />)} />
         <Route path="/student/profile" element={student(<StudentProfilePage />)} />
         <Route path="/student/assessments" element={student(<StudentAssessmentsPage />)} />
-        <Route path="/student/assessments/:id/instructions" element={student(<StudentAssessmentInstructionsPage />)} />
-        <Route path="/student/assessments/attempt/:attemptId" element={student(<StudentAssessmentAttemptPage />)} />
-        <Route path="/student/assessments/attempt/:attemptId/results" element={student(<StudentAssessmentResultsPage />)} />
-        <Route path="/student/history" element={student(pending('History', 'Your past assessment attempts and released results.', ['GET /api/v1/student/assessments', 'GET /api/v1/student/assessments/{id}']))} />
+        <Route path="/student/assessments/:assessmentId" element={student(<AssessmentDetailPage />)} />
+        <Route path="/student/attempts/:attemptId" element={student(<ExamPage />)} />
+        <Route path="/student/attempts/:attemptId/result" element={student(<AttemptResultPage />)} />
+        <Route path="/student/assessments/:assessmentId/instructions" element={<LegacyRedirect to={(params) => `/student/assessments/${params.assessmentId}`} />} />
+        <Route path="/student/assessments/attempt/:attemptId" element={<LegacyRedirect to={(params) => `/student/attempts/${params.attemptId}`} />} />
+        <Route path="/student/assessments/attempt/:attemptId/results" element={<LegacyRedirect to={(params) => `/student/attempts/${params.attemptId}/result`} />} />
+        <Route path="/student/history" element={student(<HistoryPage />)} />
         <Route path="/student/community" element={student(<CommunityPage />)} />
         <Route path="/student/community/posts/:postId" element={student(<CommunityPostPage />)} />
-        <Route path="/student/news" element={student(<StudentNewsPage />)} />
-        <Route path="/student/gallery" element={student(<StudentGalleryPage />)} />
+        <Route path="/student/news" element={student(<PortalShell section="News"><NewsPage portal /></PortalShell>)} />
+        <Route path="/student/gallery" element={student(<PortalShell section="Gallery"><GalleryPage portal /></PortalShell>)} />
         <Route path="/student/achievements" element={student(<StudentAchievementsPage />)} />
-        <Route path="/student/notifications" element={student(<NotificationsPage />)} />
+        <Route path="/student/notifications" element={student(<InboxPage />)} />
         <Route path="/student/settings" element={student(<StudentSettingsPage />)} />
         <Route path="/student/members/*" element={student(<Navigate to="/student/dashboard" replace />)} />
 
@@ -127,24 +139,29 @@ export function AppRoutes() {
         <Route path="/admin/announcements" element={admin('/admin/announcements', <AdminContentPage pageKey="home" contentType="announcement" pageTitle="Announcements" />)} />
         <Route path="/admin/contact-enquiries" element={admin('/admin/contact-enquiries', pending('Contact Enquiries', 'Messages sent through the public Contact Us form.', ['GET /api/v1/admin/contact-enquiries']))} />
         <Route path="/admin/students" element={admin('/admin/students', <AdminStudentsPage />)} />
-        <Route path="/admin/question-banks" element={admin('/admin/question-banks', <AdminAssessmentsPage />)} />
-        <Route path="/admin/assessments" element={admin('/admin/assessments', <AdminAssessmentsPage />)} />
-        <Route path="/admin/live-monitoring" element={admin('/admin/live-monitoring', pending('Live Monitoring', 'Live progress of running assessments and the rotating access code.', ['GET /api/v1/admin/assessments/{id}/monitor', 'GET /api/v1/admin/assessments/{id}/access-code']))} />
-        <Route path="/admin/assessment-review" element={admin('/admin/assessment-review', <AdminAssessmentReviewPage />)} />
-        <Route path="/admin/assessment-review/attempt/:attemptId" element={admin('/admin/assessment-review', <AdminAssessmentAttemptReviewPage />)} />
-        <Route path="/admin/assessment-review/student/:studentId" element={admin('/admin/assessment-review', <AdminStudentPerformancePage />)} />
-        <Route path="/admin/analytics" element={admin('/admin/analytics', <AdminAnalyticsPage />)} />
-        <Route path="/admin/analytics/:kind/:id" element={admin('/admin/analytics', <AdminAnalyticsDetailPage />)} />
+        <Route path="/admin/question-banks" element={admin('/admin/question-banks', <QuestionBanksPage />)} />
+        <Route path="/admin/question-banks/:bankId" element={admin('/admin/question-banks', <QuestionBanksPage />)} />
+        <Route path="/admin/assessments" element={admin('/admin/assessments', <AssessmentsPage />)} />
+        <Route path="/admin/assessments/new" element={admin('/admin/assessments', <AssessmentWizard />, [P.ASSESS_MANAGE])} />
+        <Route path="/admin/assessments/:assessmentId/edit" element={admin('/admin/assessments', <AssessmentWizard />, [P.ASSESS_MANAGE])} />
+        <Route path="/admin/live-monitoring" element={admin('/admin/live-monitoring', <LiveMonitoringPage />)} />
+        <Route path="/admin/live-monitoring/:assessmentId" element={admin('/admin/live-monitoring', <LiveMonitoringPage />)} />
+        <Route path="/admin/assessment-review" element={admin('/admin/assessment-review', <ReviewPages />)} />
+        <Route path="/admin/assessment-review/attempt/:attemptId" element={admin('/admin/assessment-review', <ReviewPages />)} />
+        <Route path="/admin/assessment-review/:assessmentId" element={admin('/admin/assessment-review', <ReviewPages />)} />
+        <Route path="/admin/analytics" element={admin('/admin/analytics', <AnalyticsPage />)} />
+        <Route path="/admin/analytics/:assessmentId" element={admin('/admin/analytics', <AnalyticsPage />)} />
         <Route path="/admin/moderation" element={admin('/admin/moderation', <AdminModerationPage />)} />
         <Route path="/admin/community" element={admin('/admin/moderation', <CommunityPage />, [P.MODERATE])} />
         <Route path="/admin/community/posts/:postId" element={admin('/admin/moderation', <CommunityPostPage />, [P.MODERATE])} />
         <Route path="/admin/notifications" element={admin('/admin/notifications', <NotificationsPage />)} />
+        <Route path="/admin/inbox" element={admin('/admin/inbox', <InboxPage />)} />
         <Route path="/admin/accounts" element={admin('/admin/accounts', <AdminAccountsPage />)} />
         <Route path="/admin/roles" element={admin('/admin/roles', <AdminAccountsPage rolesOnly />)} />
         <Route path="/admin/audit-logs" element={admin('/admin/audit-logs', <AdminOperationsPage mode="activity" />)} />
         <Route path="/admin/media" element={admin('/admin/media', <AdminOperationsPage mode="files" />)} />
         <Route path="/admin/settings" element={admin('/admin/settings', <AdminOperationsPage mode="settings" />)} />
-        <Route path="/admin/backups" element={admin('/admin/backups', pending('Backup/Restore', 'Database backups and isolated restore checks.', ['GET /api/v1/admin/backups', 'POST /api/v1/admin/backups']))} />
+        <Route path="/admin/backups" element={admin('/admin/backups', <BackupsPage />)} />
         <Route path="/admin/admins" element={<Navigate to="/admin/accounts" replace />} />
         <Route path="/admin/activity" element={<Navigate to="/admin/audit-logs" replace />} />
         <Route path="/admin/files" element={<Navigate to="/admin/media" replace />} />
