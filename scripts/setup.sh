@@ -68,10 +68,11 @@ setup_prod() {
 
   if [[ ! -f "${PROD_ENV_FILE}" ]]; then
     log "Creating ${PROD_ENV_FILE} and the PostgreSQL role/database"
-    local db_pw secret; db_pw="$(openssl rand -hex 24)"; secret="$(openssl rand -base64 48 | tr -d '\n')"
+    local db_pw restore_pw secret; db_pw="$(openssl rand -hex 24)"; restore_pw="$(openssl rand -hex 24)"; secret="$(openssl rand -base64 48 | tr -d '\n')"
     if [[ "${DRY_RUN}" == "1" ]]; then
       run sudo -u postgres psql -Xqc "CREATE ROLE aiclub_app LOGIN PASSWORD '<generated>'"
       run sudo -u postgres createdb -O aiclub_app ai_club
+      run sudo -u postgres psql -Xqc "CREATE ROLE aiclub_restore LOGIN CREATEDB PASSWORD '<generated>'"
     else
       if sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_roles WHERE rolname='aiclub_app'" | grep -q 1; then
         die "Role aiclub_app exists but ${PROD_ENV_FILE} is missing; restore the env file instead of resetting credentials"
@@ -80,6 +81,10 @@ setup_prod() {
       sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -v pw="${db_pw}" <<<"CREATE ROLE aiclub_app LOGIN PASSWORD :'pw';"
       sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_database WHERE datname='ai_club'" | grep -q 1 \
         || sudo -u postgres createdb -O aiclub_app ai_club
+      # Separate least-privilege role for the isolated restore check (scratch databases only).
+      if ! sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_roles WHERE rolname='aiclub_restore'" | grep -q 1; then
+        sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -v pw="${restore_pw}" <<<"CREATE ROLE aiclub_restore LOGIN CREATEDB PASSWORD :'pw';"
+      fi
     fi
     local origin host_ip
     host_ip="$( { hostname -I 2>/dev/null || ip -4 -o addr show scope global 2>/dev/null | awk '{sub("/.*","",$4); print $4}'; } | awk 'NF{print $1; exit}' || true)"
@@ -104,6 +109,7 @@ LEGACY_API_UPSTREAM=http://127.0.0.1:3002
 JOBS_OWNER=fastapi
 STORAGE_ROOT=${APP_ROOT}/storage
 BACKUP_DIRECTORY=${APP_ROOT}/backups
+RESTORE_ADMIN_URL=postgresql://aiclub_restore:${restore_pw}@127.0.0.1:5432/postgres
 BACKUP_RETAIN_COUNT=14
 EMAIL_DELIVERY_ENABLED=false
 CHAT_PROVIDER=faq

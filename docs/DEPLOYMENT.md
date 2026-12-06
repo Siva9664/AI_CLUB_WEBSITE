@@ -35,7 +35,8 @@ sudo scripts/setup.sh --prod --domain club.example.org --email admin@example.org
 
 `setup.sh --prod` installs Nginx, PostgreSQL, Python 3.12, uv and certbot; creates the `aiclub` system user and
 the directories above; creates the PostgreSQL role `aiclub_app` and database `ai_club` **only if they do not
-exist**; writes `/etc/ai-club/production.env` **only if it does not exist** (random database password and
+exist**, plus `aiclub_restore` (LOGIN, CREATEDB only) used solely by the isolated restore check to create and
+drop scratch databases (`RESTORE_ADMIN_URL`); writes `/etc/ai-club/production.env` **only if it does not exist** (random database password and
 session secret); installs the systemd units and the Nginx site. It never overwrites existing data or
 credentials.
 
