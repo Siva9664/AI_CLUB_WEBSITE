@@ -1,38 +1,36 @@
+// Structural guards for the public chrome. Behaviour (exact navbar items, account
+// menu, drawer, redirects) is covered by Vitest in frontend/src/site and frontend/src/routes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { PUBLIC_NAV } from '../frontend/src/site/nav-config.js';
+import { RETIRED_REDIRECTS } from '../frontend/src/routes/redirects.js';
 
-const navbar = fs.readFileSync(new URL('../frontend/src/components/Navbar.jsx', import.meta.url), 'utf8');
-const loginPage = fs.readFileSync(new URL('../frontend/src/pages/LoginPage.jsx', import.meta.url), 'utf8');
-const app = fs.readFileSync(new URL('../frontend/src/App.jsx', import.meta.url), 'utf8');
+const read = (file) => fs.readFileSync(new URL(`../frontend/src/${file}`, import.meta.url), 'utf8');
+const navbar = read('site/Navbar.jsx');
+const loginPage = read('auth/LoginPage.jsx');
 
-test('the public navbar uses the shared auth session instead of always asking for login', () => {
-  assert.match(navbar, /useAuth\(\)/);
-  assert.doesNotMatch(navbar, /loading\s*\?/);
-  assert.match(navbar, /site-nav__mobile-workspace/);
-  assert.match(navbar, /session\s*\?/);
-  assert.match(navbar, /session\.member_id/);
-  assert.match(navbar, /site-nav__profile-trigger/);
-  assert.match(navbar, /<Link to="\/login"/);
-  assert.match(navbar, /workspacePath\(session\)/);
+test('the public navigation is exactly Home, Gallery, News and Contact Us', () => {
+  assert.deepEqual(PUBLIC_NAV.map((item) => [item.to, item.label]), [['/', 'Home'], ['/gallery', 'Gallery'], ['/news', 'News'], ['/contact', 'Contact Us']]);
+  assert.ok(Object.isFrozen(PUBLIC_NAV));
 });
 
-test('public account menu offers member profile, workspace and sign out', () => {
-  assert.match(navbar, /session\.role === 'student'/);
-  assert.match(navbar, /to="\/student\/profile"/);
-  assert.match(navbar, /My dashboard/);
-  assert.match(navbar, /await signOut\(\)/);
-  assert.match(navbar, /aria-expanded=\{accountOpen\}/);
+test('the navbar uses the shared session: Login when signed out, workspace menu when signed in', () => {
+  assert.match(navbar, /useAuth\(\)/);
+  assert.match(navbar, /to="\/login"/);
+  assert.match(navbar, /workspacePath\(session\)/);
+  assert.match(navbar, /signOut\(\)/);
+  assert.match(navbar, /<ThemeToggle/);
 });
 
 test('already authenticated members bypass the login form', () => {
   assert.match(loginPage, /if \(loading\)/);
-  assert.match(loginPage, /if \(session\) return <Navigate to=\{workspacePath\(session\)\} replace/);
+  assert.match(loginPage, /if \(session && !submitting\) return <Navigate to=\{workspacePath\(session\)\} replace \/>/);
 });
 
-test('public notifications remain mounted on every public route', () => {
-  assert.match(app, /!standalone && !maintenance && <><Navbar\/><SiteAnnouncement\/><\/>/);
-  const banner = fs.readFileSync(new URL('../frontend/src/components/SiteAnnouncement.jsx', import.meta.url), 'utf8');
-  assert.match(banner, /announcement\.enabled/);
-  assert.match(banner, /announcement\.text/);
+test('retired public pages redirect to Home anchors instead of 404s', () => {
+  for (const path of ['/about', '/events', '/achievements', '/projects', '/team', '/research', '/guests']) {
+    assert.match(RETIRED_REDIRECTS[path], /^\/#[a-z]+$/, `${path} must redirect to a Home section`);
+  }
+  assert.equal(RETIRED_REDIRECTS['/contact-us'], '/contact');
 });

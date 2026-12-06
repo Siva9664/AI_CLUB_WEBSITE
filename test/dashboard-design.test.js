@@ -20,31 +20,17 @@ test('dashboard text, navigation, actions and status palettes meet WCAG AA contr
 test('dashboard field boundaries and focus indicators meet non-text contrast',() => {
   verifyPairs([['8490aa','ffffff'],['8490aa','f8faff'],['5049e7','ffffff'],['5049e7','f8faff'],['c4c1ff','111833']],3);
 });
-test('AI Club reference-inspired light sign-in keeps contrast, access and responsive portal animation',() => {
-  const authCss = fs.readFileSync(new URL('../frontend/src/components/PortalAuth.css',import.meta.url),'utf8');
-  const authJsx = fs.readFileSync(new URL('../frontend/src/components/PortalAuth.jsx',import.meta.url),'utf8');
-  const portalCss = fs.readFileSync(new URL('../frontend/src/components/InnovationCampus.css',import.meta.url),'utf8');
-  const portalJsx = fs.readFileSync(new URL('../frontend/src/components/InnovationCampus.jsx',import.meta.url),'utf8');
-  for (const color of ['#111833','#f8faff','#5049e7','#e5e9f5','#8490aa']) {
-    assert.ok(authCss.includes(color),`Light auth palette must include ${color}`);
-  }
-  assert.ok(contrast('111833','ffffff') >= 4.5,'Card heading must be readable');
-  assert.ok(contrast('626d87','ffffff') >= 4.5,'Muted card copy must be readable');
-  assert.ok(contrast('ffffff','5049e7') >= 4.5,'Sign-in label needs high contrast');
-  assert.match(authCss,/:focus-visible/);
-  assert.match(authCss,/@media\(max-width:767px\)/);
-  assert.match(portalCss,/@media\s*\(prefers-reduced-motion: reduce\)/);
-  assert.doesNotMatch(portalCss,/@keyframes|animation:\s*(?!none)/);
-  assert.match(portalJsx,/ai-club-ai-orbit-lab\.svg/);
-  assert.ok(fs.existsSync(new URL('../frontend/public/ai-club-ai-orbit-lab.svg',import.meta.url)),'Campus illustration must exist');
-  assert.doesNotMatch(portalJsx,/pointermove|pointerleave|mousemove|requestAnimationFrame/i);
-  assert.match(portalCss,/pointer-events:none/);
-  assert.match(portalCss,/transform:translateY\(-50%\)/);
-  assert.doesNotMatch(portalJsx,/addEventListener|useEffect/);
-  assert.match(portalJsx,/aria-hidden="true"/);
-  assert.match(portalJsx,/aria-hidden="true"/);
-  assert.match(authJsx,/<InnovationCampus\s*\/>/);
-  assert.match(authJsx,/autoComplete="username"/);
-  assert.match(authJsx,/autoComplete="current-password"/);
-  assert.match(authJsx,/aria-label=\{showPassword \? 'Hide password' : 'Show password'\}/);
+test('sign-in keeps accessible fields, a password reveal control and a calm, motion-free layout',() => {
+  const read = (file) => fs.readFileSync(new URL(`../frontend/src/${file}`,import.meta.url),'utf8');
+  const login = read('auth/LoginPage.jsx');
+  const password = read('auth/PasswordInput.jsx');
+  const layout = read('auth/AuthLayout.jsx');
+  assert.match(login,/autoComplete="username"/);
+  assert.match(login,/autoComplete="current-password"/);
+  assert.match(login,/id="portal-identifier"/);
+  assert.match(login,/id="portal-password"/);
+  assert.match(password,/aria-label=\{visible \? 'Hide password' : 'Show password'\}/);
+  assert.match(password,/aria-pressed=\{visible\}/);
+  assert.match(layout,/className="skip-link"/);
+  assert.doesNotMatch(layout,/NeuralScene|ChatWidget|requestAnimationFrame/);
 });

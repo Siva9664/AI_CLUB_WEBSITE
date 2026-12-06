@@ -2,29 +2,29 @@
 .analytics-overview{margin:18px 0;min-width:0}
 .analytics-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0}
 .analytics-stats .student-assessment-stat{overflow-wrap:anywhere}
-.analytics-note{font-size:12px;color:#626d87;line-height:1.65;margin:12px 0}
+.analytics-note{font-size:12px;color:var(--lgc-626d87, #626d87);line-height:1.65;margin:12px 0}
 .analytics-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:end;margin-top:16px}
 .analytics-filters .assessment-actions{align-self:end}
 .analytics-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:18px 0}
 .analytics-charts>div,.analytics-chart{min-width:0}
 .analytics-chart{display:grid;align-content:start;gap:12px;overflow:hidden}
 .analytics-bars{display:grid;gap:6px;max-height:400px;overflow:auto;padding:3px}
-.analytics-bar-row{display:grid;grid-template-columns:minmax(80px,1fr) minmax(45px,1.2fr) 60px;align-items:center;gap:8px;width:100%;border:1px solid transparent;border-radius:6px;padding:8px 5px;background:transparent;text-align:left;font:inherit;color:#111833;cursor:pointer}
-.analytics-bar-row:hover,.analytics-bar-row.is-selected{border-color:#5049e7;background:#f7f8ff}
-.analytics-bar-row:focus-visible{outline:2px solid #5049e7;outline-offset:1px}
+.analytics-bar-row{display:grid;grid-template-columns:minmax(80px,1fr) minmax(45px,1.2fr) 60px;align-items:center;gap:8px;width:100%;border:1px solid transparent;border-radius:6px;padding:8px 5px;background:transparent;text-align:left;font:inherit;color:var(--lgc-111833, #111833);cursor:pointer}
+.analytics-bar-row:hover,.analytics-bar-row.is-selected{border-color:var(--lgb-5049e7, #5049e7);background:var(--lgb-f7f8ff, #f7f8ff)}
+.analytics-bar-row:focus-visible{outline:2px solid var(--lgb-5049e7, #5049e7);outline-offset:1px}
 .analytics-bar-label{font-size:12px;overflow-wrap:anywhere}
-.analytics-bar-track{display:block;border-radius:4px;height:12px;background:#e5e9f5;overflow:hidden}
-.analytics-bar-track>span{display:block;height:100%;background:#5049e7;border-radius:4px}
+.analytics-bar-track{display:block;border-radius:4px;height:12px;background:var(--lgb-e5e9f5, #e5e9f5);overflow:hidden}
+.analytics-bar-track>span{display:block;height:100%;background:var(--lgb-5049e7, #5049e7);border-radius:4px}
 .analytics-bar-row strong{font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
-.analytics-chart-detail{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px;background:#f1f0ff;border-radius:8px;font-size:13px}
+.analytics-chart-detail{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px;background:var(--lgb-f1f0ff, #f1f0ff);border-radius:8px;font-size:13px}
 .analytics-trend{width:100%;height:auto;display:block}
 .analytics-months{display:flex;gap:6px;flex-wrap:wrap}
-.analytics-months button{font:inherit;font-size:11px;border:1px solid #d5dbea;border-radius:5px;background:white;color:#111833;padding:5px;cursor:pointer}
-.analytics-months button[aria-pressed=true]{background:#5049e7;color:white}
+.analytics-months button{font:inherit;font-size:11px;border:1px solid var(--lgb-d5dbea, #d5dbea);border-radius:5px;background:white;color:var(--lgc-111833, #111833);padding:5px;cursor:pointer}
+.analytics-months button[aria-pressed=true]{background:var(--lgb-5049e7, #5049e7);color:white}
 .analytics-month-select{margin-bottom:8px}
 .analytics-table{min-width:680px}
 .analytics-table td{vertical-align:top;overflow-wrap:anywhere}
 .analytics-table td small{display:block}
-.analytics-table td a{color:#5049e7}
+.analytics-table td a{color:var(--lgc-5049e7, #5049e7)}
 @media(max-width:1200px){.analytics-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.analytics-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:750px){.analytics-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-charts,.analytics-filters{grid-template-columns:minmax(0,1fr)}.analytics-bar-row{grid-template-columns:minmax(65px,1fr) minmax(35px,1fr) 53px}}

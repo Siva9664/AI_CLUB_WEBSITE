@@ -1,176 +1,170 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { ThemeProvider } from './context/ThemeContext';
+import { lazy, Suspense } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { MotionConfig } from 'motion/react';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { useAuth } from './context/useAuth';
-import Navbar from './components/Navbar';
-import SiteAnnouncement from './components/SiteAnnouncement';
-import ProtectedRoute from './components/ProtectedRoute';
-import { MessageSquare } from 'lucide-react';
-import { usePublicSettings } from './lib/useCms';
-import { PERMISSIONS } from '../../shared/permissions';
 import { workspacePath } from './lib/auth-routing';
+import { P } from './lib/permissions';
+import { requirementFor } from './portal/navigation';
+import { RequireAuth, SessionExpiryWatcher } from './routes/guards';
+import { hashTarget, RETIRED_REDIRECTS } from './routes/redirects';
+import { SiteProvider } from './site/SiteProvider';
+import SiteLayout from './site/SiteLayout';
+import HomePage from './site/pages/HomePage';
+import { LoadingState, ToastProvider } from './ui';
 
-const HomePage = lazy(() => import('./pages/HomePage'));
-const ChatPanel = lazy(() => import('./pages/HomePage').then((page) => ({ default: page.ChatPanel })));
-const GalleryPage = lazy(() => import('./pages/GalleryPage'));
-const StudentAchievementsPage = lazy(() => import('./pages/StudentAchievementsPage'));
-const StudentNewsPage = lazy(() => import('./pages/StudentNewsPage'));
-const StudentGalleryPage = lazy(() => import('./pages/StudentGalleryPage'));
-const AboutPage = lazy(() => import('./pages/AboutPage'));
-const NewsPage = lazy(() => import('./pages/NewsPage'));
-const ChatPage = lazy(() => import('./pages/ChatPage'));
-const LoginPage = lazy(() => import('./pages/LoginPage'));
-const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
+const GalleryPage = lazy(() => import('./site/pages/GalleryPage'));
+const NewsPage = lazy(() => import('./site/pages/NewsPage'));
+const ContactPage = lazy(() => import('./site/pages/ContactPage'));
+const NotFoundPage = lazy(() => import('./site/pages/NotFoundPage'));
+const LoginPage = lazy(() => import('./auth/LoginPage'));
+const ForgotPasswordPage = lazy(() => import('./auth/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./auth/ResetPasswordPage'));
+const ChangePasswordPage = lazy(() => import('./auth/ChangePasswordPage'));
+const UnauthorizedPage = lazy(() => import('./auth/StatusPages').then((m) => ({ default: m.UnauthorizedPage })));
+const SessionExpiredPage = lazy(() => import('./auth/StatusPages').then((m) => ({ default: m.SessionExpiredPage })));
+const ModulePendingPage = lazy(() => import('./portal/ModulePendingPage'));
+const StudentSettingsPage = lazy(() => import('./portal/student/StudentSettingsPage'));
+
+// Existing portal pages (legacy /api endpoints, rendered inside the new PortalShell).
 const StudentDashboardPage = lazy(() => import('./pages/StudentDashboardPage'));
 const StudentProfilePage = lazy(() => import('./pages/StudentProfilePage'));
-const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
-const AdminAnalyticsPage = lazy(() => import('./pages/AdminAnalyticsPage'));
-const AdminAnalyticsDetailPage = lazy(() => import('./pages/AdminAnalyticsPage').then((page) => ({ default: page.AdminAnalyticsDetailPage })));
-const AdminAssessmentReviewPage = lazy(() => import('./pages/AdminAssessmentReviewPage'));
-const AdminAssessmentAttemptReviewPage = lazy(() => import('./pages/AdminAssessmentReviewPage').then((page) => ({ default: page.AdminAssessmentAttemptReviewPage })));
-const AdminStudentPerformancePage = lazy(() => import('./pages/AdminAssessmentReviewPage').then((page) => ({ default: page.AdminStudentPerformancePage })));
-const AdminStudentsPage = lazy(() => import('./pages/AdminStudentsPage'));
-const AdminAssessmentsPage = lazy(() => import('./pages/AdminAssessmentsPage'));
+const StudentAchievementsPage = lazy(() => import('./pages/StudentAchievementsPage'));
+const StudentGalleryPage = lazy(() => import('./pages/StudentGalleryPage'));
+const StudentNewsPage = lazy(() => import('./pages/StudentNewsPage'));
 const StudentAssessmentsPage = lazy(() => import('./pages/StudentAssessmentsPage'));
-const StudentAssessmentAttemptPage = lazy(() => import('./pages/StudentAssessmentsPage').then((page) => ({ default: page.StudentAssessmentAttemptPage })));
-const StudentAssessmentInstructionsPage = lazy(() => import('./pages/StudentAssessmentsPage').then((page) => ({ default: page.StudentAssessmentInstructionsPage })));
-const StudentAssessmentResultsPage = lazy(() => import('./pages/StudentAssessmentsPage').then((page) => ({ default: page.StudentAssessmentResultsPage })));
+const StudentAssessmentAttemptPage = lazy(() => import('./pages/StudentAssessmentAttemptPage'));
+const StudentAssessmentInstructionsPage = lazy(() => import('./pages/StudentAssessmentDetailsPages').then((m) => ({ default: m.StudentAssessmentInstructionsPage })));
+const StudentAssessmentResultsPage = lazy(() => import('./pages/StudentAssessmentDetailsPages').then((m) => ({ default: m.StudentAssessmentResultsPage })));
 const CommunityPage = lazy(() => import('./pages/CommunityPage'));
 const CommunityPostPage = lazy(() => import('./pages/CommunityPostPage'));
-const AdminModerationPage = lazy(() => import('./pages/AdminModerationPage'));
-const AdminNewsPage = lazy(() => import('./pages/AdminNewsPage'));
-const AdminCatalogPage = lazy(() => import('./pages/AdminCatalogPage'));
-const AdminOperationsPage = lazy(() => import('./pages/AdminOperationsPage'));
-const AdminAccountsPage = lazy(() => import('./pages/AdminAccountsPage'));
-const AdminContentPage = lazy(() => import('./pages/AdminContentPage'));
-const PublicCollectionsPage = lazy(() => import('./pages/PublicCollectionsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
-
-function ScrollToTop() {
-  const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo({ top:0, behavior:'auto' }); }, [pathname]);
-  return null;
-}
+const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
+const AdminOperationsPage = lazy(() => import('./pages/AdminOperationsPage'));
+const AdminContentPage = lazy(() => import('./pages/AdminContentPage'));
+const AdminCatalogPage = lazy(() => import('./pages/AdminCatalogPage'));
+const AdminNewsPage = lazy(() => import('./pages/AdminNewsPage'));
+const AdminStudentsPage = lazy(() => import('./pages/AdminStudentsPage'));
+const AdminAssessmentsPage = lazy(() => import('./pages/AdminAssessmentsPage'));
+const AdminAssessmentReviewPage = lazy(() => import('./pages/AdminAssessmentReviewPage'));
+const AdminAssessmentAttemptReviewPage = lazy(() => import('./pages/AdminAssessmentReviewPage').then((m) => ({ default: m.AdminAssessmentAttemptReviewPage })));
+const AdminStudentPerformancePage = lazy(() => import('./pages/AdminAssessmentReviewPage').then((m) => ({ default: m.AdminStudentPerformancePage })));
+const AdminAnalyticsPage = lazy(() => import('./pages/AdminAnalyticsPage'));
+const AdminAnalyticsDetailPage = lazy(() => import('./pages/AdminAnalyticsPage').then((m) => ({ default: m.AdminAnalyticsDetailPage })));
+const AdminModerationPage = lazy(() => import('./pages/AdminModerationPage'));
+const AdminAccountsPage = lazy(() => import('./pages/AdminAccountsPage'));
 
 function DashboardRedirect() {
   const { session, loading } = useAuth();
   if (loading) return null;
-  if (!session) return <Navigate to="/login" replace />;
-  return <Navigate to={workspacePath(session)} replace />;
+  return <Navigate to={session ? workspacePath(session) : '/login'} replace />;
 }
 
-function AppRoutes() {
-  const { pathname } = useLocation();
-  const { session } = useAuth();
-  const settings=usePublicSettings();
-  const [chatOpen,setChatOpen] = useState(false);
-  const [pandaFailed,setPandaFailed] = useState(false);
-  useEffect(() => {
-    const openChat=()=>setChatOpen(true);
-    window.addEventListener('aiclub:open-chat',openChat);
-    return ()=>window.removeEventListener('aiclub:open-chat',openChat);
-  },[]);
-  const standalone = pathname === '/notifications' || pathname === '/login' || pathname === '/forgot-password' || pathname === '/change-password' || pathname.startsWith('/admin') || pathname.startsWith('/student');
-  const maintenance = settings['maintenance.enabled'] === true && session?.role !== 'admin';
-  // Keep workspace layouts untouched, but allow the same chat launcher on authenticated role-matched routes.
-  const canChatInWorkspace = !session?.must_change_password && (
-    (pathname.startsWith('/student/') && session?.role === 'student') ||
-    (pathname.startsWith('/admin/') && pathname !== '/admin/login' && session?.role === 'admin')
-  );
-  const showChat = (!standalone || canChatInWorkspace) && !maintenance;
+function NotificationsRedirect() {
+  const { session, loading } = useAuth();
+  if (loading) return null;
+  if (!session) return <Navigate to="/login" replace />;
+  return <Navigate to={session.role === 'admin' ? '/admin/notifications' : '/student/notifications'} replace />;
+}
 
+const student = (element) => <RequireAuth role="student">{element}</RequireAuth>;
+const admin = (path, element, permission = requirementFor(path)) => <RequireAuth role="admin" permission={permission}>{element}</RequireAuth>;
+const pending = (title, description, endpoints) => <ModulePendingPage title={title} description={description} endpoints={endpoints} />;
+
+export function AppRoutes() {
   return <>
-    {!standalone && !maintenance && <><Navbar/><SiteAnnouncement/></>}
-    <ScrollToTop />
-    {showChat && <>
-      <button className={canChatInWorkspace ? "ai-panda-launcher ai-panda-launcher--workspace" : "ai-panda-launcher"} type="button"
-        aria-label={chatOpen?'Close AI chat':'Open AI chat'}
-        aria-expanded={chatOpen}
-        aria-controls="site-ai-chat-panel"
-        onClick={()=>setChatOpen(open=>!open)}>
-        {pandaFailed && <MessageSquare className="ai-panda-launcher__fallback" aria-hidden="true" size={32}/>}
-        <picture>
-          <source srcSet="/p.webp" type="image/webp" />
-          <img src="/images/panda-chatbot.gif" alt="" aria-hidden="true" width="175" height="175"
-            hidden={pandaFailed} onError={()=>setPandaFailed(true)} />
-        </picture>
-      </button>
-      <Suspense fallback={null}><ChatPanel open={chatOpen} onClose={()=>setChatOpen(false)}/></Suspense>
-    </>}
-    {maintenance ? (
-      <main className="public-maintenance">
-        <span>AI CLUB · SRI SHAKTHI</span>
-        <h1>We’ll be back soon.</h1>
-        <p>The website is temporarily being updated. Please check back shortly.</p>
-        {settings['contact.email'] && <a href={`mailto:${settings['contact.email']}`}>{settings['contact.email']}</a>}
-      </main>
-    ) : (
-      <Suspense fallback={<div className="app-route-loading" role="status" aria-live="polite">Loading page…</div>}>
-        <Routes>
-      <Route path="/" element={<HomePage />} />
-      <Route path="/gallery" element={<GalleryPage />} />
-      <Route path="/about" element={<AboutPage />} />
-      <Route path="/events" element={<PublicCollectionsPage kind="events" />} />
-      <Route path="/achievements" element={<PublicCollectionsPage kind="achievements" />} />
-      <Route path="/guests" element={<PublicCollectionsPage kind="guests" />} />
-      <Route path="/contact" element={<PublicCollectionsPage kind="contact" />} />
-      <Route path="/news" element={<NewsPage />} />
-      <Route path="/chat" element={<ChatPage />} />
-      <Route path="/assessment" element={<Navigate to="/" replace />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/admin/login" element={<Navigate to="/login" replace />} />
-      <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
-      <Route path="/change-password" element={<ProtectedRoute><ChangePasswordPage /></ProtectedRoute>} />
-      <Route path="/dashboard" element={<DashboardRedirect />} />
-      <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
-      <Route path="/student/dashboard" element={<ProtectedRoute role="student"><StudentDashboardPage /></ProtectedRoute>} />
-      <Route path="/student/achievements" element={<ProtectedRoute role="student"><StudentAchievementsPage /></ProtectedRoute>} />
-      <Route path="/student/gallery" element={<ProtectedRoute role="student"><StudentGalleryPage /></ProtectedRoute>} />
-      <Route path="/student/news" element={<ProtectedRoute role="student"><StudentNewsPage /></ProtectedRoute>} />
-      <Route path="/student/profile" element={<ProtectedRoute role="student"><StudentProfilePage /></ProtectedRoute>} />
-      <Route path="/student/members/*" element={<ProtectedRoute role="student"><Navigate to="/student/dashboard" replace /></ProtectedRoute>} />
-      <Route path="/student/assessments" element={<ProtectedRoute role="student"><StudentAssessmentsPage /></ProtectedRoute>} />
-      <Route path="/student/assessments/attempt/:attemptId" element={<ProtectedRoute role="student"><StudentAssessmentAttemptPage /></ProtectedRoute>} />
-      <Route path="/student/community" element={<ProtectedRoute role="student"><CommunityPage /></ProtectedRoute>} />
-      <Route path="/student/community/posts/:postId" element={<ProtectedRoute role="student"><CommunityPostPage /></ProtectedRoute>} />
-      <Route path="/admin/community" element={<ProtectedRoute role="admin"><CommunityPage /></ProtectedRoute>} />
-      <Route path="/admin/community/posts/:postId" element={<ProtectedRoute role="admin"><CommunityPostPage /></ProtectedRoute>} />
-      <Route path="/admin/moderation" element={<ProtectedRoute role="admin" permission={PERMISSIONS.MODERATE_COMMUNITY}><AdminModerationPage /></ProtectedRoute>} />
-      <Route path="/admin/dashboard" element={<ProtectedRoute role="admin"><AdminDashboardPage /></ProtectedRoute>} />
-      <Route path="/admin/system-health" element={<ProtectedRoute role="admin"><AdminOperationsPage mode="health" /></ProtectedRoute>} />
-      <Route path="/admin/content" element={<ProtectedRoute role="admin" permission={[PERMISSIONS.CONTENT_SITE,PERMISSIONS.CONTENT_ABOUT,PERMISSIONS.CONTENT_GALLERY,PERMISSIONS.CONTENT_NEWS]}><AdminContentPage /></ProtectedRoute>} />
-      <Route path="/admin/events" element={<ProtectedRoute role="admin" permission={PERMISSIONS.CONTENT_SITE}><AdminContentPage pageKey="events" contentType="event" pageTitle="Events" /></ProtectedRoute>} />
-      <Route path="/admin/projects" element={<ProtectedRoute role="admin" permission={PERMISSIONS.CONTENT_SITE}><AdminContentPage pageKey="about" contentType="project" sectionKey="projects" pageTitle="Projects in About" /></ProtectedRoute>} />
-      <Route path="/admin/announcements" element={<ProtectedRoute role="admin" permission={PERMISSIONS.CONTENT_SITE}><AdminContentPage pageKey="home" contentType="announcement" pageTitle="Announcements" /></ProtectedRoute>} />
-      <Route path="/admin/contact" element={<ProtectedRoute role="admin" permission={PERMISSIONS.MANAGE_SETTINGS}><AdminOperationsPage mode="settings" initialTab="Contact" /></ProtectedRoute>} />
-      <Route path="/admin/website-preview" element={<ProtectedRoute role="admin" permission={[PERMISSIONS.CONTENT_SITE,PERMISSIONS.CONTENT_ABOUT,PERMISSIONS.CONTENT_GALLERY,PERMISSIONS.CONTENT_NEWS]}><AdminContentPage pageTitle="Website preview" previewOnly /></ProtectedRoute>} />
-      <Route path="/admin/gallery" element={<ProtectedRoute role="admin" permission={PERMISSIONS.CONTENT_GALLERY}><AdminCatalogPage kind="gallery" /></ProtectedRoute>} />
-      <Route path="/admin/achievements" element={<ProtectedRoute role="admin" permission={PERMISSIONS.CONTENT_SITE}><AdminCatalogPage kind="achievements" /></ProtectedRoute>} />
-      <Route path="/admin/guests" element={<ProtectedRoute role="admin" permission={PERMISSIONS.CONTENT_SITE}><AdminCatalogPage kind="guests" /></ProtectedRoute>} />
-      <Route path="/admin/files" element={<ProtectedRoute role="admin" permission={[PERMISSIONS.CONTENT_SITE,PERMISSIONS.CONTENT_ABOUT,PERMISSIONS.CONTENT_GALLERY,PERMISSIONS.CONTENT_NEWS]}><AdminOperationsPage mode="files" /></ProtectedRoute>} />
-      <Route path="/admin/settings" element={<ProtectedRoute role="admin" permission={PERMISSIONS.MANAGE_SETTINGS}><AdminOperationsPage mode="settings" /></ProtectedRoute>} />
-      <Route path="/admin/navigation-footer" element={<ProtectedRoute role="admin" permission={PERMISSIONS.MANAGE_SETTINGS}><AdminOperationsPage mode="settings" initialTab="Navigation and Footer" /></ProtectedRoute>} />
-      <Route path="/admin/activity" element={<ProtectedRoute role="admin" permission={PERMISSIONS.READ_AUDIT}><AdminOperationsPage mode="activity" /></ProtectedRoute>} />
-      <Route path="/admin/admins" element={<ProtectedRoute role="admin" permission={PERMISSIONS.SUPER_ADMIN}><AdminAccountsPage /></ProtectedRoute>} />
-      <Route path="/admin/roles" element={<ProtectedRoute role="admin" permission={PERMISSIONS.SUPER_ADMIN}><AdminAccountsPage rolesOnly /></ProtectedRoute>} />
-      <Route path="/admin/news" element={<ProtectedRoute role="admin" permission={PERMISSIONS.CONTENT_NEWS}><AdminNewsPage /></ProtectedRoute>} />
-      <Route path="/admin/students" element={<ProtectedRoute role="admin" permission={PERMISSIONS.MANAGE_STUDENTS}><AdminStudentsPage /></ProtectedRoute>} />
-      <Route path="/admin/assessments" element={<ProtectedRoute role="admin"><AdminAssessmentsPage /></ProtectedRoute>} />
-      <Route path="/student/assessments/:id/instructions" element={<ProtectedRoute role="student"><StudentAssessmentInstructionsPage /></ProtectedRoute>} />
-      <Route path="/student/assessments/attempt/:attemptId/results" element={<ProtectedRoute role="student"><StudentAssessmentResultsPage /></ProtectedRoute>} />
-      <Route path="/admin/analytics" element={<ProtectedRoute role="admin"><AdminAnalyticsPage /></ProtectedRoute>} />
-      <Route path="/admin/analytics/:kind/:id" element={<ProtectedRoute role="admin"><AdminAnalyticsDetailPage /></ProtectedRoute>} />
-      <Route path="/admin/assessment-review" element={<ProtectedRoute role="admin"><AdminAssessmentReviewPage /></ProtectedRoute>} />
-      <Route path="/admin/assessment-review/attempt/:attemptId" element={<ProtectedRoute role="admin"><AdminAssessmentAttemptReviewPage /></ProtectedRoute>} />
-      <Route path="/admin/assessment-review/student/:studentId" element={<ProtectedRoute role="admin"><AdminStudentPerformancePage /></ProtectedRoute>} />
-      <Route path="*" element={<HomePage />} />
-        </Routes>
-      </Suspense>
-    )}
+    <SessionExpiryWatcher />
+    <Suspense fallback={<div className="grid min-h-[50svh] place-items-center"><LoadingState label="Loading page…" /></div>}>
+      <Routes>
+        <Route element={<SiteLayout />}>
+          <Route index element={<HomePage />} />
+          <Route path="/gallery" element={<GalleryPage />} />
+          <Route path="/news" element={<NewsPage />} />
+          <Route path="/contact" element={<ContactPage />} />
+          <Route path="/unauthorized" element={<UnauthorizedPage />} />
+          <Route path="/session-expired" element={<SessionExpiredPage />} />
+          <Route path="/chat" element={<Navigate to="/" replace state={{ openChat: true }} />} />
+          {Object.entries(RETIRED_REDIRECTS).map(([from, to]) => <Route key={from} path={from} element={<Navigate to={hashTarget(to)} replace />} />)}
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/admin/login" element={<Navigate to="/login" replace />} />
+        <Route path="/student/login" element={<Navigate to="/login" replace />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/change-password" element={<RequireAuth><ChangePasswordPage /></RequireAuth>} />
+        <Route path="/dashboard" element={<DashboardRedirect />} />
+        <Route path="/notifications" element={<NotificationsRedirect />} />
+
+        <Route path="/student" element={<Navigate to="/student/dashboard" replace />} />
+        <Route path="/student/dashboard" element={student(<StudentDashboardPage />)} />
+        <Route path="/student/profile" element={student(<StudentProfilePage />)} />
+        <Route path="/student/assessments" element={student(<StudentAssessmentsPage />)} />
+        <Route path="/student/assessments/:id/instructions" element={student(<StudentAssessmentInstructionsPage />)} />
+        <Route path="/student/assessments/attempt/:attemptId" element={student(<StudentAssessmentAttemptPage />)} />
+        <Route path="/student/assessments/attempt/:attemptId/results" element={student(<StudentAssessmentResultsPage />)} />
+        <Route path="/student/history" element={student(pending('History', 'Your past assessment attempts and released results.', ['GET /api/v1/student/assessments', 'GET /api/v1/student/assessments/{id}']))} />
+        <Route path="/student/community" element={student(<CommunityPage />)} />
+        <Route path="/student/community/posts/:postId" element={student(<CommunityPostPage />)} />
+        <Route path="/student/news" element={student(<StudentNewsPage />)} />
+        <Route path="/student/gallery" element={student(<StudentGalleryPage />)} />
+        <Route path="/student/achievements" element={student(<StudentAchievementsPage />)} />
+        <Route path="/student/notifications" element={student(<NotificationsPage />)} />
+        <Route path="/student/settings" element={student(<StudentSettingsPage />)} />
+        <Route path="/student/members/*" element={student(<Navigate to="/student/dashboard" replace />)} />
+
+        <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+        <Route path="/admin/dashboard" element={admin('/admin/dashboard', <AdminDashboardPage />)} />
+        <Route path="/admin/system-health" element={admin('/admin/system-health', <AdminOperationsPage mode="health" />)} />
+        <Route path="/admin/content" element={admin('/admin/content', <AdminContentPage />)} />
+        <Route path="/admin/events" element={admin('/admin/events', <AdminContentPage pageKey="events" contentType="event" pageTitle="Events" />)} />
+        <Route path="/admin/projects" element={admin('/admin/projects', <AdminContentPage pageKey="about" contentType="project" sectionKey="projects" pageTitle="Projects" />)} />
+        <Route path="/admin/gallery" element={admin('/admin/gallery', <AdminCatalogPage kind="gallery" />)} />
+        <Route path="/admin/achievements" element={admin('/admin/achievements', <AdminCatalogPage kind="achievements" />)} />
+        <Route path="/admin/news" element={admin('/admin/news', <AdminNewsPage />)} />
+        <Route path="/admin/announcements" element={admin('/admin/announcements', <AdminContentPage pageKey="home" contentType="announcement" pageTitle="Announcements" />)} />
+        <Route path="/admin/contact-enquiries" element={admin('/admin/contact-enquiries', pending('Contact Enquiries', 'Messages sent through the public Contact Us form.', ['GET /api/v1/admin/contact-enquiries']))} />
+        <Route path="/admin/students" element={admin('/admin/students', <AdminStudentsPage />)} />
+        <Route path="/admin/question-banks" element={admin('/admin/question-banks', <AdminAssessmentsPage />)} />
+        <Route path="/admin/assessments" element={admin('/admin/assessments', <AdminAssessmentsPage />)} />
+        <Route path="/admin/live-monitoring" element={admin('/admin/live-monitoring', pending('Live Monitoring', 'Live progress of running assessments and the rotating access code.', ['GET /api/v1/admin/assessments/{id}/monitor', 'GET /api/v1/admin/assessments/{id}/access-code']))} />
+        <Route path="/admin/assessment-review" element={admin('/admin/assessment-review', <AdminAssessmentReviewPage />)} />
+        <Route path="/admin/assessment-review/attempt/:attemptId" element={admin('/admin/assessment-review', <AdminAssessmentAttemptReviewPage />)} />
+        <Route path="/admin/assessment-review/student/:studentId" element={admin('/admin/assessment-review', <AdminStudentPerformancePage />)} />
+        <Route path="/admin/analytics" element={admin('/admin/analytics', <AdminAnalyticsPage />)} />
+        <Route path="/admin/analytics/:kind/:id" element={admin('/admin/analytics', <AdminAnalyticsDetailPage />)} />
+        <Route path="/admin/moderation" element={admin('/admin/moderation', <AdminModerationPage />)} />
+        <Route path="/admin/community" element={admin('/admin/moderation', <CommunityPage />, [P.MODERATE])} />
+        <Route path="/admin/community/posts/:postId" element={admin('/admin/moderation', <CommunityPostPage />, [P.MODERATE])} />
+        <Route path="/admin/notifications" element={admin('/admin/notifications', <NotificationsPage />)} />
+        <Route path="/admin/accounts" element={admin('/admin/accounts', <AdminAccountsPage />)} />
+        <Route path="/admin/roles" element={admin('/admin/roles', <AdminAccountsPage rolesOnly />)} />
+        <Route path="/admin/audit-logs" element={admin('/admin/audit-logs', <AdminOperationsPage mode="activity" />)} />
+        <Route path="/admin/media" element={admin('/admin/media', <AdminOperationsPage mode="files" />)} />
+        <Route path="/admin/settings" element={admin('/admin/settings', <AdminOperationsPage mode="settings" />)} />
+        <Route path="/admin/backups" element={admin('/admin/backups', pending('Backup/Restore', 'Database backups and isolated restore checks.', ['GET /api/v1/admin/backups', 'POST /api/v1/admin/backups']))} />
+        <Route path="/admin/admins" element={<Navigate to="/admin/accounts" replace />} />
+        <Route path="/admin/activity" element={<Navigate to="/admin/audit-logs" replace />} />
+        <Route path="/admin/files" element={<Navigate to="/admin/media" replace />} />
+        <Route path="/admin/contact" element={<Navigate to="/admin/contact-enquiries" replace />} />
+        <Route path="/admin/*" element={admin('/admin/dashboard', <Navigate to="/not-found" replace />)} />
+      </Routes>
+    </Suspense>
   </>;
 }
 
 export default function App() {
-  return <ThemeProvider><AuthProvider><BrowserRouter><AppRoutes /></BrowserRouter></AuthProvider></ThemeProvider>;
+  return <ThemeProvider>
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
+        <SiteProvider>
+          <ToastProvider>
+            <BrowserRouter><AppRoutes /></BrowserRouter>
+          </ToastProvider>
+        </SiteProvider>
+      </AuthProvider>
+    </MotionConfig>
+  </ThemeProvider>;
 }

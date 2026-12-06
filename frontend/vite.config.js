@@ -1,20 +1,30 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, loadEnv } from 'vite'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '..')
 
+// Application chunks are held to 300 kB (enforced by scripts/check-chunks.mjs
+// after every build). Vite's single warning limit is set to 400 kB only because
+// three.js ships two indivisible modules (three.core.js, three.module.js) of
+// ~370 kB each; they form the lazily loaded `vendor-three` chunks that the home
+// hero requests after first paint. Documented exception — see README note in
+// scripts/check-chunks.mjs.
+const CHUNK_LIMIT_KB = 400
+
 export default defineConfig(({ mode }) => {
   // Environment files live at the repository root; only VITE_* values reach the bundle.
   const env = loadEnv(mode, repoRoot, '')
   const webPort = Number(env.VITE_WEB_PORT || 5174)
-  const apiPort = Number(env.VITE_API_PORT || 3002)
+  // FastAPI serves /api/v1 and forwards unported legacy /api paths to Express.
+  const apiOrigin = env.VITE_API_ORIGIN || `http://127.0.0.1:${env.VITE_API_PORT || 8000}`
 
   return {
     envDir: repoRoot,
-    plugins: [react()],
+    plugins: [react(), tailwindcss()],
     server: {
       host: env.VITE_WEB_HOST || '127.0.0.1',
       port: webPort,
@@ -22,22 +32,38 @@ export default defineConfig(({ mode }) => {
       fs: { allow: [repoRoot] },
       proxy: {
         '/api': {
-          target: env.VITE_API_ORIGIN || `http://127.0.0.1:${apiPort}`,
-          changeOrigin: Boolean(env.VITE_API_ORIGIN?.startsWith('https://')),
+          target: apiOrigin,
+          changeOrigin: apiOrigin.startsWith('https://'),
         },
       },
     },
     build: {
-      chunkSizeWarningLimit: 300,
-      rollupOptions: {
+      chunkSizeWarningLimit: CHUNK_LIMIT_KB,
+      rolldownOptions: {
         output: {
-          manualChunks(id) {
-            if (id.includes('lucide-react')) return 'vendor-lucide'
-            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) return 'vendor-react'
-            if (id.includes('react-router')) return 'vendor-router'
+          // Vendor groups. three.js is split into several lazily loaded parts
+          // (maxSize) so no chunk exceeds the warning limit; all of them load
+          // only when the home hero requests the WebGL scene.
+          codeSplitting: {
+            groups: [
+              { name: 'vendor-three', test: /node_modules[\\/]three[\\/]/, maxSize: 240 * 1024, priority: 40 },
+              { name: 'vendor-r3f', test: /node_modules[\\/](@react-three|its-fine|zustand|react-reconciler|suspend-react|react-use-measure|scheduler[\\/]cjs[\\/]scheduler\.(production|development))/, priority: 35 },
+              { name: 'vendor-motion', test: /node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/, priority: 30 },
+              { name: 'vendor-lucide', test: /node_modules[\\/]lucide-react[\\/]/, priority: 25 },
+              { name: 'vendor-router', test: /node_modules[\\/](react-router|react-router-dom)[\\/]/, priority: 20 },
+              { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 10 },
+            ],
           },
         },
       },
+    },
+    test: {
+      environment: 'jsdom',
+      globals: true,
+      setupFiles: ['./src/test/setup.js'],
+      include: ['src/**/*.test.{js,jsx}'],
+      css: false,
+      restoreMocks: true,
     },
   }
 })

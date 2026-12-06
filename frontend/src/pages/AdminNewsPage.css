@@ -12,7 +12,7 @@
 .news-admin-source>button{flex-shrink:0}
 .news-admin-url{font-size:12px!important}
 .news-admin-filter{display:flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
-.news-admin-filter select{padding:10px;border:1px solid #8490aa;border-radius:8px;background:#fff;color:#111833}
+.news-admin-filter select{padding:10px;border:1px solid var(--lgb-8490aa, #8490aa);border-radius:8px;background:var(--lgb-ffffff, #ffffff);color:var(--lgc-111833, #111833)}
 .news-admin-search>.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .news-admin-checks{display:grid;gap:12px;margin:16px 0}
 .news-admin-checks label{display:flex;gap:10px;align-items:center}

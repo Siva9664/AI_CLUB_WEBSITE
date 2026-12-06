@@ -1,29 +1,23 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en-IN" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AI CLUB — Sri Shakthi Institute of Engineering and Technology</title>
-    <meta name="description" content="Official web application for the AI Club at Sri Shakthi Institute of Engineering and Technology. Explore projects, workshops, hackathons, achievements, and our interactive AI assistant." />
-    <meta name="keywords" content="AI Club, Sri Shakthi, Artificial Intelligence, Machine Learning, Deep Learning, Hackathons, Workshops" />
-    <meta name="theme-color" content="#000000" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <script>
-      /* THEME PRE-PAINT — prevents flash of light/dark mode */
-      try {
-        var t = localStorage.getItem('aiclub-theme');
-        if (t) {
-          document.documentElement.dataset.theme = t;
-        } else {
-          document.documentElement.dataset.theme = window.location.pathname.startsWith('/admin') || window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-        }
-      } catch (e) {}
-    </script>
+    <title>SIET AI Club — Sri Shakthi Institute of Engineering and Technology</title>
+    <meta name="description" content="SIET AI Club at Sri Shakthi Institute of Engineering and Technology, Coimbatore, Tamil Nadu, India." />
+    <meta name="theme-color" content="#05060A" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#F4F6FA" media="(prefers-color-scheme: light)" />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/brand/favicon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/brand/favicon-180.png" />
+    <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <!-- Applies the saved or system theme before first paint (external file: CSP script-src 'self'). -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
+    <noscript><p>SIET AI Club — please enable JavaScript to use this website.</p></noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

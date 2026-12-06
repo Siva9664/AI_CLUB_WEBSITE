@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,CheckCircle2,Clock3,Flag,LockKeyhole,Send} from 'lucide-react';
 import {Link,useParams} from 'react-router-dom';
-import DashboardShell from '../components/DashboardShell';
+import ExamShell from '../portal/ExamShell';
 import {useAuth} from '../context/useAuth';
 import {api} from '../lib/api';
 import { scheduleAfterEffect } from '../lib/scheduleAfterEffect';
@@ -135,7 +135,7 @@ function Attempt({attemptId,userId}){
  const isFlagged=(q)=>q.locked?(payload.flaggedPositions||[]).includes(q.position):Boolean(answers[q.id]?.flaggedForReview);
  const answered=payload?.questions.filter(isAnswered).length||0,flagged=payload?.questions.filter(isFlagged).length||0;
  const timer=remaining==null?'--:--':String(Math.floor(remaining/60)).padStart(2,'0')+':'+String(remaining%60).padStart(2,'0');
- return <DashboardShell section="Assessment attempt">
+ return <ExamShell title="Assessment attempt">
   <PageHead eyebrow="SECURE ASSESSMENT" title={assessment?.title||'Assessment attempt'} text={assessment?.instructions||'Answers save automatically to the server.'} action={<Link className="portal-secondary-button" to="/student/assessments"><ArrowLeft size={16}/>All assessments</Link>}/>
   {error&&<StateMessage tone="error">{error} {!payload&&<button className="portal-secondary-button" onClick={load}>Retry</button>}</StateMessage>}
   {warning&&<div className="portal-banner is-error" role="alert">{warning}</div>}
@@ -158,5 +158,5 @@ function Attempt({attemptId,userId}){
    </section>
    <aside className="dash-card assessment-test-sidebar"><h2>Question progress</h2><p>{answered} answered · {payload.questions.length-answered} unanswered · {flagged} marked for review</p><div className="assessment-number-grid">{payload.questions.map((q,i)=><button type="button" key={q.id} disabled={locked||!assessment.allowBackward} onClick={()=>move(i)} className={(position===i?'current ':'')+(isAnswered(q)?'answered ':'')+(isFlagged(q)?'flagged':'')} aria-label={'Question '+(i+1)+(isFlagged(q)?', marked for review':'')} aria-current={position===i?'step':undefined}>{i+1}{isFlagged(q)&&<Flag size={10}/>}</button>)}</div>{!assessment.allowBackward&&<div className="assessment-info-note"><LockKeyhole size={17}/>Earlier questions lock after advancing.</div>}<div className="assessment-info-note">Answers are saved to the server. Temporary unsent drafts are kept in this browser tab and retried while the deadline permits.</div></aside>
   </div>}
- </DashboardShell>;
+ </ExamShell>;
 }

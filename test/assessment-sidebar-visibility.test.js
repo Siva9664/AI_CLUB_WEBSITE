@@ -1,32 +1,34 @@
+// The student Assessments entry appears only while an eligible published assessment
+// exists (server-authorized list); History stays reachable. Rendering is covered by
+// frontend/src/portal/navigation.test.js and assessment-state.test.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { hasEligibleAssessment } from '../frontend/src/portal/student/assessment-state.js';
 
-const read=path=>fs.readFileSync(new URL(path,import.meta.url),'utf8');
-const sidebar=read('../frontend/src/components/DashboardShell.jsx');
-const hook=read('../frontend/src/lib/useStudentAssessments.js');
-const api=read('../server/routes/assessments.js');
-const studentPage=read('../frontend/src/pages/StudentAssessmentsPage.jsx');
+const read = (file) => fs.readFileSync(new URL(`../frontend/src/${file}`, import.meta.url), 'utf8');
 
-test('student sidebar hides assessments until a currently accessible item is fetched',()=>{
-
-  assert.match(sidebar,/!assessmentsLoading&&!assessmentsError&&availableAssessments\.some/);
-  assert.match(sidebar,/a\.status==='published'&&a\.availability==='active'&&a\.attemptsUsed<a\.attemptLimit/);
-  assert.match(sidebar,/a\.latestAttempt\?\.status==='in_progress'\|\|Boolean\(a\.latestAttempt\?\.resultsAvailable\)/);
-  assert.match(sidebar,/to!=='\/student\/assessments'\|\|showAssessments/);
-  assert.match(sidebar,/assessmentsLoading&&<span className="dash-assessment-loading"/);
-  assert.match(sidebar,/<SidebarContent \{\.\.\.sidebarProps\}\/>/);
-  assert.match(hook,/if \(!enabled\) return( undefined)?;/);
-  assert.match(hook,/\}, \[enabled\]\);/);
+test('eligibility comes from the server listing: open, upcoming or in-progress only', () => {
+  assert.equal(hasEligibleAssessment([]), false);
+  assert.equal(hasEligibleAssessment([{ availability: 'closed', attempts_used: 1 }]), false);
+  assert.equal(hasEligibleAssessment([{ availability: 'open', can_start: true }]), true);
+  assert.equal(hasEligibleAssessment([{ availability: 'upcoming' }]), true);
+  assert.equal(hasEligibleAssessment([{ availability: 'closed', active_attempt_id: 'a' }]), true);
 });
 
-test('visibility reflects the server-authorized listing and refreshes without signing in again',()=>{
-  assert.match(hook,/api\('\/api\/assessments\/student'\)/);
-  assert.match(hook,/window\.addEventListener\('focus', ?check\)/);
-  assert.match(hook,/document\.addEventListener\('visibilitychange', ?check\)/);
-  assert.match(hook,/setInterval\(check, ?45_?000\)/);
-  assert.ok(api.includes("WHERE status IN ('published','closed','archived')"));
-  assert.ok(api.includes('await studentVisible(a,req.user.id)'));
-  assert.match(studentPage,/No assessments available yet\. New assessments will appear here once published\./);
-  assert.match(studentPage,/a\.instructions&&/);
+test('the sidebar hides Assessments until eligible and keeps History', () => {
+  const navigation = read('portal/navigation.js');
+  const shell = read('portal/PortalShell.jsx');
+  assert.match(navigation, /item\.to !== '\/student\/assessments' \|\| showAssessments/);
+  assert.match(navigation, /to: '\/student\/history', label: 'History'/);
+  assert.match(shell, /showAssessments: hasEligibleAssessment\(assessments\.items\)/);
+});
+
+test('visibility refreshes without signing in again', () => {
+  const hook = read('portal/student/useStudentAssessmentsV1.js');
+  const resource = read('lib/useResource.js');
+  assert.match(hook, /useResource\('\/student\/assessments', \{ enabled, revalidate: 60_000 \}\)/);
+  assert.match(resource, /window\.addEventListener\('focus', kick\)/);
+  assert.match(resource, /document\.addEventListener\('visibilitychange', kick\)/);
+  assert.match(resource, /setInterval\(kick, revalidate\)/);
 });

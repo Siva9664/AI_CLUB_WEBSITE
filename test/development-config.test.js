@@ -26,8 +26,9 @@ test('development example uses isolated local web/API ports and the local Postgr
   // Do not require the separate experimental worktree's SQLite/upload settings.
   assert.equal(Number(env.VITE_WEB_PORT || 5174), 5174);
   assert.equal(env.VITE_WEB_HOST || '127.0.0.1', '127.0.0.1');
-  assert.equal(Number(env.VITE_API_PORT || 3002), 3002);
-  assert.equal(env.VITE_API_ORIGIN || 'http://127.0.0.1:3002', 'http://127.0.0.1:3002');
+  // The browser talks to FastAPI (8000); FastAPI forwards unported paths to Express (PORT 3002).
+  assert.equal(Number(env.VITE_API_PORT || 8000), 8000);
+  assert.equal(env.VITE_API_ORIGIN || 'http://127.0.0.1:8000', 'http://127.0.0.1:8000');
   assert.equal(env.PORT, '3002');
 
   const databaseUrl = new URL(env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5432/aiclub_db');
@@ -48,5 +49,5 @@ test('development example uses isolated local web/API ports and the local Postgr
   assert.equal(config.server.port, 5174);
   assert.equal(config.server.host, '127.0.0.1');
   assert.equal(config.server.strictPort, true);
-  assert.equal(config.server.proxy['/api'].target, 'http://127.0.0.1:3002');
+  assert.equal(config.server.proxy['/api'].target, 'http://127.0.0.1:8000');
 });

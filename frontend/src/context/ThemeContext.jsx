@@ -1,41 +1,32 @@
-import { useState, useEffect } from 'react';
-import { ThemeContext } from './theme-context';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ThemeContext, THEME_STORAGE_KEY, initialTheme, readSavedTheme } from './theme-context';
 
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(() => {
-    try {
-      const saved = localStorage.getItem('aiclub-theme');
-      if (saved === 'dark' || saved === 'light') return saved;
-      if (window.location.pathname.startsWith('/admin')) return 'light';
-      return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
+  const [theme, setThemeState] = useState(initialTheme);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem('aiclub-theme', theme);
-    } catch (e) {
-      console.warn('localStorage error', e);
-    }
-
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#0b0d12' : '#e6eaf2');
-    }
-
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.style.colorScheme = theme;
     window.dispatchEvent(new CustomEvent('themechange', { detail: { theme } }));
   }, [theme]);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
+  // Follow the operating system until the visitor makes an explicit choice.
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-color-scheme: light)');
+    if (!query?.addEventListener) return undefined;
+    const follow = (event) => { if (!readSavedTheme()) setThemeState(event.matches ? 'light' : 'dark'); };
+    query.addEventListener('change', follow);
+    return () => query.removeEventListener('change', follow);
+  }, []);
 
-  return (
-    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
-      {children}
-    </ThemeContext.Provider>
-  );
+  const setTheme = useCallback((next) => {
+    const value = next === 'light' ? 'light' : 'dark';
+    try { window.localStorage.setItem(THEME_STORAGE_KEY, value); } catch { /* storage unavailable: theme still applies for this visit */ }
+    setThemeState(value);
+  }, []);
+
+  const toggleTheme = useCallback(() => setTheme(theme === 'dark' ? 'light' : 'dark'), [setTheme, theme]);
+  const value = useMemo(() => ({ theme, setTheme, toggleTheme }), [theme, setTheme, toggleTheme]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
