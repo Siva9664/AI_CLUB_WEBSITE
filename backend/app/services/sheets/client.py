@@ -73,6 +73,10 @@ class SheetsClient:
                 last = f"Sheets API returned {response.status_code}"
                 if response.status_code not in RETRYABLE:
                     raise SheetsError(last)
+                retry_after = response.headers.get("retry-after", "")
+                if retry_after.isdigit() and attempt < MAX_ATTEMPTS - 1:
+                    await self._sleep(min(int(retry_after), 30))
+                    continue
             except httpx.TransportError as error:
                 last = f"Sheets API unreachable ({type(error).__name__})"
             if attempt < MAX_ATTEMPTS - 1:
@@ -91,3 +95,8 @@ class SheetsClient:
     async def write_rows(self, worksheet: str, rows: list[tuple[int, list[str]]]) -> None:
         data = [{"range": a1(worksheet, f"A{n}:Z{n}"), "majorDimension": "ROWS", "values": [v]} for n, v in rows]
         await self._call("POST", "/values:batchUpdate", json={"valueInputOption": "RAW", "data": data})
+
+    async def read(self, worksheet: str) -> list[list[str]]:
+        body = await self._call("GET", f"/values/{quote(a1(worksheet, 'A:Z'), safe='')}",
+                                params={"majorDimension": "ROWS", "valueRenderOption": "UNFORMATTED_VALUE"})
+        return [[str(cell) for cell in row] for row in body.get("values", [])]

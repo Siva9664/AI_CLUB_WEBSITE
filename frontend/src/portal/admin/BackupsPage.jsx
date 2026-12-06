@@ -7,6 +7,7 @@ import { Badge, Button, Card, DataTable, EmptyState, ErrorState, Input, LoadingS
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
 import { errorText, formatBytes } from './api';
+import RecoverUsers from './recovery/RecoverUsers';
 
 const RUN_TONE = { running: 'warning', queued: 'warning', succeeded: 'success', failed: 'danger' };
 const KIND_LABEL = { 'backup.create': 'Backup', 'backup.verify': 'Isolated restore check' };
@@ -42,9 +43,10 @@ function usePoll(runId, load, { intervalMs, onUpdate, onDone }) {
 function RunSummary({ run }) {
   if (!run) return null;
   const detail = run.detail || {};
-  return <div className="grid gap-1 text-sm" role="status" aria-live="polite">
+  return <div className="grid gap-1 text-sm" role="status" aria-live="polite" aria-label="Latest operation">
     <p className="m-0 flex flex-wrap items-center gap-2 font-semibold">{KIND_LABEL[run.kind] || run.kind}<RunStatus status={run.status} /></p>
     {run.started_at && <p className="m-0 text-muted">Started {formatDateTime(run.started_at)}{run.finished_at ? `, finished ${formatDateTime(run.finished_at)}` : ''}</p>}
+    {run.kind === 'backup.verify' && run.status === 'succeeded' && <p className="m-0 font-semibold">Isolated restore check passed. The live database was not touched.</p>}
     {detail.backup && <p className="m-0 text-muted">Created backup <code>{detail.backup}</code></p>}
     {detail.error && <p className="m-0 text-[var(--danger,#b42318)]">{detail.error}</p>}
     {detail.output && !isActive(run.status) && <details><summary className="cursor-pointer text-muted">Script output</summary><pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-xs">{detail.output}</pre></details>}
@@ -146,6 +148,7 @@ const MISSING_LABEL = {
   GOOGLE_SHEETS_ENABLED: 'Turn on Google Sheets sync',
   GOOGLE_SHEETS_SPREADSHEET_ID: 'Spreadsheet ID',
   GOOGLE_SHEETS_CREDENTIALS_FILE: 'Service-account credentials file',
+  GOOGLE_SERVICE_ACCOUNT_FILE: 'Service-account credentials file',
   GOOGLE_SHEETS_WORKSHEET: 'Worksheet name',
 };
 
@@ -210,7 +213,7 @@ export function SheetsPanel({ pollMs }) {
     {status.error && <ErrorState title="Google Sheets status could not be loaded" error={status.error} onRetry={status.retry} />}
     {info && <Card className="grid gap-4 p-5">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={ready ? 'success' : 'warning'}>{ready ? 'Configured' : info.enabled ? 'Not configured' : 'Turned off'}</Badge>
+        <Badge tone={ready ? 'success' : 'warning'}>{ready ? 'Configured' : info.configured ? 'Turned off' : 'Not configured'}</Badge>
         {info.last_status && <RunStatus status={info.last_status} />}
       </div>
       {!ready && <div className="grid gap-2" role="group" aria-label="Setup checklist">
@@ -259,6 +262,7 @@ export default function BackupsPage({ pollMs = 2000 }) {
       <RestoreNotice />
       <BackupsSection pollMs={pollMs} />
       <SheetsPanel pollMs={pollMs} />
+      <RecoverUsers />
     </div>
   </PortalShell>;
 }

@@ -25,7 +25,7 @@ fi
 if [[ -n "${DATABASE_URL:-}" ]] && command -v psql >/dev/null; then
   check "Database query" psql "$(libpq_url)" -XAtqc "SELECT 1"
   stale="$(psql "$(libpq_url)" -XAtqc "SELECT string_agg(job_key, ',') FROM (SELECT job_key, max(started_at) FILTER (WHERE status='succeeded') AS last_ok FROM job_runs GROUP BY job_key) j WHERE last_ok < NOW() - INTERVAL '26 hours'" 2>/dev/null || true)"
-  if [[ -n "${stale}" ]]; then warn "Jobs without a success in 26h: ${stale}"; elif ((quiet == 0)); then ok "Scheduled jobs fresh"; fi
+  if [[ -n "${stale}" ]]; then warn "Jobs without a success in 26h: ${stale}"; elif [[ -z "${stale}" ]] && ((quiet == 0)); then ok "Scheduled jobs fresh"; elif ((quiet == 0)); then warn "Could not check stale jobs - database query failed"; fi
 fi
 for dir in "$(storage_dir)" "$(backup_dir)"; do
   [[ -d "${dir}" ]] || continue

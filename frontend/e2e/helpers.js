@@ -74,3 +74,25 @@ export async function createSyntheticAssessment(api, title) {
   await api.call('POST', `/admin/assessments/${id}/publish`, {});
   return { id, title };
 }
+
+/** The value a datetime-local input expects, in the browser's local time. */
+export function localInputValue(date) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** Reads a Playwright download fully as UTF-8 text. */
+export async function readDownload(download) {
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Opens the page in a new, isolated browser context (its own cookies) and signs in. */
+export async function signedInPage(browser, kind, baseURL) {
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  await signIn(page, credentials(kind));
+  return { context, page };
+}

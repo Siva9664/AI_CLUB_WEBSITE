@@ -86,9 +86,9 @@ export function AnalyticsDetail({ assessmentId }) {
       </section>}
       <section aria-labelledby="difficulty-title" className="grid gap-2">
         <h2 id="difficulty-title" className="m-0 text-lg">By difficulty</h2>
-        {data.per_difficulty.length === 0 ? <p className="m-0 text-sm text-muted">No submitted attempts yet.</p> : <table className="ui-table text-sm"><caption className="sr-only">Performance by difficulty</caption>
+        {data.per_difficulty.length === 0 ? <p className="m-0 text-sm text-muted">No submitted attempts yet.</p> : <div className="overflow-x-auto"><table className="ui-table text-sm"><caption className="sr-only">Performance by difficulty</caption>
           <thead><tr><th scope="col">Difficulty</th><th scope="col">Served</th><th scope="col">Answered</th><th scope="col">Correct</th><th scope="col">Correct rate</th><th scope="col">Marks</th></tr></thead>
-          <tbody>{data.per_difficulty.map((row) => <tr key={row.difficulty}><th scope="row"><Badge tone={DIFFICULTY_TONE[row.difficulty]}>{row.difficulty}</Badge></th><td>{row.served}</td><td>{row.answered}</td><td>{row.correct}</td><td><Bar value={row.correct_rate} label={`Correct rate for ${row.difficulty}`} /></td><td>{row.marks_obtained} / {row.marks_max}</td></tr>)}</tbody></table>}
+          <tbody>{data.per_difficulty.map((row) => <tr key={row.difficulty}><th scope="row"><Badge tone={DIFFICULTY_TONE[row.difficulty]}>{row.difficulty}</Badge></th><td>{row.served}</td><td>{row.answered}</td><td>{row.correct}</td><td><Bar value={row.correct_rate} label={`Correct rate for ${row.difficulty}`} /></td>          <td>{row.marks_obtained} / {row.marks_max}</td></tr>)}</tbody></table></div>}
       </section>
       <section aria-labelledby="questions-title" className="grid gap-2">
         <h2 id="questions-title" className="m-0 text-lg">Question performance</h2>

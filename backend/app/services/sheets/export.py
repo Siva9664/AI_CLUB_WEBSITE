@@ -9,14 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import rows
 
 COLUMNS = [
-    "member_id", "register_number", "name", "email", "role", "department", "academic_year",
+    "user_id", "member_id", "register_number", "name", "email", "role", "department", "academic_year",
     "batch", "section", "groups", "status", "updated_at",
 ]
 FORBIDDEN_FRAGMENTS = ("password", "hash", "token", "session", "answer", "access_code", "secret", "credential", "permission")
 MAX_ROWS = 20000
 
 EXPORT_SQL = """
-SELECT u.member_id,
+SELECT u.id AS user_id, u.member_id,
        COALESCE(NULLIF(sp.academic_roll_number, ''), u.roll_number, '') AS register_number,
        u.name, u.email, u.role_key AS role,
        COALESCE(sp.department, '') AS department,
@@ -30,6 +30,7 @@ SELECT u.member_id,
  WHERE u.role IN ('student', 'admin') AND u.member_id IS NOT NULL AND u.member_id <> ''
  ORDER BY u.member_id
 """
+EXPORT_SUBSET_SQL = EXPORT_SQL.replace(" ORDER BY u.member_id", " AND u.id = ANY(:ids) ORDER BY u.member_id")
 
 
 def assert_safe_columns() -> None:
@@ -52,9 +53,12 @@ def row_hash(values: list[str]) -> str:
     return hashlib.sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest()
 
 
-async def load_export(db: AsyncSession) -> tuple[dict[str, list[str]], bool]:
-    """member_id -> cell values, plus whether the export was truncated."""
+async def load_export(db: AsyncSession, user_ids: list[str] | None = None) -> tuple[dict[str, list[str]], bool]:
+    """user_id -> cell values (ordered by member_id), plus whether the export was truncated."""
     assert_safe_columns()
-    records = await rows(db, EXPORT_SQL)
+    if user_ids is None:
+        records = await rows(db, EXPORT_SQL)
+    else:
+        records = await rows(db, EXPORT_SUBSET_SQL, {"ids": list(user_ids)})
     truncated = len(records) > MAX_ROWS
-    return {r["member_id"]: to_values(r) for r in records[:MAX_ROWS]}, truncated
+    return {r["user_id"]: to_values(r) for r in records[:MAX_ROWS]}, truncated

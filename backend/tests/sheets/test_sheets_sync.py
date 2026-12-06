@@ -48,7 +48,7 @@ async def test_first_sync_writes_all_rows_then_only_changes(make_user, sql, goog
 
     run = await _run("incremental")
     assert run["status"] == "succeeded" and run["rows_upserted"] == 3
-    rows = {r[0]: r for r in google.data_rows()}
+    rows = {r[1]: r for r in google.data_rows()}
     assert set(rows) == {"STU-A", "STU-B", "ADM-C"}
     assert rows["STU-A"][export.COLUMNS.index("groups")] == "Alpha"
     assert rows["STU-A"][export.COLUMNS.index("register_number")] == "R1"
@@ -63,7 +63,7 @@ async def test_first_sync_writes_all_rows_then_only_changes(make_user, sql, goog
     sql("UPDATE users SET name = 'Bala K' WHERE member_id = 'STU-B'")
     run = await _run("incremental")
     assert run["rows_upserted"] == 1
-    assert [r[0] for r in google.data_rows()] == ["STU-B"]
+    assert [r[1] for r in google.data_rows()] == ["STU-B"]
     assert sql("SELECT row_number FROM sheets_sync_rows WHERE member_id = 'STU-B'", fetch="one")[0] >= 2
     assert sql("SELECT COUNT(*) FROM sheets_sync_rows", fetch="one")[0] == 3
 
@@ -78,7 +78,7 @@ async def test_reconcile_removes_deleted_users(make_user, sql, google, configure
     run = await _run("reconcile")
     assert run["status"] == "succeeded" and run["rows_removed"] == 1
     assert any(":clear" in c["path"] for c in google.calls)
-    assert [r[0] for r in google.data_rows()] == ["STU-A"]
+    assert [r[1] for r in google.data_rows()] == ["STU-A"]
     assert sql("SELECT member_id FROM sheets_sync_rows") == [("STU-A",)]
 
 

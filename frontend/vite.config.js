@@ -21,9 +21,12 @@ export default defineConfig(({ mode }) => {
   const webPort = Number(env.VITE_WEB_PORT || 5174)
   // FastAPI serves /api/v1 and forwards unported legacy /api paths to Express.
   const apiOrigin = env.VITE_API_ORIGIN || `http://127.0.0.1:${env.VITE_API_PORT || 8000}`
+  // Isolate Vite cache between development and E2E browser tests to avoid dependency conflicts
+  const cacheDir = env.VITE_CACHE_DIR || (mode === 'development' ? '.vite-dev' : '.vite-e2e')
 
   return {
     envDir: repoRoot,
+    cache: { dir: cacheDir },
     plugins: [react(), tailwindcss()],
     server: {
       host: env.VITE_WEB_HOST || '127.0.0.1',

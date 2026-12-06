@@ -38,11 +38,17 @@ PERMISSIONS: dict[str, str] = {
     "email:manage": "Manage email templates and queue",
     "audit:read": "Read audit logs",
     "settings:manage": "Change platform settings",
-    "backup:manage": "Run backups and isolated restores",
+    "backup:run": "Take, verify and review backups",
+    "backup:recover": "Recover student accounts from a spreadsheet backup",
+    "backup:manage": "Compatibility alias that implies backup:run and backup:recover",
     "system:health": "View system health",
 }
 
-_ALL_STAFF = [p for p in PERMISSIONS if p not in {SUPER_ADMIN, "roles:manage", "backup:manage"}]
+BACKUP_PERMISSIONS = {"backup:run", "backup:recover", "backup:manage"}
+# backup:manage predates the split and still grants both new keys.
+IMPLIED_BY = {"backup:run": {"backup:manage"}, "backup:recover": {"backup:manage"}}
+
+_ALL_STAFF = [p for p in PERMISSIONS if p not in {SUPER_ADMIN, "roles:manage"} | BACKUP_PERMISSIONS]
 
 SYSTEM_ROLES: list[dict[str, Any]] = [
     {"key": "super_admin", "name": "Super Administrator", "base_role": "admin", "permissions": [SUPER_ADMIN],
@@ -82,6 +88,8 @@ def has_permission(user: dict | None, permission: str) -> bool:
         return False
     granted = permission_list(user)
     if SUPER_ADMIN in granted or permission in granted:
+        return True
+    if IMPLIED_BY.get(permission, set()) & set(granted):
         return True
     namespace = permission.split(":", 1)[0]
     return f"{namespace}:*" in granted

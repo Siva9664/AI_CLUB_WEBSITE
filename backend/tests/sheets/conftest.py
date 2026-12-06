@@ -12,6 +12,7 @@ class FakeGoogle:
     def __init__(self):
         self.calls: list[dict] = []
         self.script: list[int] = []  # status codes consumed first, then 200
+        self.values: list[list[str]] = []  # returned by GET (the "live sheet")
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else {}
@@ -21,6 +22,8 @@ class FakeGoogle:
             code = self.script.pop(0)
             if code != 200:
                 return httpx.Response(code, json={"error": {"message": "x"}})
+        if request.method == "GET":
+            return httpx.Response(200, json={"values": self.values})
         return httpx.Response(200, json={})
 
     def written_rows(self) -> list[list[str]]:
@@ -31,7 +34,7 @@ class FakeGoogle:
         return out
 
     def data_rows(self) -> list[list[str]]:
-        return [r for r in self.written_rows() if r[0] != "member_id"]
+        return [r for r in self.written_rows() if r[0] != "user_id"]
 
 
 @pytest.fixture

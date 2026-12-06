@@ -17,6 +17,7 @@ from app.services.sheets.config import SheetsSettings, get_config, is_ready, mis
 logger = logging.getLogger("ai_club.sheets")
 SYNC_LOCK = 742919101
 BATCH = 500
+DRAIN_LIMIT = 2000
 KINDS = ("incremental", "reconcile", "manual")
 
 # Test seams: replace the HTTP transport, token provider and backoff sleep.
@@ -71,53 +72,114 @@ async def _finish(run_id: str, status: str, upserted: int, removed: int, error: 
         await db.commit()
 
 
-async def _incremental(client: SheetsClient, cfg: SheetsSettings, current: dict[str, list[str]]) -> tuple[int, int]:
-    async with SessionFactory() as db:
-        tracked = {r["member_id"]: r for r in await rows(db, "SELECT member_id, row_hash, row_number FROM sheets_sync_rows")}
-    if not tracked:
-        return await _reconcile(client, cfg, current)
-    next_row = max(r["row_number"] for r in tracked.values()) + 1
-    changed: list[tuple[str, int, str, list[str]]] = []
-    for member_id, values in current.items():
-        digest = export.row_hash(values)
-        known = tracked.get(member_id)
-        if known and known["row_hash"] == digest:
-            continue
-        if known:
-            number = known["row_number"]
-        else:
-            number, next_row = next_row, next_row + 1
-        changed.append((member_id, number, digest, values))
-    for start in range(0, len(changed), BATCH):
-        chunk = changed[start:start + BATCH]
-        await client.write_rows(cfg.worksheet, [(n, v) for _, n, _, v in chunk])
+async def _record_failure(ids: list[int], exc: Exception) -> None:
+    """Leave the outbox rows pending and note the failure; never raises."""
+    message = str(exc)[:500] if isinstance(exc, SheetsError) else f"{type(exc).__name__}: sync failed"
+    try:
         async with SessionFactory() as db:
-            await execute(db, """INSERT INTO sheets_sync_rows (member_id, row_hash, row_number, synced_at)
-                                 VALUES (:m, :h, :n, NOW())
-                                 ON CONFLICT (member_id) DO UPDATE SET row_hash = EXCLUDED.row_hash,
-                                   row_number = EXCLUDED.row_number, synced_at = NOW()""",
-                          [{"m": m, "h": h, "n": n} for m, n, h, _ in chunk])
+            await execute(db, """UPDATE sheets_sync_outbox SET attempts = attempts + 1, last_error = :e
+                                 WHERE id = ANY(:ids) AND processed_at IS NULL""", {"e": message, "ids": ids})
             await db.commit()
-    return len(changed), 0
+    except Exception:  # noqa: BLE001
+        logger.exception("sheets_outbox_failure_record_failed")
 
 
-async def _reconcile(client: SheetsClient, cfg: SheetsSettings, current: dict[str, list[str]]) -> tuple[int, int]:
+async def _has_tracking() -> bool:
     async with SessionFactory() as db:
-        previous = {r["member_id"] for r in await rows(db, "SELECT member_id FROM sheets_sync_rows")}
-    ordered = sorted(current)
-    await client.clear(cfg.worksheet)
-    await client.write(cfg.worksheet, 1, [export.COLUMNS])
-    for start in range(0, len(ordered), BATCH):
-        chunk = ordered[start:start + BATCH]
-        await client.write(cfg.worksheet, start + 2, [current[m] for m in chunk])
+        return bool(await scalar(db, "SELECT EXISTS (SELECT 1 FROM sheets_sync_rows)"))
+
+
+async def _drain(client: SheetsClient, cfg: SheetsSettings) -> tuple[int, int, bool]:
+    """Push only the users named by unprocessed outbox rows.
+
+    The outbox rows stay locked (SKIP LOCKED) for the whole attempt and are marked processed in the same
+    transaction as the tracking update. A failure rolls everything back and leaves the rows pending.
+    """
+    ids: list[int] = []
+    try:
+        async with SessionFactory() as db:
+            pending = await rows(db, """SELECT id, user_id FROM sheets_sync_outbox WHERE processed_at IS NULL
+                                        ORDER BY id LIMIT :l FOR UPDATE SKIP LOCKED""", {"l": DRAIN_LIMIT})
+            if not pending:
+                return 0, 0, False
+            ids = [r["id"] for r in pending]
+            user_ids = list(dict.fromkeys(r["user_id"] for r in pending))
+            current, truncated = await export.load_export(db, user_ids)
+            tracked = {r["user_id"]: r for r in await rows(db, "SELECT user_id, row_hash, row_number FROM sheets_sync_rows")}
+            next_row = max((r["row_number"] for r in tracked.values()), default=1) + 1
+            blank = ["" for _ in export.COLUMNS]
+            writes: list[tuple[str, int, str, list[str]]] = []
+            gone: list[tuple[str, int]] = []
+            for user_id in user_ids:
+                values, known = current.get(user_id), tracked.get(user_id)
+                if values is None:
+                    if known:
+                        gone.append((user_id, known["row_number"]))
+                    continue
+                digest = export.row_hash(values)
+                if known and known["row_hash"] == digest:
+                    continue
+                if known:
+                    number = known["row_number"]
+                else:
+                    number, next_row = next_row, next_row + 1
+                writes.append((user_id, number, digest, values))
+            for start in range(0, len(writes), BATCH):
+                chunk = writes[start:start + BATCH]
+                await client.write_rows(cfg.worksheet, [(n, v) for _, n, _, v in chunk])
+                await execute(db, """INSERT INTO sheets_sync_rows (user_id, member_id, row_hash, row_number, synced_at)
+                                     VALUES (:u, :m, :h, :n, NOW())
+                                     ON CONFLICT (user_id) DO UPDATE SET member_id = EXCLUDED.member_id,
+                                       row_hash = EXCLUDED.row_hash, row_number = EXCLUDED.row_number, synced_at = NOW()""",
+                              [{"u": u, "m": v[export.COLUMNS.index("member_id")], "h": h, "n": n} for u, n, h, v in chunk])
+            for start in range(0, len(gone), BATCH):
+                chunk = gone[start:start + BATCH]
+                await client.write_rows(cfg.worksheet, [(n, blank) for _, n in chunk])
+                await execute(db, "DELETE FROM sheets_sync_rows WHERE user_id = ANY(:ids)", {"ids": [u for u, _ in chunk]})
+            await execute(db, "UPDATE sheets_sync_outbox SET processed_at = NOW(), last_error = NULL WHERE id = ANY(:ids)", {"ids": ids})
+            await db.commit()
+            return len(writes), len(gone), truncated
+    except Exception as exc:
+        if ids:
+            await _record_failure(ids, exc)
+        raise
+
+
+async def _snapshot() -> tuple[dict[str, list[str]], bool, list[int]]:
+    """The export and the pending outbox ids as of one consistent snapshot."""
     async with SessionFactory() as db:
-        await execute(db, "DELETE FROM sheets_sync_rows")
-        if ordered:
-            await execute(db, """INSERT INTO sheets_sync_rows (member_id, row_hash, row_number, synced_at)
-                                 VALUES (:m, :h, :n, NOW())""",
-                          [{"m": m, "h": export.row_hash(current[m]), "n": i + 2} for i, m in enumerate(ordered)])
-        await db.commit()
-    return len(ordered), len(previous - set(current))
+        await db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        ids = [r["id"] for r in await rows(db, "SELECT id FROM sheets_sync_outbox WHERE processed_at IS NULL")]
+        current, truncated = await export.load_export(db)
+    return current, truncated, ids
+
+
+async def _reconcile(client: SheetsClient, cfg: SheetsSettings, current: dict[str, list[str]], ids: list[int]) -> tuple[int, int]:
+    try:
+        async with SessionFactory() as db:
+            previous = {r["user_id"] for r in await rows(db, "SELECT user_id FROM sheets_sync_rows")}
+        ordered = list(current)
+        await client.clear(cfg.worksheet)
+        await client.write(cfg.worksheet, 1, [export.COLUMNS])
+        for start in range(0, len(ordered), BATCH):
+            chunk = ordered[start:start + BATCH]
+            await client.write(cfg.worksheet, start + 2, [current[u] for u in chunk])
+        member_index = export.COLUMNS.index("member_id")
+        async with SessionFactory() as db:
+            await execute(db, "DELETE FROM sheets_sync_rows")
+            if ordered:
+                await execute(db, """INSERT INTO sheets_sync_rows (user_id, member_id, row_hash, row_number, synced_at)
+                                     VALUES (:u, :m, :h, :n, NOW())""",
+                              [{"u": u, "m": current[u][member_index], "h": export.row_hash(current[u]), "n": i + 2}
+                               for i, u in enumerate(ordered)])
+            await execute(db, "UPDATE sheets_sync_outbox SET processed_at = NOW(), last_error = NULL WHERE id = ANY(:ids)", {"ids": ids})
+            await execute(db, "DELETE FROM sheets_sync_outbox WHERE processed_at < NOW() - INTERVAL '7 days'")
+            await db.commit()
+        return len(ordered), len(previous - set(current))
+    except Exception as exc:
+        if ids:
+            await _record_failure(ids, exc)
+        raise
 
 
 async def execute_run(handle: RunHandle) -> None:
@@ -127,13 +189,12 @@ async def execute_run(handle: RunHandle) -> None:
         cfg = get_config()
         if not is_ready(cfg):
             raise SheetsError("Sheets sync is not configured")
-        async with SessionFactory() as db:  # short read-only transaction
-            current, truncated = await export.load_export(db)
         client = _client(cfg)
-        if handle.kind == "incremental":
-            upserted, removed = await _incremental(client, cfg, current)
-        else:
-            upserted, removed = await _reconcile(client, cfg, current)
+        if handle.kind == "incremental" and await _has_tracking():
+            upserted, removed, truncated = await _drain(client, cfg)
+        else:  # first run, reconcile or manual: rebuild from the database
+            current, truncated, ids = await _snapshot()
+            upserted, removed = await _reconcile(client, cfg, current, ids)
     except SheetsError as exc:
         status, error = "failed", str(exc)[:500]
     except Exception as exc:  # noqa: BLE001 - sync must never affect callers
@@ -168,9 +229,8 @@ async def status_report() -> dict:
                                        WHERE status = 'succeeded' AND kind = 'reconcile'""")
         last_err = await scalar(db, """SELECT error FROM sheets_sync_runs WHERE status = 'failed'
                                        ORDER BY started_at DESC LIMIT 1""")
-        tracked = {r["member_id"]: r["row_hash"] for r in await rows(db, "SELECT member_id, row_hash FROM sheets_sync_rows")}
-        current, _ = await export.load_export(db)
-    pending = sum(1 for m, v in current.items() if tracked.get(m) != export.row_hash(v))
+        tracked = await scalar(db, "SELECT COUNT(*) FROM sheets_sync_rows")
+        pending = await scalar(db, "SELECT COUNT(*) FROM sheets_sync_outbox WHERE processed_at IS NULL")
     return {
         "enabled": cfg.enabled,
         "configured": not missing,
@@ -182,7 +242,7 @@ async def status_report() -> dict:
         "last_status": last["status"] if last else None,
         "last_error": last_err if last and last["status"] == "failed" else None,
         "last_reconciliation_at": last_rec,
-        "rows_tracked": len(tracked),
+        "rows_tracked": tracked,
         "pending_changes": pending,
     }
 
