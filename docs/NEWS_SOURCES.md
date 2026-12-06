@@ -58,3 +58,16 @@ This section supersedes the earlier note that arXiv was the only reviewed source
 **Candidate gap:** No authorized, reviewed Devpost/MLH/Unstop (or other competition-organizer) feed has been found. Hackathons and local student competitions still require verified manual admin posts or a future independently approved organizer feed. Do **not** infer hackathon start dates or registration deadlines from normal article titles. All other previously listed candidates remain unverified and disabled.
 
 These source decisions are an engineering rights review, not legal advice or proof that every feed item is unencumbered; re-check publisher terms and individual-item restrictions before production source activation.
+
+## Re-verification for the FastAPI backend (2026-12-06)
+
+The reviewed catalog now lives in `backend/app/services/news/sources.json`. It is a copy of `server/news/sources.json` with an added `homepage` field that is used for attribution links. The FastAPI collector (`backend/app/services/news/fetch.py`) fetched each reviewed source once, read-only, through the production code path. That path pins the request to the IP address it validated, allows public IPv4 only, verifies TLS against the real hostname, follows no redirects, caps the body at 1 MiB and caps the request at 12 s. Nothing was stored.
+
+| Source ID | Date (UTC) | HTTP | Feed items | Items passing normalisation | Terms page |
+| --- | --- | --- | --- | --- | --- |
+| `arxiv-research` | 2026-12-06 01:09 | 200 | 30 | 30 | 200; still mentions CC0 for metadata |
+| `nasa-technology` | 2026-12-06 01:09 | 200 | 10 | 10 | 200; still mentions copyright, public domain and endorsement |
+| `nist-information-technology` | 2026-12-06 01:09 | 200 | 40 | 36 (4 rejected: incomplete or invalid metadata) | 200; still mentions copyright, public domain and endorsement |
+| `nist-events` | 2026-12-06 01:09 | 200 | 29 | 29 | 200; same NIST page |
+
+All four sources were reachable and returned valid feeds. The terms pages loaded and still contain the relevant licence and attribution wording. This was an engineering check: nobody re-read the terms for legal changes. Sources stay **disabled until an administrator enables them**. Collection runs daily at 05:00 Asia/Kolkata (`news.collect` job). Collected items store only the title, link, dates, the source's classification, the source attribution and an independent summary built from that metadata. Event and hackathon listings always wait in the approval queue.
