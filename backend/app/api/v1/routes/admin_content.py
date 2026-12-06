@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import NO_STORE, require_permission
 from app.core.config import settings
 from app.core.database import get_session, rows
-from app.services.content import crud, site
+from app.services.content import crud, gallery, site
 from app.services.content.common import envelope, like, page_params
 from app.services.content.entities import SPECS, EntitySpec
 from app.services.content.schemas import BulkIn, PublishIn, ReorderIn
@@ -140,6 +140,19 @@ async def search_students(response: Response, q: str = Query("", max_length=100)
     return envelope(found, len(found), page, page_size)
 
 
+# --- gallery media replacement ---------------------------------------------
+
+@router.post("/gallery-items/{item_id}/replace", name="gallery_items_replace")
+async def replace_gallery_media(item_id: str, request: Request, file: UploadFile = File(...),
+                                user: dict = Depends(require_permission("content:gallery")), db: AsyncSession = Depends(get_session)) -> dict:
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > settings.max_video_bytes + 1024 * 1024:
+        raise HTTPException(status_code=413, detail="The upload is too large.", headers={"X-Error-Code": "MEDIA_TOO_LARGE"})
+    result = await gallery.replace_media(db, user, item_id, file)
+    await db.commit()
+    return result
+
+
 # --- generic entities ------------------------------------------------------
 
 def register(spec: EntitySpec) -> None:
@@ -187,8 +200,9 @@ def register(spec: EntitySpec) -> None:
         return result
 
     @router.delete(f"{base}/{{entity_id}}", status_code=204, name=f"{spec.key}_delete")
-    async def delete_entity(entity_id: str, user: dict = Depends(guard), db: AsyncSession = Depends(get_session)) -> Response:
-        await crud.delete(db, spec, user, entity_id)
+    async def delete_entity(entity_id: str, cascade: bool = False, user: dict = Depends(guard),
+                            db: AsyncSession = Depends(get_session)) -> Response:
+        await crud.delete(db, spec, user, entity_id, cascade=cascade)
         await db.commit()
         return Response(status_code=204)
 

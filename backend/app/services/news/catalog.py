@@ -2,7 +2,9 @@
 
 Only entries with ``verified: true`` can be enabled or collected. Administrators
 toggle the enabled state (``news_sources`` table); adding a new source requires
-a rights review and a code change, never an arbitrary URL from the admin UI.
+a rights review and a code change. Administrators may additionally register
+their own http(s) RSS/Atom feeds; those live in ``news_sources`` (``is_custom``)
+and go through the same SSRF-hardened fetcher.
 """
 
 import json

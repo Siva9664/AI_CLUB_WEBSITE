@@ -268,13 +268,15 @@ async def change_status(db: Executor, spec: EntitySpec, actor: dict, entity_id: 
     return await get_item(db, spec, entity_id)
 
 
-async def delete(db: Executor, spec: EntitySpec, actor: dict, entity_id: str) -> None:
+async def delete(db: Executor, spec: EntitySpec, actor: dict, entity_id: str, *, cascade: bool = False) -> None:
     existing = await load_row(db, spec, entity_id, lock=True)
     if not existing:
         raise not_found(spec.label)
     if spec.key == "albums":
         count = await scalar(db, "SELECT count(*) FROM gallery_items WHERE album_id = :id", {"id": entity_id})
-        if count:
+        if count and cascade:
+            await execute(db, "DELETE FROM gallery_items WHERE album_id = :id", {"id": entity_id})
+        elif count:
             raise HTTPException(status_code=409, detail=f"The album still contains {count} item(s). Move or delete them first.",
                                 headers={"X-Error-Code": "ALBUM_NOT_EMPTY"})
     files = await _files_of(db, spec, entity_id)

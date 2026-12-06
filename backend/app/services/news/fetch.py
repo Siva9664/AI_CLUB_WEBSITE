@@ -1,6 +1,6 @@
 """SSRF-hardened feed fetching (port of server/news/fetch.js).
 
-* only reviewed catalog sources with an exact HTTPS URL;
+* reviewed catalog sources with an exact HTTPS URL, or administrator-registered http(s) feeds on public domain names;
 * DNS is resolved first and every address must be a public IPv4 address
   (IPv6 fails closed, as in the legacy service);
 * the connection is pinned to the validated address (Host header and TLS SNI
@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from app.services.news import catalog
+from app.services.news import catalog, feeds
 from app.services.news.categories import safe_news_url
 
 MAX_BYTES = 1024 * 1024
@@ -70,6 +70,15 @@ def _retry_after(value: str | None) -> int:
 
 
 async def fetch_source(source: dict, *, resolver: Resolver = system_resolver, transport: httpx.AsyncBaseTransport | None = None) -> str:
+    if source.get("custom"):
+        try:
+            url = feeds.validate_feed_url(source.get("url"))
+        except ValueError as error:
+            raise FetchError(str(error)) from None
+        try:
+            return await asyncio.wait_for(_fetch(url, resolver, transport), TOTAL_TIMEOUT)
+        except TimeoutError:
+            raise FetchError("Source request timeout.") from None
     reviewed = catalog.approved(source.get("id"))
     if not reviewed or reviewed.get("url") != source.get("url") or not safe_news_url(source.get("url")):
         raise FetchError("Source is not approved.")

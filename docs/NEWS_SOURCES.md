@@ -41,9 +41,9 @@ This section supersedes the earlier note that arXiv was the only reviewed source
 
 | Source ID | Official feed | Rights evidence | Category / release rule |
 | --- | --- | --- | --- |
-| `nasa-technology` | `https://www.nasa.gov/technology/feed/` | [NASA official RSS directory](https://www.nasa.gov/rss-feeds/) and [NASA media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/) | Technology News; eligible for auto-publication after activation, subject to policy |
-| `nist-information-technology` | `https://www.nist.gov/news-events/information%20technology/rss.xml` | [NIST official RSS directory](https://www.nist.gov/coo/nist-rss-feeds) and [NIST copyright/disclaimers](https://www.nist.gov/copyrights-disclaimers) | Technology News; eligible for auto-publication after activation, subject to policy |
-| `nist-events` | `https://www.nist.gov/news-events/events/rss.xml` | Same two official NIST references | Events and Opportunities; **always held for administrator verification and approval** |
+| `nasa-technology` | `https://www.nasa.gov/technology/feed/` | [NASA official RSS directory](https://www.nasa.gov/rss-feeds/) and [NASA media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/) | Technology News; published automatically after activation |
+| `nist-information-technology` | `https://www.nist.gov/news-events/information%20technology/rss.xml` | [NIST official RSS directory](https://www.nist.gov/coo/nist-rss-feeds) and [NIST copyright/disclaimers](https://www.nist.gov/copyrights-disclaimers) | Technology News; published automatically after activation |
+| `nist-events` | `https://www.nist.gov/news-events/events/rss.xml` | Same two official NIST references | Events and Opportunities; published automatically; the stored start date comes from the feed and is not verified |
 
 **NASA:** Agency-produced public information is generally reusable for educational/informational purposes; exceptions include copyrighted third-party contributions, protected insignia/logos and uses implying NASA endorsement. Only metadata and outgoing official links are used; publisher-host allowlist is `www.nasa.gov`, `nasa.gov`, and `science.nasa.gov`. Attribution: "Source: NASA Technology. NASA does not endorse AI Club." The catalog requests the exact current HTTPS feed, no redirect following, six-hour minimum polling.
 
@@ -53,7 +53,7 @@ This section supersedes the earlier note that arXiv was the only reviewed source
 
 **Live feed inspection from RAGUL, read-only (2026-10-22):** NASA Technology: 10 accepted of 10 items (XML ~435 KiB). NIST Information Technology: 36 accepted of 40; four were skipped as invalid/incomplete metadata. NIST Events: 28 accepted of 28. All remained read-only: no database persistence, source activation or external images downloaded.
 
-**Code additions:** `003_reviewed_news_sources.sql` registers the new IDs disabled by default without overwriting existing source choices. The catalog pins official feed URLs, rights references, publisher hosts, source categories and attribution. Metadata normalization and PostgreSQL ingestion now preserve source-supplied event starts in `opportunity` while retaining manual approval. The SSRF IP classifier now accepts NASA's legitimate public `192.0.66.108` CDN address but continues to reject reserved/test ranges including `192.0.0.0/24`, `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`.
+**Code additions:** `003_reviewed_news_sources.sql` registers the new IDs disabled by default without overwriting existing source choices. The catalog pins official feed URLs, rights references, publisher hosts, source categories and attribution. Metadata normalization and PostgreSQL ingestion now preserve source-supplied event starts in `opportunity` (the manual approval step was removed later). The SSRF IP classifier now accepts NASA's legitimate public `192.0.66.108` CDN address but continues to reject reserved/test ranges including `192.0.0.0/24`, `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24`.
 
 **Candidate gap:** No authorized, reviewed Devpost/MLH/Unstop (or other competition-organizer) feed has been found. Hackathons and local student competitions still require verified manual admin posts or a future independently approved organizer feed. Do **not** infer hackathon start dates or registration deadlines from normal article titles. All other previously listed candidates remain unverified and disabled.
 
@@ -70,4 +70,15 @@ The reviewed catalog now lives in `backend/app/services/news/sources.json`. It i
 | `nist-information-technology` | 2026-12-06 01:09 | 200 | 40 | 36 (4 rejected: incomplete or invalid metadata) | 200; still mentions copyright, public domain and endorsement |
 | `nist-events` | 2026-12-06 01:09 | 200 | 29 | 29 | 200; same NIST page |
 
-All four sources were reachable and returned valid feeds. The terms pages loaded and still contain the relevant licence and attribution wording. This was an engineering check: nobody re-read the terms for legal changes. Sources stay **disabled until an administrator enables them**. Collection runs daily at 05:00 Asia/Kolkata (`news.collect` job). Collected items store only the title, link, dates, the source's classification, the source attribution and an independent summary built from that metadata. Event and hackathon listings always wait in the approval queue.
+All four sources were reachable and returned valid feeds. The terms pages loaded and still contain the relevant licence and attribution wording. This was an engineering check: nobody re-read the terms for legal changes. Sources stay **disabled until an administrator enables them**. Collection runs daily at 06:00 Asia/Kolkata (`news.collect` job). Collected items store only the title, link, dates, the source's classification, the source attribution and a short summary (the first one or two sentences of the feed description, at most 280 characters). There is no approval queue: valid items are published automatically and administrators can unpublish or delete them.
+
+
+## Sources added by administrators
+
+Administrators with `content:news` can add their own RSS or Atom feeds under Admin, News, Sources. These sources are not rights-reviewed by this project, so the administrator is responsible for having the right to link to and summarise the publisher's items. Safeguards:
+
+- Only `http://` and `https://` addresses on public domain names are accepted. IP addresses, credentials, non-default ports and local-network suffixes are rejected when saved, and every address the name resolves to must be public at fetch time.
+- Fetching uses the same SSRF-hardened client as the reviewed sources: the connection is pinned to the validated address, redirects are not followed, the body is capped at 1 MiB and the request at 12 seconds, and the content type must be XML.
+- Only the title, original link, date, attribution (default `Source: <name>`) and a short extractive summary are stored. Article text is never stored.
+- "Test feed" fetches and parses the feed once and shows a few titles without storing anything.
+- The catalog entries above stay read-only and can only be enabled or disabled.

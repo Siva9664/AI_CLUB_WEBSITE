@@ -1,4 +1,4 @@
-"""Administrator news management: manual items, moderation, trending, sources and policies."""
+"""Administrator news management: manual items, publication, trending and sources."""
 
 from datetime import datetime
 
@@ -10,8 +10,8 @@ from app.core.database import Executor, as_json, execute, one, rows, scalar
 from app.services.content.common import bad_request, envelope, new_id, not_found, page_params, plain_text
 from app.services.content.crud import get_revision, record_revision, validate_model
 from app.services.content.schemas import Strict
-from app.services.news import catalog, queries
-from app.services.news.categories import ALL_CATEGORIES, AUTO_PUBLISH_ELIGIBLE, KEY_TO_LABEL, safe_news_url, title_key
+from app.services.news import catalog, feeds, queries
+from app.services.news.categories import ALL_CATEGORIES, KEY_TO_LABEL, NEWS_CATEGORIES, safe_news_url, title_key
 
 
 def _category_label(value: str) -> str:
@@ -130,7 +130,10 @@ async def update(db: Executor, actor: dict, entry_id: str, patch: dict, *, actio
     aggregated = not item["is_manual"]
     if aggregated and AGGREGATED_FIXED & {key for key, value in patch.items() if value != _values(item).get(key)}:
         raise bad_request("Aggregated news keeps its source link and carries no body text.", "AGGREGATED_FIELD")
-    data = validate_model(NewsIn, {**_values(item), **patch}, "news entry")
+    values = {**_values(item), **patch}
+    if aggregated:
+        values["source_url"] = None  # the stored link is kept as collected (it may be plain http)
+    data = validate_model(NewsIn, values, "news entry")
     if not aggregated:
         await _url_conflict(db, data.source_url, entry_id)
     await _write(db, entry_id, data, actor["id"], aggregated=aggregated, existing=item)
@@ -149,8 +152,8 @@ async def _ensure_details(db: Executor, entry_id: str) -> None:
 async def _source_publishable(db: Executor, item: dict) -> None:
     if item["is_manual"]:
         return
-    state = await scalar(db, "SELECT enabled FROM news_sources WHERE id = :id FOR SHARE", {"id": item["source_id"]})
-    if not catalog.approved(item["source_id"]) or not state:
+    state = await one(db, "SELECT enabled, is_custom FROM news_sources WHERE id = :id FOR SHARE", {"id": item["source_id"]})
+    if not state or not state["enabled"] or not (state["is_custom"] or catalog.approved(item["source_id"])):
         raise bad_request("Disabled or unverified sources cannot be published.", "SOURCE_DISABLED")
 
 
@@ -174,10 +177,8 @@ async def moderate(db: Executor, actor: dict, entry_id: str, action: str) -> dic
     elif action == "hide":
         status = "hidden"
     elif action == "publish":
-        if approval != "approved":
-            raise bad_request("Approve the entry before publishing.", "NOT_APPROVED")
         await _source_publishable(db, item)
-        status = "published"
+        status, approval = "published", "approved"
     else:
         status = "draft"
     await execute(db, """UPDATE content_entries SET status = :status, updated_by = :actor, updated_at = NOW(),
@@ -207,6 +208,47 @@ async def restore(db: Executor, actor: dict, entry_id: str, revision: int) -> di
     return await update(db, actor, entry_id, fields, action="restore")
 
 
+class SourceIn(Strict):
+    name: str = Field(min_length=2, max_length=100)
+    url: str = Field(max_length=500)
+    homepage: str | None = Field(default=None, max_length=500)
+    category: str = "AI News"
+    interval_hours: int = Field(default=6, ge=1, le=168)
+    attribution: str | None = Field(default=None, max_length=200)
+    enabled: bool = True
+
+    @field_validator("name", "attribution")
+    @classmethod
+    def clean(cls, value: str | None) -> str | None:
+        return plain_text(value, 200) or None if value else value
+
+    @field_validator("url")
+    @classmethod
+    def feed_url(cls, value: str) -> str:
+        return feeds.validate_feed_url(value)
+
+    @field_validator("homepage")
+    @classmethod
+    def homepage_url(cls, value: str | None) -> str | None:
+        return feeds.validate_feed_url(value, field="Website URL") if value else None
+
+    @field_validator("category")
+    @classmethod
+    def known_category(cls, value: str) -> str:
+        label = KEY_TO_LABEL.get(value, value)
+        if label not in NEWS_CATEGORIES:
+            raise ValueError("Choose one of the news categories.")
+        return label
+
+
+def _custom_view(row: dict) -> dict:
+    entry = feeds.source_from_row(row)
+    view = catalog.public_view(entry, bool(row["enabled"]))
+    view.update({"custom": True, "verified": True, "attribution": entry["attribution"], "interval_hours": entry["intervalHours"],
+                 "terms_url": None, "license": None, "reason": None})
+    return view
+
+
 async def sources(db: Executor) -> list[dict]:
     states = {row["id"]: row for row in await rows(db, "SELECT id, enabled, updated_at FROM news_sources")}
     last = {row["source_id"]: row for row in await rows(db, """
@@ -214,41 +256,83 @@ async def sources(db: Executor) -> list[dict]:
         FROM news_ingestion_runs r, jsonb_array_elements(r.results) elem
         WHERE jsonb_typeof(r.results) = 'array' AND COALESCE(elem->>'source_id', elem->>'sourceId') IS NOT NULL
         ORDER BY source_id, r.started_at DESC""")}
+    counts = {row["source_id"]: int(row["total"]) for row in await rows(
+        db, "SELECT source_id, count(*) AS total FROM news_details WHERE source_id IS NOT NULL GROUP BY source_id")}
     items = []
     for entry in catalog.SOURCES:
         view = catalog.public_view(entry, bool((states.get(entry["id"]) or {}).get("enabled")))
-        latest = last.get(entry["id"])
-        view["last_run"] = {"at": latest["started_at"], "result": latest["result"]} if latest else None
+        view["custom"] = False
         items.append(view)
+    for row in await rows(db, "SELECT * FROM news_sources WHERE is_custom ORDER BY created_at, id"):
+        items.append(_custom_view(row))
+    for view in items:
+        latest = last.get(view["id"])
+        view["last_run"] = {"at": latest["started_at"], "result": latest["result"]} if latest else None
+        view["item_count"] = counts.get(view["id"], 0)
     return items
 
 
 async def set_source(db: Executor, actor: dict, source_id: str, enabled: bool) -> dict:
+    custom = await one(db, "SELECT * FROM news_sources WHERE id = :id AND is_custom", {"id": source_id})
     entry = catalog.source(source_id)
-    if not entry:
+    if not entry and not custom:
         raise not_found("News source")
-    if enabled and not catalog.approved(source_id):
+    if enabled and not custom and not catalog.approved(source_id):
         raise bad_request("Only independently reviewed allowlisted sources can be enabled.", "SOURCE_UNVERIFIED")
     await execute(db, """INSERT INTO news_sources (id, enabled, updated_by) VALUES (:id, :enabled, :actor)
                          ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = NOW()""",
                   {"id": source_id, "enabled": enabled, "actor": actor["id"]})
     await audit(db, actor["id"], "news.source_updated", "news_source", source_id, {"enabled": enabled})
-    return catalog.public_view(entry, enabled)
+    if custom:
+        return _custom_view({**custom, "enabled": enabled})
+    return {**catalog.public_view(entry, enabled), "custom": False}
 
 
-async def policies(db: Executor) -> list[dict]:
-    return await rows(db, "SELECT category, auto_publish FROM news_category_policies ORDER BY category")
+async def _url_taken(db: Executor, url: str, source_id: str) -> None:
+    if await scalar(db, "SELECT 1 FROM news_sources WHERE is_custom AND url = :url AND id <> :id", {"url": url, "id": source_id}) or \
+            any(item.get("url") == url for item in catalog.SOURCES):
+        raise HTTPException(status_code=409, detail="This feed is already registered.", headers={"X-Error-Code": "DUPLICATE_SOURCE"})
 
 
-async def set_policy(db: Executor, actor: dict, category: str, auto_publish: bool) -> list[dict]:
-    label = KEY_TO_LABEL.get(category, category)
-    if not await scalar(db, "SELECT 1 FROM news_category_policies WHERE category = :c", {"c": label}):
-        raise not_found("Category policy")
-    if auto_publish and label not in AUTO_PUBLISH_ELIGIBLE:
-        raise bad_request("Opportunities always require human review.", "POLICY_NOT_ALLOWED")
-    await execute(db, "UPDATE news_category_policies SET auto_publish = :a WHERE category = :c", {"a": auto_publish, "c": label})
-    await audit(db, actor["id"], "news.policy_updated", "news_policy", label, {"auto_publish": auto_publish})
-    return await policies(db)
+async def create_source(db: Executor, actor: dict, body: dict) -> dict:
+    data = validate_model(SourceIn, body, "news source")
+    source_id = "custom-" + new_id()[:10]
+    await _url_taken(db, data.url, source_id)
+    await execute(db, """INSERT INTO news_sources (id, enabled, is_custom, name, url, homepage, category, attribution, interval_hours, updated_by)
+                         VALUES (:id, :enabled, TRUE, :name, :url, :homepage, :category, :attribution, :interval, :actor)""",
+                  {"id": source_id, "enabled": data.enabled, "name": data.name, "url": data.url, "homepage": data.homepage,
+                   "category": data.category, "attribution": data.attribution, "interval": data.interval_hours, "actor": actor["id"]})
+    await audit(db, actor["id"], "news.source_created", "news_source", source_id, {"url": data.url})
+    return _custom_view(await one(db, "SELECT * FROM news_sources WHERE id = :id", {"id": source_id}))
+
+
+async def update_source(db: Executor, actor: dict, source_id: str, patch: dict) -> dict:
+    row = await one(db, "SELECT * FROM news_sources WHERE id = :id AND is_custom FOR UPDATE", {"id": source_id})
+    if not row:
+        raise bad_request("Only sources added by administrators can be edited.", "SOURCE_READ_ONLY")
+    current = {key: row[key] for key in ("name", "url", "homepage", "category", "attribution", "interval_hours", "enabled")}
+    data = validate_model(SourceIn, {**current, **patch}, "news source")
+    await _url_taken(db, data.url, source_id)
+    await execute(db, """UPDATE news_sources SET name = :name, url = :url, homepage = :homepage, category = :category,
+                           attribution = :attribution, interval_hours = :interval, enabled = :enabled, updated_by = :actor, updated_at = NOW()
+                         WHERE id = :id""",
+                  {"id": source_id, "name": data.name, "url": data.url, "homepage": data.homepage, "category": data.category,
+                   "attribution": data.attribution, "interval": data.interval_hours, "enabled": data.enabled, "actor": actor["id"]})
+    await execute(db, "DELETE FROM news_ingestion_leases WHERE id = :id", {"id": f"source:{source_id}"})
+    await audit(db, actor["id"], "news.source_updated", "news_source", source_id, {"fields": sorted(patch)})
+    return _custom_view(await one(db, "SELECT * FROM news_sources WHERE id = :id", {"id": source_id}))
+
+
+async def delete_source(db: Executor, actor: dict, source_id: str) -> None:
+    row = await one(db, "SELECT id FROM news_sources WHERE id = :id AND is_custom FOR UPDATE", {"id": source_id})
+    if not row:
+        raise bad_request("Only sources added by administrators can be deleted.", "SOURCE_READ_ONLY")
+    if await scalar(db, "SELECT 1 FROM news_details WHERE source_id = :id LIMIT 1", {"id": source_id}):
+        raise HTTPException(status_code=409, detail="This source has collected articles. Disable it instead, or delete its articles first.",
+                            headers={"X-Error-Code": "SOURCE_IN_USE"})
+    await execute(db, "DELETE FROM news_ingestion_leases WHERE id = :id", {"id": f"source:{source_id}"})
+    await execute(db, "DELETE FROM news_sources WHERE id = :id", {"id": source_id})
+    await audit(db, actor["id"], "news.source_deleted", "news_source", source_id, {})
 
 
 async def runs(db: Executor, page: int, page_size: int) -> dict:

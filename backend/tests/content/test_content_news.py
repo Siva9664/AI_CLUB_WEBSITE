@@ -64,7 +64,8 @@ def test_parse_and_normalize_metadata_only():
     article = normalize_article(entries[0], catalog.BY_ID["arxiv-research"])
     assert article["canonical_url"] == "https://arxiv.org/abs/2612.00001"
     assert article["category"] == "AI News"
-    assert "Abstract text" not in str(article) and article["summary"].startswith("Research preprint published on")
+    assert article["summary"] == "Abstract text that must never be stored."  # short extractive summary, never a body
+    assert "body" not in article
     with pytest.raises(ValueError):
         normalize_article(entries[1], catalog.BY_ID["arxiv-research"])
     with pytest.raises(FeedError):
@@ -139,25 +140,27 @@ async def test_collection_dedupe_categories_and_approval(client, editor, sql, no
     assert results["arxiv-research"]["inserted"] == 1 and results["arxiv-research"]["rejected"] == 1
     assert results["nist-events"]["inserted"] == 1
 
-    stored = " ".join(row[0] + row[1] + row[2] for row in sql("SELECT title, excerpt, body FROM content_entries WHERE page_key = 'news'"))
-    assert "must never be stored" not in stored
+    rows_ = sql("SELECT title, excerpt, body FROM content_entries WHERE page_key = 'news'")
+    assert rows_ and all(row[2] == "" and len(row[1]) <= 280 for row in rows_)  # summaries only, no article bodies
     assert sql("SELECT canonical_url FROM news_details WHERE source_id = 'nasa-technology'", fetch="one")[0] == \
         "https://www.nasa.gov/synthetic-rovers/"
 
+    # Everything valid is published at once: no pending queue and no approval step.
+    assert sql("SELECT count(*) FROM news_details WHERE approval <> 'approved'", fetch="one")[0] == 0
+    assert (await client.get(f"{NEWS}/items?approval=pending")).json()["total"] == 0
     public = (await client.get("/api/v1/public/news")).json()
     titles = {item["title"]: item for item in public["items"]}
-    assert "Synthetic AI Workshop" not in titles  # events always wait for review
+    assert "Synthetic AI Workshop" in titles
     nasa = titles["Synthetic NASA Robotics Update for Lunar Rovers"]
     assert nasa["category"] == "technology-news" and nasa["category_label"] == "Technology News"
     assert nasa["source_name"] == "NASA Technology" and nasa["attribution"].startswith("Source: NASA Technology")
     assert nasa["original_url"] == "https://www.nasa.gov/synthetic-rovers/" and nasa["trending_score"] > 0
+    assert nasa["summary"] == "Full article text that must never be stored."
 
-    pending = (await client.get(f"{NEWS}/items?approval=pending")).json()["items"]
-    event = next(item for item in pending if item["title"] == "Synthetic AI Workshop")
+    event = next(item for item in (await client.get(f"{NEWS}/items?status=published")).json()["items"]
+                 if item["title"] == "Synthetic AI Workshop")
     assert event["category_label"] == "Events and Opportunities"
     assert (await client.patch(f"{NEWS}/items/{event['id']}", json={"body": "full text"})).status_code == 400
-    approved = (await client.post(f"{NEWS}/items/{event['id']}/approve")).json()
-    assert approved["status"] == "published" and approved["approval"] == "approved"
     categories = {item["key"]: item["count"] for item in (await client.get("/api/v1/public/news/categories")).json()["items"]}
     assert categories["events-and-opportunities"] == 1
     assert (await client.get("/api/v1/public/news?category=events-and-opportunities")).json()["total"] == 1
@@ -171,7 +174,7 @@ async def test_collection_dedupe_categories_and_approval(client, editor, sql, no
     third = (await client.post(f"{NEWS}/collect")).json()
     assert sum(item["inserted"] for item in third["results"]) == 0
 
-    await client.post(f"{NEWS}/items/{event['id']}/reject")
+    await client.post(f"{NEWS}/items/{event['id']}/unpublish")
     assert (await client.get("/api/v1/public/news?category=events-and-opportunities")).json()["total"] == 0
 
     await client.put(f"{NEWS}/sources/nasa-technology", json={"enabled": False})

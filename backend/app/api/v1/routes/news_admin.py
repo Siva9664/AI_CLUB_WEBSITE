@@ -1,4 +1,4 @@
-"""Administrator news management: sources, policies, collection runs, items and moderation."""
+"""Administrator news management: sources, refresh, history, items and publication."""
 
 from typing import Any, Literal
 
@@ -12,7 +12,7 @@ from app.core.audit import audit
 from app.core.database import get_session
 from app.services.content.common import not_found
 from app.services.content.crud import list_revisions
-from app.services.news import admin, queries, service
+from app.services.news import admin, feeds, queries, service
 from app.services.news.categories import ALL_CATEGORIES, category_key
 
 router = APIRouter()
@@ -25,14 +25,13 @@ class SourceToggle(BaseModel):
     enabled: bool
 
 
-class PolicyIn(BaseModel):
-    category: str = Field(min_length=1, max_length=60)
-    auto_publish: bool
+class SourceTest(BaseModel):
+    url: str = Field(min_length=1, max_length=500)
 
 
 class NewsBulk(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=200)
-    action: Literal["approve", "reject", "hide", "publish", "unpublish", "delete"]
+    action: Literal["hide", "publish", "unpublish", "delete"]
 
 
 @router.get("/categories")
@@ -53,16 +52,37 @@ async def toggle_source(source_id: str, body: SourceToggle, user: dict = Depends
     return result
 
 
-@router.get("/policies")
-async def policies(user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
-    return {"items": await admin.policies(db)}
-
-
-@router.put("/policies")
-async def set_policy(body: PolicyIn, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
-    result = await admin.set_policy(db, user, body.category, body.auto_publish)
+@router.post("/sources", status_code=201)
+async def create_source(body: dict[str, Any] = Body(...), user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+    result = await admin.create_source(db, user, body)
     await db.commit()
-    return {"items": result}
+    return result
+
+
+@router.post("/sources/test")
+async def test_source(body: SourceTest, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+    await ratelimit.enforce(db, ratelimit.bucket_key("news-source-test", user["id"]), 10, 60, "Too many feed tests. Try again in a minute.")
+    await db.commit()
+    try:
+        url = feeds.validate_feed_url(body.url)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail={"error": str(error), "code": "VALIDATION_ERROR", "issues": []}) from None
+    return await service.test_feed(url)
+
+
+@router.patch("/sources/{source_id}")
+async def update_source(source_id: str, body: dict[str, Any] = Body(...), user: dict = Depends(editor),
+                        db: AsyncSession = Depends(get_session)) -> dict:
+    result = await admin.update_source(db, user, source_id, body)
+    await db.commit()
+    return result
+
+
+@router.delete("/sources/{source_id}", status_code=204)
+async def delete_source(source_id: str, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> Response:
+    await admin.delete_source(db, user, source_id)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/runs")
@@ -77,6 +97,9 @@ async def collect(user: dict = Depends(editor), db: AsyncSession = Depends(get_s
     await ratelimit.enforce(db, ratelimit.bucket_key("news-collect", user["id"]), 2, 60, "Collection was triggered recently. Try again in a minute.")
     await ratelimit.enforce(db, ratelimit.bucket_key("news-collect-hour"), 10, 3600, "Too many manual collections this hour.")
     result = await service.collect(db, trigger="admin", actor_id=user["id"])
+    if result["status"] == "skipped" and result.get("reason"):
+        await db.commit()
+        raise HTTPException(status_code=409, detail=result["reason"], headers={"X-Error-Code": "COLLECTION_RUNNING"})
     await audit(db, user["id"], "news.collection", "news_run", result["id"], {"status": result["status"]})
     await db.commit()
     return result

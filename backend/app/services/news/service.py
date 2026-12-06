@@ -1,8 +1,8 @@
 """News collection: leases, per-source polling intervals, duplicate detection and moderation defaults.
 
-Port of server/news/service.js. Collected entries from reviewed, enabled
-sources are auto-published only when their category policy allows it (AI News
-and Technology News by default); everything else waits for an administrator.
+Collected entries from enabled sources are validated, de-duplicated (canonical
+URL, source id and normalised title) and published automatically; no approval
+step exists. Administrators can edit, unpublish, republish or delete items.
 """
 
 import asyncio
@@ -18,8 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import as_json, execute, one, rows, scalar
-from app.services.news import catalog
-from app.services.news.categories import AUTO_PUBLISH_ELIGIBLE
+from app.services.news import catalog, feeds
 from app.services.news.fetch import FetchError, fetch_source
 from app.services.news.normalize import FeedError, normalize_article, parse_feed
 
@@ -90,16 +89,13 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
         if duplicate or titles.is_duplicate(article["title_key"]):
             await db.rollback()
             return "duplicate"
-        policy = await scalar(db, "SELECT auto_publish FROM news_category_policies WHERE category = :category",
-                              {"category": article["category"]})
-        auto = bool(policy) and article["category"] in AUTO_PUBLISH_ELIGIBLE
         created = await scalar(
             db,
             """INSERT INTO content_entries (id, type, page_key, section_key, title, excerpt, body, payload, status, published_at)
                VALUES (:id, 'news', 'news', :id, :title, :summary, '', CAST(:payload AS jsonb), :status, :published)
                ON CONFLICT (id) DO NOTHING RETURNING id""",
             {"id": entry_id, "title": article["title"], "summary": article["summary"],
-             "payload": as_json({"category": article["category"]}), "status": "published" if auto else "draft",
+             "payload": as_json({"category": article["category"]}), "status": "published",
              "published": article["published_at"]},
         )
         if not created:
@@ -111,7 +107,7 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
                  published_at, opportunity, title_key)
                VALUES (:id, :source, :external, :url, :category, :content_type, :approval, :published, CAST(:opportunity AS jsonb), :title_key)""",
             {"id": entry_id, "source": source["id"], "external": article["external_id"], "url": article["canonical_url"],
-             "category": article["category"], "content_type": article["content_type"], "approval": "approved" if auto else "pending",
+             "category": article["category"], "content_type": article["content_type"], "approval": "approved",
              "published": article["published_at"], "opportunity": as_json(article.get("opportunity") or {}),
              "title_key": article["title_key"]},
         )
@@ -121,6 +117,15 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
         return "duplicate"
     titles.add(article["title_key"])
     return "inserted"
+
+
+async def resolve_source(db: AsyncSession, source_id: str) -> dict | None:
+    reviewed = catalog.approved(source_id)
+    if reviewed:
+        return reviewed
+    row = await one(db, "SELECT id, name, url, homepage, category, attribution, interval_hours FROM news_sources WHERE id = :id AND is_custom",
+                    {"id": source_id})
+    return feeds.source_from_row(row) if row and row["url"] else None
 
 
 async def archive_expired(db: AsyncSession) -> int:
@@ -159,11 +164,12 @@ async def collect(db: AsyncSession, *, trigger: str = "scheduler", actor_id: str
             if time.monotonic() > deadline:
                 results.append({"source_id": source_id, "status": "skipped", "reason": "Collection time budget reached."})
                 continue
-            source = catalog.approved(source_id)
+            source = await resolve_source(db, source_id)
             if not source:
                 results.append({"source_id": source_id, "status": "skipped", "reason": "Source permissions unverified."})
                 continue
-            if not await reserve(db, f"source:{source_id}", run_id, int(source.get("intervalHours", 6)) * 3600):
+            forced = trigger == "admin" and source.get("custom")
+            if not forced and not await reserve(db, f"source:{source_id}", run_id, int(source.get("intervalHours", 6)) * 3600):
                 results.append({"source_id": source_id, "status": "skipped", "reason": "Polling interval not elapsed."})
                 continue
             result = {"source_id": source_id, "status": "success", "fetched": 0, "inserted": 0, "duplicate": 0, "rejected": 0}
@@ -188,10 +194,18 @@ async def collect(db: AsyncSession, *, trigger: str = "scheduler", actor_id: str
                     state = await store_article(db, article, source, titles)
                     if state in ("inserted", "duplicate"):
                         result[state] += 1
-            except (FetchError, FeedError) as error:
+            except Exception as error:
+                await db.rollback()
                 result["status"] = "failed"
-                result["error"] = str(error)[:200]
+                expected = isinstance(error, (FetchError, FeedError))
+                if not expected:
+                    logger.exception("news_source_failed", extra={"source": source_id})
+                result["error"] = (str(error) if expected else "Unexpected error while collecting this source.")[:200]
                 retry = getattr(error, "retry_after", 0)
+                if not retry:
+                    # A failed source is retried by the next run instead of waiting out its polling interval.
+                    await execute(db, "DELETE FROM news_ingestion_leases WHERE id = :id", {"id": f"source:{source_id}"})
+                    await db.commit()
                 if retry:
                     await execute(db, """UPDATE news_ingestion_leases SET expires_at = GREATEST(expires_at, NOW() + :s * INTERVAL '1 second')
                                          WHERE id = :id""", {"id": f"source:{source_id}", "s": retry})
@@ -216,3 +230,22 @@ async def collect(db: AsyncSession, *, trigger: str = "scheduler", actor_id: str
     finally:
         await execute(db, "DELETE FROM news_ingestion_leases WHERE id = 'collection' AND owner = :owner", {"owner": run_id})
         await db.commit()
+
+
+async def test_feed(url: str, *, fetcher: Fetcher | None = None) -> dict:
+    """Fetch and parse a feed once without storing anything (used by the source form)."""
+    fetcher = fetcher or fetch_source
+    probe = {"id": "probe", "name": "Probe", "url": url, "custom": True, "verified": True, "category": "AI News",
+             "contentType": "article", "summaryMode": "feed", "articleHosts": None}
+    try:
+        entries = parse_feed(await fetcher(probe))
+    except (FetchError, FeedError) as error:
+        return {"ok": False, "error": str(error)[:200], "items": 0, "sample": []}
+    sample = []
+    for entry in entries:
+        try:
+            article = normalize_article(entry, probe, datetime.now(UTC))
+        except ValueError:
+            continue
+        sample.append({"title": article["title"], "url": article["canonical_url"], "summary": article["summary"]})
+    return {"ok": bool(sample), "error": None if sample else "The feed has no usable entries.", "items": len(entries), "sample": sample[:5]}

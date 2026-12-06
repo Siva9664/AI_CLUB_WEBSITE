@@ -1,8 +1,9 @@
 """Feed parsing and metadata-only normalisation (port of server/news/normalize.js).
 
-Only title, link, identifiers, dates and source classification are kept. The
-summary is an independent, deterministic sentence built from those facts —
-no feed descriptions, abstracts, article text or images are stored.
+Only title, link, identifiers, dates and source classification are kept, plus a
+short summary: the leading one or two sentences of the feed description,
+trimmed deterministically to a few hundred characters (see ``feeds``). Full
+descriptions, abstracts, article bodies and images are never stored.
 """
 
 import re
@@ -14,6 +15,7 @@ from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
 from app.services.content.common import plain_text
+from app.services.news import feeds
 from app.services.news.categories import NEWS_CATEGORIES, news_category, safe_news_url, title_key
 
 MAX_FEED_BYTES = 1024 * 1024
@@ -87,6 +89,7 @@ def parse_feed(xml: str) -> list[dict]:
         items.append({
             "title": _text(entry, "title"), "url": url, "external_id": _text(entry, "id") or _text(entry, "guid"),
             "published_at": published, "categories": [value for value in categories if value],
+            "description": _text(entry, "description") or _text(entry, "summary") or _text(entry, "subtitle"),
         })
     return items
 
@@ -98,7 +101,8 @@ def normalize_article(entry: dict, source: dict, clock: datetime | None = None) 
     raw_url = str(entry.get("url") or "")
     if source["id"] == "arxiv-research" and raw_url.startswith("http://arxiv.org/abs/"):
         raw_url = "https:" + raw_url[len("http:"):]
-    canonical = safe_news_url(raw_url)
+    custom = bool(source.get("custom"))
+    canonical = feeds.safe_link(raw_url) if custom else safe_news_url(raw_url)
     event_start = normalize_date(entry.get("published_at")) if source.get("feedDateMeaning") == "event-start" else None
     published = now if source.get("feedDateMeaning") == "event-start" else normalize_date(entry.get("published_at"))
     if source.get("feedDateMeaning") == "event-start" and (
@@ -107,7 +111,7 @@ def normalize_article(entry: dict, source: dict, clock: datetime | None = None) 
     if not title or not canonical or not published or published > now + timedelta(minutes=5):
         raise ValueError("Missing or invalid article metadata.")
     host = urlsplit(canonical).hostname
-    if host not in (source.get("articleHosts") or []):
+    if not custom and host not in (source.get("articleHosts") or []):
         raise ValueError("Article publisher is not allowlisted.")
     if source["id"] == "arxiv-research":
         parts = urlsplit(canonical)
@@ -125,11 +129,14 @@ def normalize_article(entry: dict, source: dict, clock: datetime | None = None) 
     else:
         category = detected if detected in NEWS_CATEGORIES else source["category"]
     mode = source.get("summaryMode")
-    if mode not in ("research-metadata", "metadata"):
+    if mode not in ("research-metadata", "metadata", "feed"):
         raise ValueError("No reviewed summary adapter for source.")
     day = published.date().isoformat()
     name = plain_text(source.get("name"), 100)
-    if mode == "research-metadata":
+    excerpt = feeds.extractive_summary(entry.get("description"))
+    if excerpt:
+        summary = excerpt
+    elif mode == "research-metadata":
         classification = plain_text(", ".join(entry.get("categories", [])), 100) or "not supplied"
         summary = (f"Research preprint published on {day}. Source classification: {classification}. Review the original research "
                    "and its limitations at the source; preprints may not be peer reviewed.")

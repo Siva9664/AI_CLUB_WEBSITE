@@ -70,6 +70,16 @@ Extra endpoints and rules:
 - `GET /achievements/students?q=` searches student accounts so they can be linked to an achievement by id.
 - External videos accept YouTube or Vimeo links only and are stored as no-cookie or player embed URLs.
 
+### Gallery and events permissions
+There is no ownership rule. Every administrator holding `content:gallery` (albums and items) or `content:events` (events), which by default means the administrator, content editor and super administrator roles, can create, edit, publish, unpublish, archive and delete any album, item or event, including ones created by another administrator. The super administrator can revoke either permission from a role or from a single administrator through the roles and staff account endpoints.
+
+Gallery specifics:
+- `POST /gallery-items/{id}/replace` (multipart field `file`) swaps the photo or video of an item. The type must match (image for a photo, video for a video). The previous file stays in the media library and in the revision history (action `replace`), so a revision can be restored.
+- `DELETE /albums/{id}?cascade=true` deletes an album together with its items; without `cascade` a non-empty album returns 409.
+- Visibility is `PUBLIC`, `STUDENTS_ONLY`, `BOTH` or `PRIVATE` on albums and items; an item is shown only when its album is visible to the same audience as well.
+- `POST /albums/reorder` and `POST /gallery-items/reorder` persist the order given by the list of ids; public listings and album pages follow it.
+- Events use the same publish, archive and revision workflow; they have no per-audience visibility setting.
+
 ### Media library
 - Upload or list: any content permission, or `media:manage`.
 - Delete: `media:manage` only.
@@ -77,15 +87,19 @@ Extra endpoints and rules:
 Endpoints: `POST /media` (multipart field `file`), `GET /media?kind=&q=&unused=`, `GET /media/usage`, `GET /media/{id}`, `DELETE /media/{id}`. Deleting a file that content still references returns 409.
 
 ### News (`/news`, requires `content:news`)
-- `GET /news/sources` and `PUT /news/sources/{id}` with `{enabled}`
-- `GET /news/policies` and `PUT /news/policies`
-- `GET /news/runs`
-- `POST /news/collect`: rate-limited to 2 per minute per user and 10 per hour overall
-- `GET /news/items?approval=&status=&category=&source=&q=&trending=`
-- `POST /news/items` creates a manual item
+- `GET /news/categories`
+- `GET /news/sources`: reviewed catalog sources and administrator-added sources, each with `enabled`, `custom`, `item_count` and the last run result
+- `PUT /news/sources/{id}` with `{enabled}` enables or disables any source
+- `POST /news/sources` adds a feed: `{name, url, homepage?, category, interval_hours, attribution?, enabled}`
+- `PATCH` and `DELETE /news/sources/{id}` edit or delete a source added by an administrator (reviewed sources are read-only; a source with collected articles cannot be deleted, only disabled)
+- `POST /news/sources/test` with `{url}` fetches and parses a feed once without storing anything and returns `{ok, items, sample, error}`; limited to 10 per minute per user
+- `GET /news/runs`: refresh history, including the result and error of every source
+- `POST /news/collect` ("Refresh now"): rate-limited to 2 per minute per user and 10 per hour overall; answers `409 COLLECTION_RUNNING` when another run holds the lease
+- `GET /news/items?status=&category=&source=&q=&trending=`
+- `POST /news/items` creates a manual item (a draft until published)
 - `GET`, `PATCH` and `DELETE /news/items/{id}`
-- `POST /news/items/{id}/approve`, `/reject`, `/hide`, `/publish` and `/unpublish`
-- `POST /news/items/bulk`
+- `POST /news/items/{id}/publish` and `/unpublish` (`/hide` also exists); the older `/approve` and `/reject` remain for compatibility and no longer gate anything
+- `POST /news/items/bulk` with `hide`, `publish`, `unpublish` or `delete`
 - Revisions and restore, as for entities
 
 ### Contact enquiries (`/api/v1/admin/contact-enquiries`, requires `contact:manage`)
@@ -115,28 +129,31 @@ Upload rules:
 Sources come only from the reviewed catalog; see `docs/NEWS_SOURCES.md`.
 
 Fetching is SSRF-hardened:
-- the URL must be HTTPS;
+- reviewed sources use an exact HTTPS URL; sources added by administrators may use `http://` or `https://` on a public domain name (no IP literals, credentials, non-default ports or local suffixes);
 - DNS is resolved and every address must be a public IPv4 address;
 - the connection is pinned to that IP, and TLS is still verified against the real hostname;
 - redirects are never followed;
 - the body is capped at 1 MiB and the request at 12 s.
 
-Feeds are parsed with defusedxml with DTDs and entities forbidden. Only metadata and an independent summary are stored.
+Feeds are parsed with defusedxml with DTDs and entities forbidden. Only the title, original link, dates, attribution and a short summary are stored, never an article body. The summary is the first one or two sentences of the feed description (markup removed), trimmed deterministically at a sentence or word boundary to at most 280 characters; if the feed has no description, a short factual line is used. No paid or external AI is involved.
 
 Duplicates are detected by the canonical URL (tracking parameters stripped), by `(source, external_id)`, by an exact match on the normalised title, and by title similarity of 0.93 or higher.
 
-Approval rules:
-- AI and Technology items are approved automatically only while their category policy allows it. This is the legacy default, and admins can turn it off per category.
-- All other items stay `pending` until an admin approves them.
-- Public endpoints show only approved items from enabled sources.
+Publication rules:
+- There is no approval step. Every valid, non-duplicate item from an enabled source is published immediately with its source attribution and original link.
+- Administrators can edit, unpublish, republish and delete any item. An unpublished or deleted item is not published again by a later run of the same item (deleted items may be collected again if the feed still lists them).
+- Public endpoints show only published items from enabled sources.
+- Existing items that were waiting for approval were published by migration `0009_content_updates`.
+
+Failure recovery: each source is fetched independently. A failing source is recorded as `failed` with its error and the run status becomes `partial`; the other sources continue. A failed source's polling reservation is released (unless the publisher sent `Retry-After`), so the next run retries it. Manual runs ignore the polling interval for sources added by administrators.
 
 The trending score combines recency (exponential decay with a 72-hour time constant), the `trending` flag (+50), `featured` (+20) and `trending_boost` × 5.
 
-The `news.collect` job runs daily at **06:00 Asia/Kolkata** in the single FastAPI scheduler worker. It takes a database lease, so a scheduled run and a manual run cannot overlap. Run history is in `news_ingestion_runs`.
+The `news.collect` job runs daily at **06:00 Asia/Kolkata** in the single FastAPI scheduler worker. It takes a database lease, so a scheduled run and a manual run cannot overlap. Run history, with per-source results, is in `news_ingestion_runs`.
 
 ## Chatbot (`POST /api/v1/public/chat`)
 - Rate limit: 20 requests per minute per IP. Messages are limited to 500 characters; at most 10 history turns are accepted and the last 6 are sent to a model.
-- Retrieval uses BM25 and only reads published FAQ entries, the published site profile, live domains, projects and events, public achievements (without student names) and approved manual news.
+- Retrieval uses BM25 and only reads published FAQ entries, the published site profile, live domains, projects and events, public achievements (without student names) and published manual news.
 - It never reads users, student profiles, assessments, sessions, enquiries or drafts.
 - `CHAT_PROVIDER` can be `openai`, `anthropic`, `gemini` or `local`. A provider is used only when its key (or `LOCAL_LLM_URL` for `local`) is set; set `CHAT_MODEL` to choose the model.
 - The model receives only the retrieved passages, and its instructions forbid answering beyond them.

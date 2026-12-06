@@ -20,7 +20,8 @@ CATEGORY_SQL = """COALESCE(n.category, CASE
 ARCHIVED_SQL = ("COALESCE(n.archived, FALSE) OR COALESCE(COALESCE(n.auto_archive, FALSE) AND "
                 "COALESCE(NULLIF(n.opportunity->>'endDate', '')::timestamptz, n.expires_at) <= NOW(), FALSE)")
 PUBLIC_SQL = f"""c.page_key = 'news' AND c.status = 'published'
-  AND (n.content_id IS NULL OR (n.approval = 'approved' AND (n.source_id IS NULL OR (s.enabled = TRUE AND n.source_id = ANY(:approved)))))
+  AND (n.content_id IS NULL OR (n.approval = 'approved' AND (n.source_id IS NULL
+       OR (s.enabled = TRUE AND (s.is_custom OR n.source_id = ANY(:approved))))))
   AND NOT ({ARCHIVED_SQL})"""
 SCORE_SQL = """ROUND((COALESCE(n.trending_boost, 0) * 5
   + CASE WHEN COALESCE(n.trending, FALSE) THEN 50 ELSE 0 END
@@ -29,6 +30,7 @@ SCORE_SQL = """ROUND((COALESCE(n.trending_boost, 0) * 5
   )::numeric, 2)"""
 COLUMNS = f"""c.id, c.title, c.excerpt, c.body, c.status, c.payload, c.published_at AS entry_published_at, c.created_at, c.updated_at,
   n.source_id, n.canonical_url, n.approval, n.featured, n.trending, n.trending_boost, n.archived, n.auto_archive, n.expires_at,
+  s.name AS db_source_name, s.homepage AS db_homepage, s.attribution AS db_attribution, COALESCE(s.is_custom, FALSE) AS source_custom,
   n.opportunity, n.content_type, n.collected_at, n.published_at AS source_published_at,
   {CATEGORY_SQL} AS category_label, {SCORE_SQL} AS trending_score"""
 
@@ -36,6 +38,9 @@ COLUMNS = f"""c.id, c.title, c.excerpt, c.body, c.status, c.payload, c.published
 def public_item(row: dict) -> dict:
     source = catalog.source(row.get("source_id"))
     label = row["category_label"]
+    if not source and row.get("source_custom"):
+        source = {"name": row.get("db_source_name") or "News source", "homepage": row.get("db_homepage"),
+                  "attribution": row.get("db_attribution") or f"Source: {row.get('db_source_name')}"}
     return {
         "id": row["id"], "title": row["title"], "summary": row.get("excerpt") or "", "category": category_key(label),
         "category_label": label, "source_name": source["name"] if source else catalog.MANUAL_ATTRIBUTION,
