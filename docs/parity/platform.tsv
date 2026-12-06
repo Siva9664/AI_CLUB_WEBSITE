@@ -1,0 +1,5 @@
+express_method	express_path	v1_method	v1_path	status	auth	permission	tests	notes
+GET	/api/health	GET	/api/v1/health/live	REPLACED	public		backend/tests/test_health.py::test_liveness	legacy alias /api/health is also served by FastAPI
+GET	/api/health/live	GET	/api/v1/health/live	REPLACED	public		backend/tests/test_health.py::test_liveness	legacy alias kept
+GET	/api/health/ready	GET	/api/v1/health/ready	REPLACED	public		backend/tests/test_health.py::test_readiness_checks_the_database	legacy alias kept
+GET	/api/v1/ping	GET	/api/v1/ping	REPLACED	public		backend/tests/test_health.py::test_ping	
