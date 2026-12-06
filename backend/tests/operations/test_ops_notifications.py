@@ -61,9 +61,15 @@ async def test_scheduled_announcement_is_published_by_job(signed_in):
 
 async def test_announcement_validation(signed_in):
     admin, _, _ = await signed_in("administrator")
-    for change in ({"audience": {"scope": "students"}}, {"audience": {"scope": "all_students", "departments": ["CSE"]}},
-                   {"audience": {"scope": "users", "user_ids": ["not-a-uuid"]}}, {"link": "javascript:alert(1)"},
-                   {"link": "https://evil.example/phish"}, {"title": "x"}, {"extra": True}):
+    for change in (
+        {"audience": {"scope": "students"}},
+        {"audience": {"scope": "all_students", "departments": ["CSE"]}},
+        {"audience": {"scope": "users", "user_ids": ["not-a-uuid"]}},
+        {"link": "javascript:alert(1)"},
+        {"link": "https://evil.example/phish"},
+        {"title": "x"},
+        {"extra": True},
+    ):
         assert (await admin.post("/api/v1/admin/announcements", json=_announcement(**change))).status_code == 422, change
 
 
@@ -73,8 +79,10 @@ async def test_direct_notification_inbox_read_state_and_recall(signed_in, make_u
     second_client, second, _ = await signed_in("student", member_id="AIC-D2")
     preview = await admin.post("/api/v1/admin/notifications/audience-preview", json={"scope": "users", "user_ids": [first["id"]]})
     assert preview.json()["recipient_count"] == 1
-    sent = await admin.post("/api/v1/admin/notifications", json={"title": "Lab access", "body": "Your lab slot is confirmed.",
-                                                                 "audience": {"scope": "users", "user_ids": [first["id"]]}})
+    sent = await admin.post(
+        "/api/v1/admin/notifications",
+        json={"title": "Lab access", "body": "Your lab slot is confirmed.", "audience": {"scope": "users", "user_ids": [first["id"]]}},
+    )
     assert sent.status_code == 201, sent.text
     assert sent.json()["recipient_count"] == 1
     inbox = (await first_client.get("/api/v1/me/notifications")).json()
@@ -105,6 +113,7 @@ async def test_mark_all_read_only_touches_own_inbox(signed_in):
 async def test_notification_permissions(signed_in):
     for role in ("evaluator", "community_moderator", "student"):
         api, _, _ = await signed_in(role)
-        assert (await api.post("/api/v1/admin/notifications", json={"title": "Hello there", "body": "x",
-                                                                     "audience": {"scope": "everyone"}})).status_code == 403
+        assert (
+            await api.post("/api/v1/admin/notifications", json={"title": "Hello there", "body": "x", "audience": {"scope": "everyone"}})
+        ).status_code == 403
         assert (await api.get("/api/v1/admin/announcements")).status_code == 403

@@ -132,17 +132,33 @@ def upgrade() -> None:
                WHERE role = 'admin' AND role_key IS NULL AND permissions ? 'platform:super-admin'"""
         )
         templates = [
-            ("auth.password_reset", "Password reset", "Reset your SIET AI Club password",
-             "Hello {name},\n\nA password reset was requested for your SIET AI Club account. "
-             "Use this link within 30 minutes:\n\n{reset_url}\n\nIf you did not request this, ignore this email."),
-            ("account.created", "Account created", "Your SIET AI Club account",
-             "Hello {name},\n\nAn account has been created for you. Sign in at {site_url}/login with your "
-             "member ID {member_id}. You will be asked to change the temporary password provided by the club."),
-            ("assessment.announced", "Assessment announcement", "New assessment: {title}",
-             "Hello {name},\n\nA new assessment \"{title}\" is scheduled from {opens_at} to {closes_at}. "
-             "Sign in at {site_url}/login to view instructions."),
-            ("assessment.result_released", "Result released", "Result available: {title}",
-             "Hello {name},\n\nYour result for \"{title}\" has been released. Sign in at {site_url}/login to view it."),
+            (
+                "auth.password_reset",
+                "Password reset",
+                "Reset your SIET AI Club password",
+                "Hello {name},\n\nA password reset was requested for your SIET AI Club account. "
+                "Use this link within 30 minutes:\n\n{reset_url}\n\nIf you did not request this, ignore this email.",
+            ),
+            (
+                "account.created",
+                "Account created",
+                "Your SIET AI Club account",
+                "Hello {name},\n\nAn account has been created for you. Sign in at {site_url}/login with your "
+                "member ID {member_id}. You will be asked to change the temporary password provided by the club.",
+            ),
+            (
+                "assessment.announced",
+                "Assessment announcement",
+                "New assessment: {title}",
+                'Hello {name},\n\nA new assessment "{title}" is scheduled from {opens_at} to {closes_at}. '
+                "Sign in at {site_url}/login to view instructions.",
+            ),
+            (
+                "assessment.result_released",
+                "Result released",
+                "Result available: {title}",
+                'Hello {name},\n\nYour result for "{title}" has been released. Sign in at {site_url}/login to view it.',
+            ),
             ("announcement.general", "General announcement", "{title}", "Hello {name},\n\n{body}"),
         ]
         for key, name, subject, body in templates:

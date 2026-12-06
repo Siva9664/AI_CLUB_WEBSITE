@@ -29,10 +29,16 @@ def _no_store(response: Response) -> None:
 
 
 @router.get("/posts")
-async def feed(response: Response, sort: Literal["new", "top", "popular"] = "new", tag: Tag | None = None,
-               q: str = Query("", max_length=100), limit_: int = Query(20, alias="limit", ge=1, le=50),
-               cursor: str | None = Query(None, max_length=1200), user: dict = Depends(active_user),
-               db: AsyncSession = Depends(get_session)) -> dict:
+async def feed(
+    response: Response,
+    sort: Literal["new", "top", "popular"] = "new",
+    tag: Tag | None = None,
+    q: str = Query("", max_length=100),
+    limit_: int = Query(20, alias="limit", ge=1, le=50),
+    cursor: str | None = Query(None, max_length=1200),
+    user: dict = Depends(active_user),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     _no_store(response)
     return await posts.feed(db, user, sort=sort, tag=tag, q=q.strip(), limit=limit_, cursor=cursor)
 
@@ -69,9 +75,15 @@ async def delete_post(post_id: str, user: dict = Depends(active_user), db: Async
 
 
 @router.get("/posts/{post_id}/comments")
-async def list_comments(post_id: str, response: Response, parent_id: str | None = Query(None, max_length=36),
-                        limit_: int = Query(20, alias="limit", ge=1, le=50), cursor: str | None = Query(None, max_length=1200),
-                        user: dict = Depends(active_user), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_comments(
+    post_id: str,
+    response: Response,
+    parent_id: str | None = Query(None, max_length=36),
+    limit_: int = Query(20, alias="limit", ge=1, le=50),
+    cursor: str | None = Query(None, max_length=1200),
+    user: dict = Depends(active_user),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     _no_store(response)
     return await posts.list_comments(db, user, post_id, parent_id=parent_id, limit=limit_, cursor=cursor)
 
@@ -150,8 +162,11 @@ async def discard_upload(media_id: str, user: dict = Depends(active_user), db: A
 
 
 def _image_response(data: bytes) -> Response:
-    return Response(content=data, media_type="image/webp", headers={**NO_STORE, "X-Content-Type-Options": "nosniff",
-                                                                    "Cross-Origin-Resource-Policy": "same-origin"})
+    return Response(
+        content=data,
+        media_type="image/webp",
+        headers={**NO_STORE, "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin"},
+    )
 
 
 @router.get("/media/{media_id}")

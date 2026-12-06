@@ -70,8 +70,11 @@ class TitleIndex:
 
 
 async def load_title_index(db: AsyncSession) -> TitleIndex:
-    found = await rows(db, """SELECT title_key FROM news_details WHERE title_key IS NOT NULL AND title_key <> ''
-                              AND collected_at > NOW() - INTERVAL '45 days' ORDER BY collected_at DESC LIMIT 2000""")
+    found = await rows(
+        db,
+        """SELECT title_key FROM news_details WHERE title_key IS NOT NULL AND title_key <> ''
+                              AND collected_at > NOW() - INTERVAL '45 days' ORDER BY collected_at DESC LIMIT 2000""",
+    )
     return TitleIndex([row["title_key"] for row in found])
 
 
@@ -83,7 +86,8 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
             await db.rollback()
             return "disabled"
         duplicate = await scalar(
-            db, "SELECT 1 FROM news_details WHERE canonical_url = :url OR (source_id = :source AND external_id = :external)",
+            db,
+            "SELECT 1 FROM news_details WHERE canonical_url = :url OR (source_id = :source AND external_id = :external)",
             {"url": article["canonical_url"], "source": source["id"], "external": article["external_id"]},
         )
         if duplicate or titles.is_duplicate(article["title_key"]):
@@ -94,9 +98,14 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
             """INSERT INTO content_entries (id, type, page_key, section_key, title, excerpt, body, payload, status, published_at)
                VALUES (:id, 'news', 'news', :id, :title, :summary, '', CAST(:payload AS jsonb), :status, :published)
                ON CONFLICT (id) DO NOTHING RETURNING id""",
-            {"id": entry_id, "title": article["title"], "summary": article["summary"],
-             "payload": as_json({"category": article["category"]}), "status": "published",
-             "published": article["published_at"]},
+            {
+                "id": entry_id,
+                "title": article["title"],
+                "summary": article["summary"],
+                "payload": as_json({"category": article["category"]}),
+                "status": "published",
+                "published": article["published_at"],
+            },
         )
         if not created:
             await db.rollback()
@@ -106,10 +115,18 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
             """INSERT INTO news_details (content_id, source_id, external_id, canonical_url, category, content_type, approval,
                  published_at, opportunity, title_key)
                VALUES (:id, :source, :external, :url, :category, :content_type, :approval, :published, CAST(:opportunity AS jsonb), :title_key)""",
-            {"id": entry_id, "source": source["id"], "external": article["external_id"], "url": article["canonical_url"],
-             "category": article["category"], "content_type": article["content_type"], "approval": "approved",
-             "published": article["published_at"], "opportunity": as_json(article.get("opportunity") or {}),
-             "title_key": article["title_key"]},
+            {
+                "id": entry_id,
+                "source": source["id"],
+                "external": article["external_id"],
+                "url": article["canonical_url"],
+                "category": article["category"],
+                "content_type": article["content_type"],
+                "approval": "approved",
+                "published": article["published_at"],
+                "opportunity": as_json(article.get("opportunity") or {}),
+                "title_key": article["title_key"],
+            },
         )
         await db.commit()
     except IntegrityError:
@@ -123,8 +140,9 @@ async def resolve_source(db: AsyncSession, source_id: str) -> dict | None:
     reviewed = catalog.approved(source_id)
     if reviewed:
         return reviewed
-    row = await one(db, "SELECT id, name, url, homepage, category, attribution, interval_hours FROM news_sources WHERE id = :id AND is_custom",
-                    {"id": source_id})
+    row = await one(
+        db, "SELECT id, name, url, homepage, category, attribution, interval_hours FROM news_sources WHERE id = :id AND is_custom", {"id": source_id}
+    )
     return feeds.source_from_row(row) if row and row["url"] else None
 
 
@@ -138,21 +156,39 @@ async def archive_expired(db: AsyncSession) -> int:
     return count
 
 
-async def collect(db: AsyncSession, *, trigger: str = "scheduler", actor_id: str | None = None, fetcher: Fetcher | None = None,
-                  clock: Callable[[], datetime] = lambda: datetime.now(UTC), sleep: Callable[[float], Awaitable] = asyncio.sleep) -> dict:
+async def collect(
+    db: AsyncSession,
+    *,
+    trigger: str = "scheduler",
+    actor_id: str | None = None,
+    fetcher: Fetcher | None = None,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    sleep: Callable[[float], Awaitable] = asyncio.sleep,
+) -> dict:
     fetcher = fetcher or fetch_source  # resolved at call time so tests can substitute the network layer
     run_id = str(uuid.uuid4())
     if not await reserve(db, "collection", run_id, COLLECTION_LEASE_SECONDS):
-        await execute(db, """INSERT INTO news_ingestion_runs (id, trigger_type, actor_id, status, finished_at)
-                             VALUES (:id, :trigger, :actor, 'skipped', NOW())""", {"id": run_id, "trigger": trigger, "actor": actor_id})
+        await execute(
+            db,
+            """INSERT INTO news_ingestion_runs (id, trigger_type, actor_id, status, finished_at)
+                             VALUES (:id, :trigger, :actor, 'skipped', NOW())""",
+            {"id": run_id, "trigger": trigger, "actor": actor_id},
+        )
         await db.commit()
         return {"id": run_id, "status": "skipped", "reason": "Another collection is running.", "results": []}
     results: list[dict] = []
-    await execute(db, "INSERT INTO news_ingestion_runs (id, trigger_type, actor_id, status) VALUES (:id, :trigger, :actor, 'running')",
-                  {"id": run_id, "trigger": trigger, "actor": actor_id})
-    await execute(db, """UPDATE news_ingestion_runs SET status = 'failed', finished_at = NOW(),
+    await execute(
+        db,
+        "INSERT INTO news_ingestion_runs (id, trigger_type, actor_id, status) VALUES (:id, :trigger, :actor, 'running')",
+        {"id": run_id, "trigger": trigger, "actor": actor_id},
+    )
+    await execute(
+        db,
+        """UPDATE news_ingestion_runs SET status = 'failed', finished_at = NOW(),
                            results = '[{"error":"Worker lease expired before completion."}]'::jsonb
-                         WHERE status = 'running' AND id <> :id AND started_at < NOW() - INTERVAL '5 minutes'""", {"id": run_id})
+                         WHERE status = 'running' AND id <> :id AND started_at < NOW() - INTERVAL '5 minutes'""",
+        {"id": run_id},
+    )
     await db.commit()
     try:
         await archive_expired(db)
@@ -207,8 +243,12 @@ async def collect(db: AsyncSession, *, trigger: str = "scheduler", actor_id: str
                     await execute(db, "DELETE FROM news_ingestion_leases WHERE id = :id", {"id": f"source:{source_id}"})
                     await db.commit()
                 if retry:
-                    await execute(db, """UPDATE news_ingestion_leases SET expires_at = GREATEST(expires_at, NOW() + :s * INTERVAL '1 second')
-                                         WHERE id = :id""", {"id": f"source:{source_id}", "s": retry})
+                    await execute(
+                        db,
+                        """UPDATE news_ingestion_leases SET expires_at = GREATEST(expires_at, NOW() + :s * INTERVAL '1 second')
+                                         WHERE id = :id""",
+                        {"id": f"source:{source_id}", "s": retry},
+                    )
                     await db.commit()
             results.append(result)
         failed = sum(1 for item in results if item["status"] == "failed")
@@ -216,15 +256,22 @@ async def collect(db: AsyncSession, *, trigger: str = "scheduler", actor_id: str
             status = "failed" if failed == len(results) else "partial"
         else:
             status = "skipped" if results and all(item["status"] == "skipped" for item in results) else "success"
-        await execute(db, "UPDATE news_ingestion_runs SET status = :status, finished_at = NOW(), results = CAST(:results AS jsonb) WHERE id = :id",
-                      {"id": run_id, "status": status, "results": as_json(results)})
+        await execute(
+            db,
+            "UPDATE news_ingestion_runs SET status = :status, finished_at = NOW(), results = CAST(:results AS jsonb) WHERE id = :id",
+            {"id": run_id, "status": status, "results": as_json(results)},
+        )
         await db.commit()
         return {"id": run_id, "status": status, "results": results}
     except Exception:
         await db.rollback()
         logger.exception("news_collection_failed")
-        await execute(db, """UPDATE news_ingestion_runs SET status = 'failed', finished_at = NOW(),
-                               results = '[{"error":"Collection failed; inspect server diagnostics."}]'::jsonb WHERE id = :id""", {"id": run_id})
+        await execute(
+            db,
+            """UPDATE news_ingestion_runs SET status = 'failed', finished_at = NOW(),
+                               results = '[{"error":"Collection failed; inspect server diagnostics."}]'::jsonb WHERE id = :id""",
+            {"id": run_id},
+        )
         await db.commit()
         raise
     finally:
@@ -235,8 +282,17 @@ async def collect(db: AsyncSession, *, trigger: str = "scheduler", actor_id: str
 async def test_feed(url: str, *, fetcher: Fetcher | None = None) -> dict:
     """Fetch and parse a feed once without storing anything (used by the source form)."""
     fetcher = fetcher or fetch_source
-    probe = {"id": "probe", "name": "Probe", "url": url, "custom": True, "verified": True, "category": "AI News",
-             "contentType": "article", "summaryMode": "feed", "articleHosts": None}
+    probe = {
+        "id": "probe",
+        "name": "Probe",
+        "url": url,
+        "custom": True,
+        "verified": True,
+        "category": "AI News",
+        "contentType": "article",
+        "summaryMode": "feed",
+        "articleHosts": None,
+    }
     try:
         entries = parse_feed(await fetcher(probe))
     except (FetchError, FeedError) as error:

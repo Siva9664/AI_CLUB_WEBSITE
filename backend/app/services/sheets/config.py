@@ -20,14 +20,16 @@ class SheetsSettings(BaseSettings):
     )
 
     enabled: bool = Field(default=False, validation_alias=AliasChoices("GOOGLE_SHEETS_ENABLED"))
-    spreadsheet_id: str | None = Field(default=None, validation_alias=AliasChoices(
-        "GOOGLE_SHEETS_SPREADSHEET_ID", "GOOGLE_SHEETS_SPREADSHEET_URL"))
+    spreadsheet_id: str | None = Field(default=None, validation_alias=AliasChoices("GOOGLE_SHEETS_SPREADSHEET_ID", "GOOGLE_SHEETS_SPREADSHEET_URL"))
     worksheet_students: Annotated[str, Field(min_length=1, max_length=100)] = Field(
-        default="Students", validation_alias=AliasChoices("GOOGLE_SHEETS_WORKSHEET_STUDENTS", "GOOGLE_SHEETS_WORKSHEET"))
+        default="Students", validation_alias=AliasChoices("GOOGLE_SHEETS_WORKSHEET_STUDENTS", "GOOGLE_SHEETS_WORKSHEET")
+    )
     worksheet_administrators: Annotated[str, Field(min_length=1, max_length=100)] = Field(
-        default="Administrators", validation_alias=AliasChoices("GOOGLE_SHEETS_WORKSHEET_ADMINISTRATORS"))
+        default="Administrators", validation_alias=AliasChoices("GOOGLE_SHEETS_WORKSHEET_ADMINISTRATORS")
+    )
     worksheet_groups: Annotated[str, Field(min_length=1, max_length=100)] = Field(
-        default="Student Groups", validation_alias=AliasChoices("GOOGLE_SHEETS_WORKSHEET_GROUPS"))
+        default="Student Groups", validation_alias=AliasChoices("GOOGLE_SHEETS_WORKSHEET_GROUPS")
+    )
 
     @field_validator("spreadsheet_id", mode="before")
     @classmethod
@@ -39,8 +41,8 @@ class SheetsSettings(BaseSettings):
         return value
 
     def worksheet_for(self, sheet: str) -> str:
-        return {"students": self.worksheet_students, "administrators": self.worksheet_administrators,
-                "groups": self.worksheet_groups}[sheet]
+        return {"students": self.worksheet_students, "administrators": self.worksheet_administrators, "groups": self.worksheet_groups}[sheet]
+
     service_account_file: str | None = Field(default=None, validation_alias=AliasChoices("GOOGLE_SERVICE_ACCOUNT_FILE"))
 
 

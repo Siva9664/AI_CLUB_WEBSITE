@@ -18,8 +18,7 @@ async def _bank(manager):
 async def test_duplicate_creates_independent_draft(manager, frozen, signed_in):
     await signed_in("student")
     bank = await _bank(manager)
-    source = await create_assessment(manager, [bank], frozen.now, title="Original", category="Unit",
-                                     passing={"mode": "percentage", "value": 40})
+    source = await create_assessment(manager, [bank], frozen.now, title="Original", category="Unit", passing={"mode": "percentage", "value": 40})
     await publish(manager, source)
     copy = await manager.post(f"{ADMIN}/{source}/duplicate")
     assert copy.status_code == 201, copy.text
@@ -42,8 +41,7 @@ async def test_duplicate_creates_independent_draft(manager, frozen, signed_in):
 async def test_conduct_again_creates_fresh_draft_with_same_title(manager, frozen, signed_in):
     await signed_in("student")
     bank = await _bank(manager)
-    original = await create_assessment(manager, [bank], frozen.now, title="Python Programming",
-                                       category="Programming")
+    original = await create_assessment(manager, [bank], frozen.now, title="Python Programming", category="Programming")
     await publish(manager, original)
     still_running = await manager.post(f"{ADMIN}/{original}/conduct-again")
     assert still_running.status_code == 409
@@ -87,8 +85,10 @@ async def test_cancel_finalizes_running_attempts_and_blocks_new_ones(manager, fr
     attempt = (await start(running_api, assessment_id, await code_of(manager, assessment_id))).json()
     cancelled = await manager.post(f"{ADMIN}/{assessment_id}/cancel")
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled" and cancelled.json()["finalized_attempts"] == 1
-    assert sql("SELECT status, submission_reason FROM assessment_attempts WHERE id = %s", (attempt["attempt_id"],),
-               fetch="one") == ("submitted", "cancelled_by_admin")
+    assert sql("SELECT status, submission_reason FROM assessment_attempts WHERE id = %s", (attempt["attempt_id"],), fetch="one") == (
+        "submitted",
+        "cancelled_by_admin",
+    )
     blocked = await start(late_api, assessment_id, "ABCDEF")
     assert blocked.status_code in (404, 409)
     assert (await manager.post(f"{ADMIN}/{assessment_id}/cancel")).status_code == 409
@@ -102,8 +102,9 @@ async def test_open_now_brings_forward_the_opening_time(manager, frozen, signed_
     await signed_in("student")
     bank = await _bank(manager)
     now = frozen.now
-    assessment_id = await create_assessment(manager, [bank], now, opens_at=(now + timedelta(hours=5)).isoformat(),
-                                            closes_at=(now + timedelta(hours=9)).isoformat())
+    assessment_id = await create_assessment(
+        manager, [bank], now, opens_at=(now + timedelta(hours=5)).isoformat(), closes_at=(now + timedelta(hours=9)).isoformat()
+    )
     assert (await manager.post(f"{ADMIN}/{assessment_id}/open-now")).status_code == 409
     await publish(manager, assessment_id)
     opened = await manager.post(f"{ADMIN}/{assessment_id}/open-now")

@@ -56,17 +56,20 @@ async def overview(_: dict = Depends(run_backups), db: AsyncSession = Depends(ge
         "pending": pending,
         "directory": str(runner.runs_root()),
         "encryption": {"enabled": recipient_file() is not None, "required": encryption_required()},
-        "restore_test": {"available": bool((cfg.restore_admin_url or "").strip()),
-                         "can_decrypt": secret_key_file() is not None},
+        "restore_test": {"available": bool((cfg.restore_admin_url or "").strip()), "can_decrypt": secret_key_file() is not None},
         "sheets": await sheets.status_report(),
         "storage_root": str(backup_root()),
     }
 
 
 @router.get("/runs")
-async def list_runs(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
-                    status: Literal["running", "succeeded", "failed"] | None = None,
-                    _: dict = Depends(run_backups), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_runs(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    status: Literal["running", "succeeded", "failed"] | None = None,
+    _: dict = Depends(run_backups),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     where = "WHERE status = :status" if status else ""
     params = {"status": status, "l": page_size, "o": (page - 1) * page_size}
     total = await scalar(db, f"SELECT count(*) FROM backup_runs {where}", params)
@@ -89,8 +92,9 @@ async def _start(db: AsyncSession, actor: dict, kind: str, sync_sheets: bool, fu
 
 @router.post("", status_code=202)
 async def take_backup(body: TakeBackup, actor: dict = Depends(run_backups), db: AsyncSession = Depends(get_session)) -> dict:
-    await audit(db, actor["id"], "backup.requested", "backup_run", None,
-                {"kind": body.kind, "sync_sheets": body.sync_sheets, "full_resync": body.full_resync})
+    await audit(
+        db, actor["id"], "backup.requested", "backup_run", None, {"kind": body.kind, "sync_sheets": body.sync_sheets, "full_resync": body.full_resync}
+    )
     await db.commit()
     return await _start(db, actor, body.kind, body.sync_sheets, body.full_resync)
 

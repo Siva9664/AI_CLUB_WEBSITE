@@ -48,21 +48,34 @@ class StaffUpdate(BaseModel):
 
 
 @router.get("")
-async def list_accounts(response: Response, params: PageParams = Depends(page_params), q: str | None = Query(None, max_length=100),
-                        role_key: str | None = Query(None, max_length=41), status: Status | None = None,
-                        sort: Literal["name", "member_id", "email", "role", "status", "created_at", "last_login_at"] = "name",
-                        order: Literal["asc", "desc"] = "asc",
-                        _: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_accounts(
+    response: Response,
+    params: PageParams = Depends(page_params),
+    q: str | None = Query(None, max_length=100),
+    role_key: str | None = Query(None, max_length=41),
+    status: Status | None = None,
+    sort: Literal["name", "member_id", "email", "role", "status", "created_at", "last_login_at"] = "name",
+    order: Literal["asc", "desc"] = "asc",
+    _: dict = Depends(manage),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     response.headers.update(NO_STORE)
     items, total = await staff.list_staff(db, params, q=q, role_key=role_key, status=status, sort=sort, order=order)
     return paged(items, total, params)
 
 
 @router.post("", status_code=201)
-async def create_account(body: StaffCreate, response: Response, actor: dict = Depends(manage),
-                         db: AsyncSession = Depends(get_session)) -> dict:
-    account, password = await staff.create_staff(db, actor, member_id=body.member_id, email_address=body.email, name=body.name,
-                                                 role_key=body.role_key, status=body.status, send_email=body.send_email)
+async def create_account(body: StaffCreate, response: Response, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    account, password = await staff.create_staff(
+        db,
+        actor,
+        member_id=body.member_id,
+        email_address=body.email,
+        name=body.name,
+        role_key=body.role_key,
+        status=body.status,
+        send_email=body.send_email,
+    )
     await db.commit()
     response.headers.update(NO_STORE)
     return {"account": account, "temporary_password": password}
@@ -108,10 +121,8 @@ async def unlock_account_sign_in(user_id: str, actor: dict = Depends(manage), db
 
 
 @router.post("/{user_id}/reset-password")
-async def reset_account_password(user_id: str, response: Response, actor: dict = Depends(manage),
-                                 db: AsyncSession = Depends(get_session)) -> dict:
-    await ratelimit.enforce(db, ratelimit.bucket_key("admin-reset-password", actor["id"]), 30, 3600,
-                            "Too many password resets. Try again later.")
+async def reset_account_password(user_id: str, response: Response, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    await ratelimit.enforce(db, ratelimit.bucket_key("admin-reset-password", actor["id"]), 30, 3600, "Too many password resets. Try again later.")
     _, password = await users.reset_password(db, actor, user_id, "admin", "staff")
     await db.commit()
     response.headers.update(NO_STORE)

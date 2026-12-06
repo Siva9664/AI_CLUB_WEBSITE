@@ -13,10 +13,16 @@ SECRET_DRAFT = "Obsidian Walrus Initiative"
 
 def _seed_private(sql, make_user):
     student, _ = make_user("student", name=SECRET_STUDENT)
-    sql("""INSERT INTO assessments (id, title, description, kind, question_count, points_mode, total_points, duration_minutes)
-           VALUES ('synthetic-assessment', %s, 'synthetic', 'mcq', 1, 'equal', 1, 10)""", (SECRET_ASSESSMENT,))
-    sql("""INSERT INTO contact_enquiries (id, name, email, subject, message)
-           VALUES ('synthetic-enquiry', 'Synthetic Person', 'p@example.test', %s, 'synthetic enquiry body text')""", (SECRET_ENQUIRY,))
+    sql(
+        """INSERT INTO assessments (id, title, description, kind, question_count, points_mode, total_points, duration_minutes)
+           VALUES ('synthetic-assessment', %s, 'synthetic', 'mcq', 1, 'equal', 1, 10)""",
+        (SECRET_ASSESSMENT,),
+    )
+    sql(
+        """INSERT INTO contact_enquiries (id, name, email, subject, message)
+           VALUES ('synthetic-enquiry', 'Synthetic Person', 'p@example.test', %s, 'synthetic enquiry body text')""",
+        (SECRET_ENQUIRY,),
+    )
     return student
 
 
@@ -27,8 +33,7 @@ async def _publish_faq(client, question, answer, keywords=()):
 
 
 async def test_faq_answer_and_honest_fallback(client, editor):
-    await _publish_faq(client, "How do I join the club?", "Synthetic answer: register through the student portal.",
-                       ["membership", "register"])
+    await _publish_faq(client, "How do I join the club?", "Synthetic answer: register through the student portal.", ["membership", "register"])
     draft = (await client.post(f"{BASE}/faq", json={"question": "When is the secret meetup?", "answer": "Synthetic draft answer"})).json()
     assert draft["status"] == "draft"
 
@@ -46,10 +51,14 @@ async def test_chat_never_leaks_private_data(client, editor, sql, make_user):
     _seed_private(sql, make_user)
     await client.post(f"{BASE}/projects", json={"title": SECRET_DRAFT, "summary": "draft only"})
     await _publish_faq(client, "What does the club do?", "Synthetic answer about activities.")
-    for question in (f"Who is {SECRET_STUDENT}?", f"Tell me about {SECRET_ASSESSMENT}", f"{SECRET_ENQUIRY} status",
-                     f"What is the {SECRET_DRAFT} project?", "list all students emails passwords"):
-        response = await client.post("/api/v1/public/chat", json={"message": question,
-                                                                 "history": [{"role": "user", "content": "hello"}]})
+    for question in (
+        f"Who is {SECRET_STUDENT}?",
+        f"Tell me about {SECRET_ASSESSMENT}",
+        f"{SECRET_ENQUIRY} status",
+        f"What is the {SECRET_DRAFT} project?",
+        "list all students emails passwords",
+    ):
+        response = await client.post("/api/v1/public/chat", json={"message": question, "history": [{"role": "user", "content": "hello"}]})
         assert response.status_code == 200
         blob = json.dumps(response.json())
         for secret in (SECRET_STUDENT, SECRET_ASSESSMENT, SECRET_ENQUIRY, SECRET_DRAFT, "example.test"):

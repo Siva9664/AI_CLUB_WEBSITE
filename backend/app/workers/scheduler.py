@@ -52,6 +52,7 @@ def every(key: str, seconds: int) -> Callable[[JobFunc], JobFunc]:
     def register(func: JobFunc) -> JobFunc:
         REGISTRY[key] = Job(key=key, func=func, every=timedelta(seconds=seconds))
         return func
+
     return register
 
 
@@ -61,14 +62,14 @@ def daily_ist(key: str, hour: int, minute: int = 0) -> Callable[[JobFunc], JobFu
         job.schedule_next(datetime.now(UTC))
         REGISTRY[key] = job
         return func
+
     return register
 
 
 async def run_job(job: Job, owner: str) -> str:
     run_id = str(uuid.uuid4())
     async with SessionFactory() as db:
-        await execute(db, "INSERT INTO job_runs (id, job_key, owner) VALUES (:id, :key, :owner)",
-                      {"id": run_id, "key": job.key, "owner": owner})
+        await execute(db, "INSERT INTO job_runs (id, job_key, owner) VALUES (:id, :key, :owner)", {"id": run_id, "key": job.key, "owner": owner})
         await db.commit()
     status, detail = "succeeded", {}
     try:
@@ -79,8 +80,12 @@ async def run_job(job: Job, owner: str) -> str:
         logger.exception("job_failed", extra={"job": job.key})
         status, detail = "failed", {"error": str(error)[:500]}
     async with SessionFactory() as db:
-        await execute(db, """UPDATE job_runs SET status = :status, finished_at = NOW(), detail = CAST(:detail AS jsonb)
-                             WHERE id = :id""", {"status": status, "detail": as_json(detail), "id": run_id})
+        await execute(
+            db,
+            """UPDATE job_runs SET status = :status, finished_at = NOW(), detail = CAST(:detail AS jsonb)
+                             WHERE id = :id""",
+            {"status": status, "detail": as_json(detail), "id": run_id},
+        )
         await db.commit()
     return status
 

@@ -45,8 +45,9 @@ async def test_templates_edit_validation_and_preview(signed_in, sql):
     saved = await admin.put(base, json={"subject": "Reset your password", "body_text": "Hello {name},\n\nOpen {reset_url} within 30 minutes."})
     assert saved.status_code == 200, saved.text
     assert saved.json()["template"]["updated_by"] == actor["id"]
-    preview = await admin.post("/api/v1/admin/email/templates/announcement.general/preview",
-                               json={"body_text": "Hi {name}: {body}", "context": {"name": "Kavya"}})
+    preview = await admin.post(
+        "/api/v1/admin/email/templates/announcement.general/preview", json={"body_text": "Hi {name}: {body}", "context": {"name": "Kavya"}}
+    )
     assert preview.json()["body_text"] == "Hi Kavya: [body]"
     assert ("email.template_updated", actor["id"]) in sql("SELECT action, actor_id FROM activity_logs")
     assert (await admin.get("/api/v1/admin/email/templates/missing.key")).status_code == 404
@@ -83,9 +84,11 @@ async def test_queue_retry_cancel_delivery_log_and_redaction(signed_in, sql, mai
     assert (await admin.post(f"/api/v1/admin/email/outbox/{message_id}/cancel")).status_code == 409
 
     reset_id = str(uuid.uuid4())
-    sql("""INSERT INTO email_outbox (id, template_key, to_address, subject, body_text, status)
+    sql(
+        """INSERT INTO email_outbox (id, template_key, to_address, subject, body_text, status)
            VALUES (%s, 'auth.password_reset', 'kavya@example.test', 'Reset', 'Open https://x.test/reset?token=SECRET', 'queued')""",
-        (reset_id,))
+        (reset_id,),
+    )
     redacted = (await admin.get(f"/api/v1/admin/email/outbox/{reset_id}")).json()["message"]
     assert redacted["body_text"] is None and "SECRET" not in str(redacted)
     bulk = (await admin.post("/api/v1/admin/email/outbox/bulk", json={"action": "cancel", "ids": [reset_id, message_id]})).json()

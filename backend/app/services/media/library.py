@@ -79,11 +79,26 @@ async def store_upload(db: Executor, actor: dict, upload: UploadFile) -> dict:
         raise
     file_id = new_id()
     try:
-        await execute(db, """INSERT INTO files (id, original_name, stored_name, mime_type, size, storage_key, public_url, kind, is_public,
+        await execute(
+            db,
+            """INSERT INTO files (id, original_name, stored_name, mime_type, size, storage_key, public_url, kind, is_public,
                                purpose, created_at, updated_at, uploaded_by, sha256, width, height)
                              VALUES (:id, :name, :stored, :mime, :size, :key, :url, :kind, FALSE, 'cms', NOW(), NOW(), :actor, :sha, :w, :h)""",
-                      {"id": file_id, "name": original, "stored": stored_name, "mime": media.mime, "size": final_size, "key": key,
-                       "url": media_url(file_id), "kind": media.kind, "actor": actor["id"], "sha": digest, "w": width, "h": height})
+            {
+                "id": file_id,
+                "name": original,
+                "stored": stored_name,
+                "mime": media.mime,
+                "size": final_size,
+                "key": key,
+                "url": media_url(file_id),
+                "kind": media.kind,
+                "actor": actor["id"],
+                "sha": digest,
+                "w": width,
+                "h": height,
+            },
+        )
         await audit(db, actor["id"], "media.uploaded", "file", file_id, {"name": original, "kind": media.kind, "size": final_size})
     except BaseException:
         await asyncio.to_thread(storage.remove, key)
@@ -97,14 +112,23 @@ def _http(error: MediaRejected) -> HTTPException:
 
 def _view(row: dict) -> dict:
     return {
-        "id": row["id"], "original_name": row["original_name"], "mime_type": row["mime_type"], "kind": row["kind"],
-        "size": int(row["size"]), "width": row.get("width"), "height": row.get("height"), "url": media_url(row["id"]),
-        "is_public": bool(row.get("live_public")), "reference_count": int(row.get("reference_count") or 0),
-        "uploaded_by": row.get("uploaded_by"), "uploaded_by_name": row.get("uploaded_by_name"), "created_at": row["created_at"],
+        "id": row["id"],
+        "original_name": row["original_name"],
+        "mime_type": row["mime_type"],
+        "kind": row["kind"],
+        "size": int(row["size"]),
+        "width": row.get("width"),
+        "height": row.get("height"),
+        "url": media_url(row["id"]),
+        "is_public": bool(row.get("live_public")),
+        "reference_count": int(row.get("reference_count") or 0),
+        "uploaded_by": row.get("uploaded_by"),
+        "uploaded_by_name": row.get("uploaded_by_name"),
+        "created_at": row["created_at"],
     }
 
 
-LIST_COLUMNS = f"""f.*, u.name AS uploaded_by_name, {REFERENCE_COUNT_SQL} AS reference_count, {public_reference_sql('f.id')} AS live_public"""
+LIST_COLUMNS = f"""f.*, u.name AS uploaded_by_name, {REFERENCE_COUNT_SQL} AS reference_count, {public_reference_sql("f.id")} AS live_public"""
 
 
 async def list_files(db: Executor, *, kind: str | None, q: str | None, unused: bool, page: int, page_size: int) -> dict:
@@ -121,36 +145,50 @@ async def list_files(db: Executor, *, kind: str | None, q: str | None, unused: b
         clauses.append(f"{REFERENCE_COUNT_SQL} = 0")
     where = " AND ".join(clauses)
     total = await scalar(db, f"SELECT count(*) FROM files f WHERE {where}", params)
-    found = await rows(db, f"""SELECT {LIST_COLUMNS} FROM files f LEFT JOIN users u ON u.id = f.uploaded_by WHERE {where}
-                              ORDER BY f.created_at DESC, f.id LIMIT :limit OFFSET :offset""", {**params, "limit": page_size, "offset": offset})
+    found = await rows(
+        db,
+        f"""SELECT {LIST_COLUMNS} FROM files f LEFT JOIN users u ON u.id = f.uploaded_by WHERE {where}
+                              ORDER BY f.created_at DESC, f.id LIMIT :limit OFFSET :offset""",
+        {**params, "limit": page_size, "offset": offset},
+    )
     return envelope([_view(row) for row in found], total, page, page_size)
 
 
 async def get(db: Executor, file_id: str) -> dict:
-    row = await one(db, f"SELECT {LIST_COLUMNS} FROM files f LEFT JOIN users u ON u.id = f.uploaded_by WHERE f.id = :id AND f.purpose = 'cms'",
-                    {"id": file_id})
+    row = await one(
+        db, f"SELECT {LIST_COLUMNS} FROM files f LEFT JOIN users u ON u.id = f.uploaded_by WHERE f.id = :id AND f.purpose = 'cms'", {"id": file_id}
+    )
     if not row:
         raise not_found("File")
     return _view(row)
 
 
 async def usage(db: Executor) -> dict:
-    by_kind = await rows(db, """SELECT purpose, kind, count(*) AS count, COALESCE(sum(size), 0) AS bytes FROM files
-                               GROUP BY purpose, kind ORDER BY purpose, kind""")
+    by_kind = await rows(
+        db,
+        """SELECT purpose, kind, count(*) AS count, COALESCE(sum(size), 0) AS bytes FROM files
+                               GROUP BY purpose, kind ORDER BY purpose, kind""",
+    )
     items = [{"purpose": row["purpose"], "kind": row["kind"], "count": int(row["count"]), "bytes": int(row["bytes"])} for row in by_kind]
-    return {"total_bytes": sum(item["bytes"] for item in items), "file_count": sum(item["count"] for item in items), "by_kind": items,
-            "limits": {"image": size_limit("image"), "document": size_limit("document"), "video": size_limit("video")}}
+    return {
+        "total_bytes": sum(item["bytes"] for item in items),
+        "file_count": sum(item["count"] for item in items),
+        "by_kind": items,
+        "limits": {"image": size_limit("image"), "document": size_limit("document"), "video": size_limit("video")},
+    }
 
 
 async def delete(db: Executor, actor: dict, file_id: str) -> str | None:
     """Delete the row; returns the storage key to remove from disk after the transaction commits."""
-    row = await one(db, f"SELECT f.*, {REFERENCE_COUNT_SQL} AS refs FROM files f WHERE f.id = :id AND f.purpose = 'cms' FOR UPDATE OF f",
-                    {"id": file_id})
+    row = await one(
+        db, f"SELECT f.*, {REFERENCE_COUNT_SQL} AS refs FROM files f WHERE f.id = :id AND f.purpose = 'cms' FOR UPDATE OF f", {"id": file_id}
+    )
     if not row:
         raise not_found("File")
     if int(row["refs"] or 0) > 0:
-        raise HTTPException(status_code=409, detail="This file is used by content. Remove or replace the reference first.",
-                            headers={"X-Error-Code": "MEDIA_IN_USE"})
+        raise HTTPException(
+            status_code=409, detail="This file is used by content. Remove or replace the reference first.", headers={"X-Error-Code": "MEDIA_IN_USE"}
+        )
     await execute(db, "DELETE FROM files WHERE id = :id", {"id": file_id})
     await audit(db, actor["id"], "media.deleted", "file", file_id, {"name": row["original_name"]})
     key = row["storage_key"]

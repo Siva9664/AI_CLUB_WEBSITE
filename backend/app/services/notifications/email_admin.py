@@ -63,9 +63,18 @@ def rules_for(key: str, current_subject: str, current_body: str) -> tuple[set[st
 
 def template_dto(row: dict) -> dict:
     allowed, required = rules_for(row["key"], row["subject"], row["body_text"])
-    return {"key": row["key"], "name": row["name"], "subject": row["subject"], "body_text": row["body_text"],
-            "is_system": bool(row["is_system"]), "allowed_placeholders": sorted(allowed), "required_placeholders": sorted(required),
-            "updated_at": iso(row["updated_at"]), "updated_by": row["updated_by"], "updated_by_name": row.get("updated_by_name")}
+    return {
+        "key": row["key"],
+        "name": row["name"],
+        "subject": row["subject"],
+        "body_text": row["body_text"],
+        "is_system": bool(row["is_system"]),
+        "allowed_placeholders": sorted(allowed),
+        "required_placeholders": sorted(required),
+        "updated_at": iso(row["updated_at"]),
+        "updated_by": row["updated_by"],
+        "updated_by_name": row.get("updated_by_name"),
+    }
 
 
 TEMPLATE_SELECT = "SELECT t.*, u.name AS updated_by_name FROM email_templates t LEFT JOIN users u ON u.id = t.updated_by"
@@ -90,8 +99,7 @@ def validate_template(key: str, subject: str, body: str, current: dict) -> None:
         raise fail(422, str(error), "INVALID_TEMPLATE") from None
     unknown = sorted(used - allowed)
     if unknown:
-        raise fail(422, f"Unknown placeholders: {', '.join('{' + name + '}' for name in unknown)}.", "INVALID_TEMPLATE",
-                   allowed=sorted(allowed))
+        raise fail(422, f"Unknown placeholders: {', '.join('{' + name + '}' for name in unknown)}.", "INVALID_TEMPLATE", allowed=sorted(allowed))
     missing = sorted(required - used)
     if missing:
         raise fail(422, f"Required placeholders missing: {', '.join('{' + name + '}' for name in missing)}.", "INVALID_TEMPLATE")
@@ -102,11 +110,20 @@ def validate_template(key: str, subject: str, body: str, current: dict) -> None:
 async def update_template(db: Executor, actor: dict, key: str, *, name: str | None, subject: str, body: str) -> dict:
     current = await get_template(db, key, lock=True)
     validate_template(key, subject, body, current)
-    await execute(db, """UPDATE email_templates SET name = :name, subject = :subject, body_text = :body, updated_at = NOW(),
+    await execute(
+        db,
+        """UPDATE email_templates SET name = :name, subject = :subject, body_text = :body, updated_at = NOW(),
                            updated_by = :actor WHERE key = :key""",
-                  {"name": name or current["name"], "subject": subject, "body": body, "actor": actor["id"], "key": key})
-    await audit(db, actor["id"], "email.template_updated", "email-template", key,
-                {"subjectChanged": subject != current["subject"], "bodyChanged": body != current["body_text"]})
+        {"name": name or current["name"], "subject": subject, "body": body, "actor": actor["id"], "key": key},
+    )
+    await audit(
+        db,
+        actor["id"],
+        "email.template_updated",
+        "email-template",
+        key,
+        {"subjectChanged": subject != current["subject"], "bodyChanged": body != current["body_text"]},
+    )
     return template_dto(await get_template(db, key))
 
 
@@ -116,10 +133,20 @@ def preview(subject: str, body: str, context: dict) -> dict:
 
 
 def outbox_dto(row: dict, include_body: bool = False) -> dict:
-    data = {"id": row["id"], "template_key": row["template_key"], "to_address": row["to_address"], "recipient_id": row["recipient_id"],
-            "subject": row["subject"], "status": row["status"], "attempts": row["attempts"], "last_error": row["last_error"],
-            "next_attempt_at": iso(row["next_attempt_at"]), "created_at": iso(row["created_at"]), "sent_at": iso(row["sent_at"]),
-            "created_by": row["created_by"]}
+    data = {
+        "id": row["id"],
+        "template_key": row["template_key"],
+        "to_address": row["to_address"],
+        "recipient_id": row["recipient_id"],
+        "subject": row["subject"],
+        "status": row["status"],
+        "attempts": row["attempts"],
+        "last_error": row["last_error"],
+        "next_attempt_at": iso(row["next_attempt_at"]),
+        "created_at": iso(row["created_at"]),
+        "sent_at": iso(row["sent_at"]),
+        "created_by": row["created_by"],
+    }
     if include_body:
         redacted = row["template_key"] in SENSITIVE_TEMPLATES
         data["body_text"] = None if redacted else row["body_text"]
@@ -127,8 +154,9 @@ def outbox_dto(row: dict, include_body: bool = False) -> dict:
     return data
 
 
-async def list_outbox(db: Executor, params: PageParams, *, status: str | None, template_key: str | None, q: str | None,
-                      start: datetime | None, end: datetime | None) -> tuple[list[dict], int]:
+async def list_outbox(
+    db: Executor, params: PageParams, *, status: str | None, template_key: str | None, q: str | None, start: datetime | None, end: datetime | None
+) -> tuple[list[dict], int]:
     where, values = [], {}
     if status:
         where.append("o.status = :status")
@@ -147,8 +175,11 @@ async def list_outbox(db: Executor, params: PageParams, *, status: str | None, t
         values["end"] = end
     clause = (" WHERE " + " AND ".join(where)) if where else ""
     total = await scalar(db, f"SELECT count(*) FROM email_outbox o{clause}", values)
-    found = await rows(db, f"SELECT o.* FROM email_outbox o{clause} ORDER BY o.created_at DESC, o.id DESC LIMIT :limit OFFSET :offset",
-                       {**values, "limit": params.page_size, "offset": params.offset})
+    found = await rows(
+        db,
+        f"SELECT o.* FROM email_outbox o{clause} ORDER BY o.created_at DESC, o.id DESC LIMIT :limit OFFSET :offset",
+        {**values, "limit": params.page_size, "offset": params.offset},
+    )
     return [outbox_dto(row) for row in found], int(total or 0)
 
 
@@ -175,8 +206,12 @@ async def retry(db: Executor, actor: dict, message_id: str) -> dict:
 
 
 async def cancel(db: Executor, actor: dict, message_id: str) -> dict:
-    row = await one(db, """UPDATE email_outbox SET status = 'cancelled' WHERE id = :id AND status IN ('queued', 'held', 'failed')
-                          RETURNING id""", {"id": message_id})
+    row = await one(
+        db,
+        """UPDATE email_outbox SET status = 'cancelled' WHERE id = :id AND status IN ('queued', 'held', 'failed')
+                          RETURNING id""",
+        {"id": message_id},
+    )
     if not row:
         await get_message(db, message_id)
         raise fail(409, "Only queued, held or failed emails can be cancelled.", "EMAIL_NOT_CANCELLABLE")
@@ -186,8 +221,12 @@ async def cancel(db: Executor, actor: dict, message_id: str) -> dict:
 
 async def summary(db: Executor) -> dict:
     counts = {row["status"]: row["count"] for row in await rows(db, "SELECT status, count(*)::int AS count FROM email_outbox GROUP BY status")}
-    return {"transport": email.transport(), "delivery_enabled": email.transport() == "smtp",
-            "counts": {status: counts.get(status, 0) for status in STATUSES}, "smtp": smtp_status()}
+    return {
+        "transport": email.transport(),
+        "delivery_enabled": email.transport() == "smtp",
+        "counts": {status: counts.get(status, 0) for status in STATUSES},
+        "smtp": smtp_status(),
+    }
 
 
 def smtp_status() -> dict:
@@ -195,14 +234,22 @@ def smtp_status() -> dict:
     missing = [name for name, value in (("SMTP_HOST", settings.smtp_host), ("SMTP_FROM", settings.smtp_from)) if not value]
     if not settings.email_delivery_enabled:
         missing.append("EMAIL_DELIVERY_ENABLED")
-    return {"host": settings.smtp_host, "port": settings.smtp_port, "starttls": settings.smtp_starttls, "from": settings.smtp_from,
-            "authentication": bool(settings.smtp_username), "delivery_enabled_flag": settings.email_delivery_enabled,
-            "missing": missing, "environment": settings.app_env}
+    return {
+        "host": settings.smtp_host,
+        "port": settings.smtp_port,
+        "starttls": settings.smtp_starttls,
+        "from": settings.smtp_from,
+        "authentication": bool(settings.smtp_username),
+        "delivery_enabled_flag": settings.email_delivery_enabled,
+        "missing": missing,
+        "environment": settings.app_env,
+    }
 
 
 async def send_test(db: Executor, actor: dict, to_address: str) -> dict:
-    message_id = await email.enqueue(db, "system.test", to_address, {"name": actor.get("name") or "", "transport": email.transport()},
-                                     created_by=actor["id"])
+    message_id = await email.enqueue(
+        db, "system.test", to_address, {"name": actor.get("name") or "", "transport": email.transport()}, created_by=actor["id"]
+    )
     if not message_id:
         raise fail(409, "The system.test template is missing. Run the database migrations.", "TEMPLATE_MISSING")
     await audit(db, actor["id"], "email.test_queued", "email", message_id, {"transport": email.transport()})
@@ -225,13 +272,21 @@ async def bulk(db: Executor, actor: dict, action: str, ids: list[str]) -> dict:
 
 
 def delivery_dto(row: dict) -> dict:
-    return {"id": row["id"], "outbox_id": row["outbox_id"], "from_status": row["from_status"], "to_status": row["to_status"],
-            "attempts": row["attempts"], "error": row["error"], "created_at": iso(row["created_at"]),
-            **({"to_address": row["to_address"], "template_key": row["template_key"], "subject": row["subject"]} if "to_address" in row else {})}
+    return {
+        "id": row["id"],
+        "outbox_id": row["outbox_id"],
+        "from_status": row["from_status"],
+        "to_status": row["to_status"],
+        "attempts": row["attempts"],
+        "error": row["error"],
+        "created_at": iso(row["created_at"]),
+        **({"to_address": row["to_address"], "template_key": row["template_key"], "subject": row["subject"]} if "to_address" in row else {}),
+    }
 
 
-async def delivery_log(db: Executor, params: PageParams, *, outbox_id: str | None, to_status: str | None,
-                       start: datetime | None, end: datetime | None) -> tuple[list[dict], int]:
+async def delivery_log(
+    db: Executor, params: PageParams, *, outbox_id: str | None, to_status: str | None, start: datetime | None, end: datetime | None
+) -> tuple[list[dict], int]:
     where, values = [], {}
     if outbox_id:
         where.append("e.outbox_id = :outbox_id")

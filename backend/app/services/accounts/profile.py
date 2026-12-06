@@ -16,18 +16,44 @@ from app.services.accounts.users import parse_preferences
 from app.services.system.common import iso
 
 PROTECTED_FIELDS = {
-    "id", "member_id", "memberId", "academic_roll_number", "academicRollNumber", "register_number", "registerNumber",
-    "roll_number", "rollNumber", "name", "official_name", "officialName", "email", "department", "academic_year",
-    "academicYear", "batch", "section", "group", "team", "status", "role", "role_key", "roleKey", "permissions",
-    "must_change_password", "mustChangePassword", "avatar_file_id", "avatar_url", "created_at", "updated_at",
+    "id",
+    "member_id",
+    "memberId",
+    "academic_roll_number",
+    "academicRollNumber",
+    "register_number",
+    "registerNumber",
+    "roll_number",
+    "rollNumber",
+    "name",
+    "official_name",
+    "officialName",
+    "email",
+    "department",
+    "academic_year",
+    "academicYear",
+    "batch",
+    "section",
+    "group",
+    "team",
+    "status",
+    "role",
+    "role_key",
+    "roleKey",
+    "permissions",
+    "must_change_password",
+    "mustChangePassword",
+    "avatar_file_id",
+    "avatar_url",
+    "created_at",
+    "updated_at",
 }
 PROFILE_HOSTS = {
     "github_url": ({"github.com", "www.github.com"}, "GitHub"),
     "linkedin_url": ({"linkedin.com", "www.linkedin.com", "in.linkedin.com"}, "LinkedIn"),
     "hackerrank_url": ({"hackerrank.com", "www.hackerrank.com"}, "HackerRank"),
 }
-DEFAULT_PREFERENCES = {"theme": "system", "reduced_motion": False,
-                       "notifications": {"email_announcements": True, "community_activity": True}}
+DEFAULT_PREFERENCES = {"theme": "system", "reduced_motion": False, "notifications": {"email_announcements": True, "community_activity": True}}
 
 
 def _profile_url(field: str, value: str | None) -> str | None:
@@ -36,8 +62,15 @@ def _profile_url(field: str, value: str | None) -> str | None:
         return None
     hosts, label = PROFILE_HOSTS[field]
     parts = urlsplit(value)
-    if (parts.scheme != "https" or (parts.hostname or "").lower() not in hosts or parts.username or parts.password
-            or parts.port not in (None, 443) or len(value) > 500 or any(ch.isspace() for ch in value)):
+    if (
+        parts.scheme != "https"
+        or (parts.hostname or "").lower() not in hosts
+        or parts.username
+        or parts.password
+        or parts.port not in (None, 443)
+        or len(value) > 500
+        or any(ch.isspace() for ch in value)
+    ):
         raise ValueError(f"Enter a valid HTTPS {label} profile URL.")
     return value
 
@@ -110,8 +143,10 @@ async def get_profile(db: Executor, user_id: str) -> dict:
            FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id WHERE u.id = :id""",
         {"id": user_id},
     )
-    skills = [r["skill_name"] for r in await rows(
-        db, "SELECT skill_name FROM profile_skills WHERE user_id = :id ORDER BY sort_order, skill_name", {"id": user_id})]
+    skills = [
+        r["skill_name"]
+        for r in await rows(db, "SELECT skill_name FROM profile_skills WHERE user_id = :id ORDER BY sort_order, skill_name", {"id": user_id})
+    ]
     is_student = row["role"] == "student"
     return {
         "identity": {
@@ -138,8 +173,20 @@ async def get_profile(db: Executor, user_id: str) -> dict:
             "skills": skills,
         },
         "editable_fields": sorted(ProfileUpdate.model_fields) if is_student else [],
-        "protected_fields": ["member_id", "academic_roll_number", "name", "email", "department", "academic_year", "batch",
-                             "section", "group", "status", "role", "permissions"],
+        "protected_fields": [
+            "member_id",
+            "academic_roll_number",
+            "name",
+            "email",
+            "department",
+            "academic_year",
+            "batch",
+            "section",
+            "group",
+            "status",
+            "role",
+            "permissions",
+        ],
         "avatar_url": f"/api/v1/me/avatar?v={row['avatar_file_id'][:8]}" if row["avatar_file_id"] else None,
         "preferences": effective_preferences(row["preferences"]),
         "updated_at": iso(row["profile_updated_at"]),
@@ -161,8 +208,11 @@ async def update_profile(db: Executor, user: dict, data: ProfileUpdate) -> None:
     if "skills" in changes and changes["skills"] is not None:
         await execute(db, "DELETE FROM profile_skills WHERE user_id = :id", {"id": user["id"]})
         if changes["skills"]:
-            await execute(db, "INSERT INTO profile_skills (user_id, skill_name, sort_order) VALUES (:id, :skill, :sort)",
-                          [{"id": user["id"], "skill": skill, "sort": index} for index, skill in enumerate(changes["skills"])])
+            await execute(
+                db,
+                "INSERT INTO profile_skills (user_id, skill_name, sort_order) VALUES (:id, :skill, :sort)",
+                [{"id": user["id"], "skill": skill, "sort": index} for index, skill in enumerate(changes["skills"])],
+            )
         await execute(db, "UPDATE student_profiles SET updated_at = NOW() WHERE user_id = :id", {"id": user["id"]})
     await audit(db, user["id"], "profile.updated", "student-profile", user["id"], {"fields": sorted(changes)})
 
@@ -174,6 +224,5 @@ async def update_preferences(db: Executor, user_id: str, data: PreferencesUpdate
     if "notifications" in changes:
         stored["notifications"] = {**(stored.get("notifications") or {}), **changes.pop("notifications")}
     stored.update(changes)
-    await execute(db, "UPDATE users SET preferences = CAST(:p AS jsonb), updated_at = NOW() WHERE id = :id",
-                  {"p": as_json(stored), "id": user_id})
+    await execute(db, "UPDATE users SET preferences = CAST(:p AS jsonb), updated_at = NOW() WHERE id = :id", {"p": as_json(stored), "id": user_id})
     return effective_preferences(stored)

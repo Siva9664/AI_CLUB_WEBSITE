@@ -3,8 +3,17 @@ import io
 
 from openpyxl import load_workbook
 
-STUDENT = {"member_id": "AIC-2024-001", "academic_roll_number": "714024104001", "name": "Kavya Raman", "email": "kavya@example.test",
-           "department": "AI&DS", "academic_year": 2, "batch": "2024-2028", "section": "A", "group": "Vision"}
+STUDENT = {
+    "member_id": "AIC-2024-001",
+    "academic_roll_number": "714024104001",
+    "name": "Kavya Raman",
+    "email": "kavya@example.test",
+    "department": "AI&DS",
+    "academic_year": 2,
+    "batch": "2024-2028",
+    "section": "A",
+    "group": "Vision",
+}
 
 
 async def test_create_student_returns_temporary_password_once(signed_in, sql, client):
@@ -26,8 +35,12 @@ async def test_create_student_returns_temporary_password_once(signed_in, sql, cl
 async def test_unique_member_id_and_register_number_case_insensitive(signed_in, make_user):
     admin, _, _ = await signed_in("administrator")
     make_user("student", member_id="AIC-X1", roll_number="REG-ABC1")
-    for change, field in (({"member_id": "aic-x1"}, "member_id"), ({"academic_roll_number": "reg-abc1"}, "academic_roll_number"),
-                          ({"academic_roll_number": "AIC-X1"}, "academic_roll_number"), ({"member_id": "REG-ABC1"}, "member_id")):
+    for change, field in (
+        ({"member_id": "aic-x1"}, "member_id"),
+        ({"academic_roll_number": "reg-abc1"}, "academic_roll_number"),
+        ({"academic_roll_number": "AIC-X1"}, "academic_roll_number"),
+        ({"member_id": "REG-ABC1"}, "member_id"),
+    ):
         response = await admin.post("/api/v1/admin/students", json={**STUDENT, **change})
         assert response.status_code == 409, (change, response.text)
         assert field in response.json()["fields"]
@@ -35,16 +48,22 @@ async def test_unique_member_id_and_register_number_case_insensitive(signed_in, 
 
 async def test_student_validation(signed_in):
     admin, _, _ = await signed_in("administrator")
-    for change in ({"email": "not-an-email"}, {"member_id": "has space"}, {"academic_year": 9}, {"academic_roll_number": ""},
-                   {"unknown": 1}):
+    for change in ({"email": "not-an-email"}, {"member_id": "has space"}, {"academic_year": 9}, {"academic_roll_number": ""}, {"unknown": 1}):
         assert (await admin.post("/api/v1/admin/students", json={**STUDENT, **change})).status_code == 422, change
 
 
 async def test_list_filters_and_pagination(signed_in, make_user):
     admin, _, _ = await signed_in("administrator")
     for index in range(6):
-        make_user("student", member_id=f"S-{index}", name=f"Student {index}", department="CSE" if index % 2 else "AI&DS",
-                  academic_year=1 + index % 3, section="B" if index < 3 else "C", roll_number=f"R-{index:03d}")
+        make_user(
+            "student",
+            member_id=f"S-{index}",
+            name=f"Student {index}",
+            department="CSE" if index % 2 else "AI&DS",
+            academic_year=1 + index % 3,
+            section="B" if index < 3 else "C",
+            roll_number=f"R-{index:03d}",
+        )
     make_user("student", member_id="S-SUSP", status="suspended", department="CSE")
     listing = (await admin.get("/api/v1/admin/students", params={"page_size": 4})).json()
     assert listing["total"] == 7 and len(listing["items"]) == 4
@@ -63,8 +82,10 @@ async def test_list_filters_and_pagination(signed_in, make_user):
 async def test_update_suspend_reset_and_delete_student(signed_in, sql, client):
     admin, _, _ = await signed_in("administrator")
     student_client, student, old = await signed_in("student", member_id="AIC-U1", roll_number="RU-0001")
-    updated = await admin.patch(f"/api/v1/admin/students/{student['id']}",
-                                json={"department": "CSE", "academic_year": 3, "group": "Robotics", "academic_roll_number": "RU-0002"})
+    updated = await admin.patch(
+        f"/api/v1/admin/students/{student['id']}",
+        json={"department": "CSE", "academic_year": 3, "group": "Robotics", "academic_roll_number": "RU-0002"},
+    )
     assert updated.status_code == 200, updated.text
     assert updated.json()["student"]["group"] == "Robotics" and updated.json()["student"]["academic_roll_number"] == "RU-0002"
     assert (await admin.post(f"/api/v1/admin/students/{student['id']}/suspend")).json()["student"]["status"] == "suspended"
@@ -95,7 +116,7 @@ async def test_student_endpoints_cannot_touch_staff(signed_in, make_user):
 
 async def test_export_csv_and_xlsx_neutralise_formulas(signed_in, make_user):
     admin, _, _ = await signed_in("administrator")
-    make_user("student", member_id="AIC-E1", name="=HYPERLINK(\"x\")", roll_number="714000000001", department="CSE")
+    make_user("student", member_id="AIC-E1", name='=HYPERLINK("x")', roll_number="714000000001", department="CSE")
     make_user("student", member_id="AIC-E2", name="Plain Name", roll_number="714000000002", department="ECE")
     response = await admin.get("/api/v1/admin/students/export", params={"format": "csv", "department": "CSE"})
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")

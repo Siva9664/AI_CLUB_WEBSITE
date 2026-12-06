@@ -62,8 +62,12 @@ async def mark_read(db: Executor, user_id: str, event_id: str) -> bool:
     visible = await one(db, f"SELECT n.id FROM notification_events n WHERE n.id = :id AND {VISIBLE}", {"id": event_id, "uid": user_id})
     if not visible:
         return False
-    await execute(db, """INSERT INTO notification_reads (user_id, event_id) VALUES (:uid, :id)
-                         ON CONFLICT (user_id, event_id) DO NOTHING""", {"uid": user_id, "id": event_id})
+    await execute(
+        db,
+        """INSERT INTO notification_reads (user_id, event_id) VALUES (:uid, :id)
+                         ON CONFLICT (user_id, event_id) DO NOTHING""",
+        {"uid": user_id, "id": event_id},
+    )
     return True
 
 

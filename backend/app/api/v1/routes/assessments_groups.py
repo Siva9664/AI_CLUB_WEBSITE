@@ -19,16 +19,23 @@ manage = require_permission("assessments:manage")
 
 
 def _view(row: dict) -> dict:
-    return {"id": row["id"], "name": row["name"], "description": row["description"], "batch": row["batch"],
-            "student_ids": list(row["student_ids"] or []), "member_count": len(row["student_ids"] or []),
-            "created_at": iso(row["created_at"])}
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "description": row["description"],
+        "batch": row["batch"],
+        "student_ids": list(row["student_ids"] or []),
+        "member_count": len(row["student_ids"] or []),
+        "created_at": iso(row["created_at"]),
+    }
 
 
 async def _members(db: AsyncSession, group_id: str, student_ids: list[str]) -> None:
     await execute(db, "DELETE FROM assessment_group_members WHERE group_id = :g", {"g": group_id})
     if student_ids:
-        await execute(db, "INSERT INTO assessment_group_members (group_id, student_id) VALUES (:g, :s)",
-                      [{"g": group_id, "s": sid} for sid in student_ids])
+        await execute(
+            db, "INSERT INTO assessment_group_members (group_id, student_id) VALUES (:g, :s)", [{"g": group_id, "s": sid} for sid in student_ids]
+        )
 
 
 @router.get("")
@@ -42,10 +49,12 @@ async def create_group(body: GroupIn, user: dict = Depends(manage), db: AsyncSes
     members = await resolve_members(db, body)
     group_id = new_id()
     try:
-        await execute(db, """INSERT INTO assessment_student_groups (id, name, batch, description, created_by, created_at)
+        await execute(
+            db,
+            """INSERT INTO assessment_student_groups (id, name, batch, description, created_by, created_at)
                              VALUES (:id, :name, :batch, :description, :actor, :at)""",
-                      {"id": group_id, "name": body.name, "batch": body.batch, "description": body.description,
-                       "actor": user["id"], "at": clock.now()})
+            {"id": group_id, "name": body.name, "batch": body.batch, "description": body.description, "actor": user["id"], "at": clock.now()},
+        )
     except IntegrityError as error:
         await db.rollback()
         raise problem(409, "A group with this name already exists.", "DUPLICATE_GROUP") from error
@@ -69,8 +78,11 @@ async def update_group(group_id: str, body: GroupIn, user: dict = Depends(manage
         raise problem(404, "Group not found.", "NOT_FOUND")
     members = await resolve_members(db, body)
     try:
-        await execute(db, "UPDATE assessment_student_groups SET name = :name, batch = :batch, description = :description WHERE id = :id",
-                      {"name": body.name, "batch": body.batch, "description": body.description, "id": group_id})
+        await execute(
+            db,
+            "UPDATE assessment_student_groups SET name = :name, batch = :batch, description = :description WHERE id = :id",
+            {"name": body.name, "batch": body.batch, "description": body.description, "id": group_id},
+        )
     except IntegrityError as error:
         await db.rollback()
         raise problem(409, "A group with this name already exists.", "DUPLICATE_GROUP") from error

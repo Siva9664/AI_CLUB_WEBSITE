@@ -25,6 +25,7 @@ def login_as(make_user):
         user, password = make_user(role_key, **kwargs)
         await client.login(user["member_id"], password)
         return user
+
     return run
 
 

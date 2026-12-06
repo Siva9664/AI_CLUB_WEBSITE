@@ -206,8 +206,12 @@ def _seed_site_profile_draft() -> None:
                 values[key] = value
         draft: dict = {}
         contact = {}
-        for source, target in (("contact.email", "email"), ("contact.phone", "phone"), ("contact.address", "address"),
-                               ("contact.availability", "office_hours")):
+        for source, target in (
+            ("contact.email", "email"),
+            ("contact.phone", "phone"),
+            ("contact.address", "address"),
+            ("contact.availability", "office_hours"),
+        ):
             if isinstance(values.get(source), str) and values[source].strip():
                 contact[target] = values[source].strip()[:500]
         if contact:

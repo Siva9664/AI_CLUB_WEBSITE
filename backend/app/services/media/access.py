@@ -20,20 +20,26 @@ from app.services.content.common import (
 )
 
 ADMIN_MEDIA_PERMISSIONS = (
-    "media:manage", "content:site", "content:about", "content:events", "content:projects", "content:gallery",
-    "content:news", "awards:verify",
+    "media:manage",
+    "content:site",
+    "content:about",
+    "content:events",
+    "content:projects",
+    "content:gallery",
+    "content:news",
+    "awards:verify",
 )
 
 
 def public_reference_sql(ref: str) -> str:
     return f"""(
       EXISTS (SELECT 1 FROM gallery_items g LEFT JOIN gallery_albums a ON a.id = g.album_id
-              WHERE (g.file_id = {ref} OR g.thumbnail_file_id = {ref}) AND {gallery_item_visible('g', 'a', 'public')})
-      OR EXISTS (SELECT 1 FROM gallery_albums a WHERE a.cover_file_id = {ref} AND {album_visible('a', 'public')})
-      OR EXISTS (SELECT 1 FROM achievements x WHERE x.file_id = {ref} AND {achievement_public('x')})
-      OR EXISTS (SELECT 1 FROM cms_people p WHERE p.photo_file_id = {ref} AND {live('p')})
-      OR EXISTS (SELECT 1 FROM cms_projects p WHERE p.image_file_id = {ref} AND {live('p')})
-      OR EXISTS (SELECT 1 FROM cms_events e WHERE e.image_file_id = {ref} AND {live('e')})
+              WHERE (g.file_id = {ref} OR g.thumbnail_file_id = {ref}) AND {gallery_item_visible("g", "a", "public")})
+      OR EXISTS (SELECT 1 FROM gallery_albums a WHERE a.cover_file_id = {ref} AND {album_visible("a", "public")})
+      OR EXISTS (SELECT 1 FROM achievements x WHERE x.file_id = {ref} AND {achievement_public("x")})
+      OR EXISTS (SELECT 1 FROM cms_people p WHERE p.photo_file_id = {ref} AND {live("p")})
+      OR EXISTS (SELECT 1 FROM cms_projects p WHERE p.image_file_id = {ref} AND {live("p")})
+      OR EXISTS (SELECT 1 FROM cms_events e WHERE e.image_file_id = {ref} AND {live("e")})
       OR EXISTS (SELECT 1 FROM cms_site_profile s WHERE s.published->>'logo_file_id' = {ref})
       OR EXISTS (SELECT 1 FROM guests gu WHERE gu.photo_file_id = {ref} AND gu.status = 'published' AND gu.is_public = TRUE)
     )"""
@@ -43,9 +49,9 @@ def student_reference_sql(ref: str) -> str:
     linked = "EXISTS (SELECT 1 FROM achievement_students own WHERE own.achievement_id = x.id AND own.student_id = :user_id)"
     return f"""(
       EXISTS (SELECT 1 FROM gallery_items g LEFT JOIN gallery_albums a ON a.id = g.album_id
-              WHERE (g.file_id = {ref} OR g.thumbnail_file_id = {ref}) AND {gallery_item_visible('g', 'a', 'students')})
-      OR EXISTS (SELECT 1 FROM gallery_albums a WHERE a.cover_file_id = {ref} AND {album_visible('a', 'students')})
-      OR EXISTS (SELECT 1 FROM achievements x WHERE x.file_id = {ref} AND {achievement_student('x')})
+              WHERE (g.file_id = {ref} OR g.thumbnail_file_id = {ref}) AND {gallery_item_visible("g", "a", "students")})
+      OR EXISTS (SELECT 1 FROM gallery_albums a WHERE a.cover_file_id = {ref} AND {album_visible("a", "students")})
+      OR EXISTS (SELECT 1 FROM achievements x WHERE x.file_id = {ref} AND {achievement_student("x")})
       OR EXISTS (SELECT 1 FROM achievements x WHERE x.certificate_file_id = {ref} AND x.status = 'published' AND {linked})
     )"""
 
@@ -69,7 +75,7 @@ async def sync_public_flags(db: Executor, file_ids: Iterable[str | None]) -> Non
         return
     await execute(
         db,
-        f"""UPDATE files f SET is_public = {public_reference_sql('f.id')}, updated_at = NOW()
+        f"""UPDATE files f SET is_public = {public_reference_sql("f.id")}, updated_at = NOW()
             WHERE f.id = ANY(:ids) AND f.purpose = 'cms'""",
         {"ids": ids},
     )

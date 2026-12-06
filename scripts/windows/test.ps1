@@ -30,6 +30,7 @@ Invoke-Entry {
 
     & $gate 'Frontend lint' { Invoke-Native -File npm -Arguments @('--prefix', 'frontend', 'run', 'lint') }
     & $gate 'Backend lint (ruff)' { Invoke-Native -File uv -Arguments @('--directory', 'backend', 'run', 'ruff', 'check', 'app', 'tests', 'alembic') }
+    & $gate 'Backend formatting (ruff format)' { Invoke-Native -File uv -Arguments @('--directory', 'backend', 'run', 'ruff', 'format', '--check', 'app', 'tests', 'alembic') }
     $pytest = @('--directory', 'backend', 'run', 'pytest', '-q')
     if (-not $Slow) { $pytest += @('-m', 'not slow') }
     & $gate 'Backend tests (pytest, native PostgreSQL)' { Invoke-Native -File uv -Arguments $pytest }

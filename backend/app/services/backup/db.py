@@ -44,8 +44,15 @@ def clean_error(value: object) -> str:
     return CREDENTIALS_RE.sub("://***@", str(value)).strip()[:1000]
 
 
-def audit_sync(conn: psycopg.Connection, actor_id: str | None, action: str, entity_type: str, entity_id: str | None = None,
-               details: dict[str, Any] | None = None, status: str = "success") -> None:
+def audit_sync(
+    conn: psycopg.Connection,
+    actor_id: str | None,
+    action: str,
+    entity_type: str,
+    entity_id: str | None = None,
+    details: dict[str, Any] | None = None,
+    status: str = "success",
+) -> None:
     """Append an activity log row on ``conn`` (never raises into the caller's job)."""
     safe = {k: ("[redacted]" if k.lower() in SENSITIVE_KEYS else v) for k, v in (details or {}).items()}
     try:

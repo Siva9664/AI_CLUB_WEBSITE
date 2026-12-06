@@ -66,18 +66,27 @@ def _student_item(row: dict, now: datetime) -> dict:
     state = attempts.availability(row, now)
     can_start = state == "open" and (row["active_id"] is not None or int(row["attempts_used"]) < int(row["attempt_limit"]))
     return {
-        "id": row["id"], "title": row["title"], "description": row["description"], "category": row["category"],
-        "opens_at": iso(row["start_at"]), "closes_at": iso(row["end_at"]), "duration_minutes": row["duration_minutes"],
-        "question_count": row["question_count"], "attempt_limit": row["attempt_limit"],
-        "attempts_used": int(row["attempts_used"]), "availability": state, "active_attempt_id": row["active_id"],
-        "latest_attempt_id": row["latest_id"], "latest_attempt_status": row["latest_status"], "can_start": can_start,
+        "id": row["id"],
+        "title": row["title"],
+        "description": row["description"],
+        "category": row["category"],
+        "opens_at": iso(row["start_at"]),
+        "closes_at": iso(row["end_at"]),
+        "duration_minutes": row["duration_minutes"],
+        "question_count": row["question_count"],
+        "attempt_limit": row["attempt_limit"],
+        "attempts_used": int(row["attempts_used"]),
+        "availability": state,
+        "active_attempt_id": row["active_id"],
+        "latest_attempt_id": row["latest_id"],
+        "latest_attempt_status": row["latest_status"],
+        "can_start": can_start,
     }
 
 
 async def student_list(db: AsyncSession, student_id: str) -> list[dict]:
     await attempts.settle_due(db, student_id=student_id)
-    found = await rows(db, STUDENT_LIST_SQL + ELIGIBLE_SQL + " ORDER BY a.start_at DESC NULLS LAST, a.id",
-                       {"student_id": student_id})
+    found = await rows(db, STUDENT_LIST_SQL + ELIGIBLE_SQL + " ORDER BY a.start_at DESC NULLS LAST, a.id", {"student_id": student_id})
     now = clock.now()
     return [_student_item(row, now) for row in found]
 
@@ -86,16 +95,17 @@ async def student_summary(db: AsyncSession, student_id: str) -> dict:
     found = await rows(db, STUDENT_LIST_SQL + ELIGIBLE_SQL + " ORDER BY a.start_at NULLS LAST, a.id", {"student_id": student_id})
     now = clock.now()
     items = [_student_item(row, now) for row in found]
-    upcoming = [{key: item[key] for key in ("id", "title", "opens_at", "closes_at", "duration_minutes", "availability",
-                                            "can_start", "active_attempt_id")}
-                for item in items if item["availability"] in ("upcoming", "open")]
+    upcoming = [
+        {key: item[key] for key in ("id", "title", "opens_at", "closes_at", "duration_minutes", "availability", "can_start", "active_attempt_id")}
+        for item in items
+        if item["availability"] in ("upcoming", "open")
+    ]
     return {"has_eligible": bool(items), "upcoming": upcoming}
 
 
 async def student_detail(db: AsyncSession, student_id: str, assessment_id: str) -> dict:
     await attempts.settle_due(db, student_id=student_id, assessment_id=assessment_id)
-    row = await one(db, STUDENT_LIST_SQL + ELIGIBLE_SQL + " AND a.id = :assessment_id",
-                    {"student_id": student_id, "assessment_id": assessment_id})
+    row = await one(db, STUDENT_LIST_SQL + ELIGIBLE_SQL + " AND a.id = :assessment_id", {"student_id": student_id, "assessment_id": assessment_id})
     if not row:
         raise problem(404, "Assessment not found.", "NOT_FOUND")
     now = clock.now()
@@ -103,13 +113,24 @@ async def student_detail(db: AsyncSession, student_id: str, assessment_id: str) 
     item["instructions"] = row["instructions"]
     item["server_now"] = iso(now)
     item["deadline_if_started_now"] = iso(attempts.deadline_for(row, now)) if item["availability"] == "open" else None
-    history = await rows(db, """SELECT id, attempt_number, status, started_at, expires_at, submitted_at, submission_reason
+    history = await rows(
+        db,
+        """SELECT id, attempt_number, status, started_at, expires_at, submitted_at, submission_reason
                                 FROM assessment_attempts WHERE assessment_id = :a AND student_id = :s ORDER BY attempt_number""",
-                         {"a": assessment_id, "s": student_id})
-    item["attempts"] = [{"id": h["id"], "attempt_number": h["attempt_number"], "status": h["status"],
-                         "started_at": iso(h["started_at"]), "deadline": iso(h["expires_at"]),
-                         "submitted_at": iso(h["submitted_at"]),
-                         "submission_reason": h["submission_reason"] if h["status"] == "submitted" else None} for h in history]
+        {"a": assessment_id, "s": student_id},
+    )
+    item["attempts"] = [
+        {
+            "id": h["id"],
+            "attempt_number": h["attempt_number"],
+            "status": h["status"],
+            "started_at": iso(h["started_at"]),
+            "deadline": iso(h["expires_at"]),
+            "submitted_at": iso(h["submitted_at"]),
+            "submission_reason": h["submission_reason"] if h["status"] == "submitted" else None,
+        }
+        for h in history
+    ]
     return item
 
 
@@ -124,8 +145,14 @@ async def student_result(db: AsyncSession, attempt_id: str, student_id: str) -> 
            FROM assessment_attempts t JOIN assessments a ON a.id = t.assessment_id WHERE t.id = :id""",
         {"id": attempt_id},
     )
-    if (row and row["marks_visible"] and row["results_published_at"] is not None and row["status"] == "submitted"
-            and row["evaluation_completed_at"] is not None and row["obtained_marks"] is not None):
+    if (
+        row
+        and row["marks_visible"]
+        and row["results_published_at"] is not None
+        and row["status"] == "submitted"
+        and row["evaluation_completed_at"] is not None
+        and row["obtained_marks"] is not None
+    ):
         return {"visible": True, "obtained": num(row["obtained_marks"]), "max": num(row["max_marks"])}
     return {"visible": False}
 
@@ -147,23 +174,35 @@ LEFT JOIN student_profiles p ON p.user_id = u.id
 
 def _attempt_summary(row: dict, assessment: dict) -> dict:
     return {
-        "id": row["id"], "student": {"id": row["student_id"], "name": row["name"], "member_id": row["member_id"],
-                                     "register_number": row["register_number"], "department": row["department"],
-                                     "academic_year": row["academic_year"], "batch": row["batch"], "section": row["section"]},
-        "attempt_number": row["attempt_number"], "status": row["status"],
+        "id": row["id"],
+        "student": {
+            "id": row["student_id"],
+            "name": row["name"],
+            "member_id": row["member_id"],
+            "register_number": row["register_number"],
+            "department": row["department"],
+            "academic_year": row["academic_year"],
+            "batch": row["batch"],
+            "section": row["section"],
+        },
+        "attempt_number": row["attempt_number"],
+        "status": row["status"],
         "submission_reason": row["submission_reason"] if row["status"] == "submitted" else None,
-        "started_at": iso(row["started_at"]), "deadline": iso(row["expires_at"]), "submitted_at": iso(row["submitted_at"]),
-        "answered_count": int(row["answered_count"] or 0), "question_count": int(row["question_total"] or 0),
+        "started_at": iso(row["started_at"]),
+        "deadline": iso(row["expires_at"]),
+        "submitted_at": iso(row["submitted_at"]),
+        "answered_count": int(row["answered_count"] or 0),
+        "question_count": int(row["question_total"] or 0),
         "pending_questions": int(row["pending_questions"] or 0) if row["status"] == "submitted" else None,
-        "event_count": int(row["event_count"] or 0), "evaluation_version": row["evaluation_version"],
+        "event_count": int(row["event_count"] or 0),
+        "evaluation_version": row["evaluation_version"],
         **outcome(row, assessment),
     }
 
 
 async def admin_attempts(db: AsyncSession, assessment: dict) -> list[dict]:
     await attempts.settle_due(db, assessment_id=assessment["id"])
-    found = await rows(db, ATTEMPT_LIST_SQL + " WHERE t.assessment_id = :a ORDER BY u.name, u.member_id, t.attempt_number",
-                       {"a": assessment["id"]})
+    found = await rows(db, ATTEMPT_LIST_SQL + " WHERE t.assessment_id = :a ORDER BY u.name, u.member_id, t.attempt_number", {"a": assessment["id"]})
     return [_attempt_summary(row, assessment) for row in found]
 
 
@@ -189,31 +228,58 @@ async def admin_review(db: AsyncSession, attempt_id: str) -> dict:
     questions = []
     for item in served:
         snapshot = from_json(item["snapshot_json"], {})
-        questions.append({
-            "id": item["question_id"], "position": item["position"], "bank_question_id": item["bank_question_id"],
-            "version_id": item["version_id"], "version": snapshot.get("version"), "type": snapshot["type"],
-            "difficulty": snapshot["difficulty"], "prompt": snapshot["prompt"], "options": snapshot.get("options", []),
-            "correct_option_ids": snapshot.get("correct_option_ids", []), "accepted_answers": snapshot.get("accepted_answers", []),
-            "explanation": snapshot.get("explanation", ""), "rubric": snapshot.get("rubric", ""), "coding": snapshot.get("coding"),
-            "marks": num(item["assigned_points"]), "negative_marks": num(item["negative_marks"]),
-            "response": from_json(item["response"], None), "answered": bool(item["answered"]) if row["status"] == "submitted"
-            else item["response"] is not None, "saved_at": iso(item["saved_at"]), "client_seq": item["client_seq"],
-            "seq": item["server_seq"], "flagged": bool(item["flagged_for_review"]),
-            "grade_status": item["grade_status"] if row["status"] == "submitted" else None,
-            "is_correct": item["is_correct"], "awarded_marks": num(item["awarded_marks"]),
-            "grader": {"id": item["graded_by"], "name": item["grader_name"]} if item["graded_by"] else None,
-            "graded_at": iso(item["graded_at"]), "feedback": item["grader_feedback"],
-        })
-    events = await rows(db, """SELECT id, event_type, client_time, detail, created_at FROM assessment_attempt_events
-                               WHERE attempt_id = :id ORDER BY id LIMIT 1000""", {"id": attempt_id})
-    history = await rows(db, """SELECT h.id, h.action, h.version, h.reason, h.before_json, h.after_json, h.created_at,
+        questions.append(
+            {
+                "id": item["question_id"],
+                "position": item["position"],
+                "bank_question_id": item["bank_question_id"],
+                "version_id": item["version_id"],
+                "version": snapshot.get("version"),
+                "type": snapshot["type"],
+                "difficulty": snapshot["difficulty"],
+                "prompt": snapshot["prompt"],
+                "options": snapshot.get("options", []),
+                "correct_option_ids": snapshot.get("correct_option_ids", []),
+                "accepted_answers": snapshot.get("accepted_answers", []),
+                "explanation": snapshot.get("explanation", ""),
+                "rubric": snapshot.get("rubric", ""),
+                "coding": snapshot.get("coding"),
+                "marks": num(item["assigned_points"]),
+                "negative_marks": num(item["negative_marks"]),
+                "response": from_json(item["response"], None),
+                "answered": bool(item["answered"]) if row["status"] == "submitted" else item["response"] is not None,
+                "saved_at": iso(item["saved_at"]),
+                "client_seq": item["client_seq"],
+                "seq": item["server_seq"],
+                "flagged": bool(item["flagged_for_review"]),
+                "grade_status": item["grade_status"] if row["status"] == "submitted" else None,
+                "is_correct": item["is_correct"],
+                "awarded_marks": num(item["awarded_marks"]),
+                "grader": {"id": item["graded_by"], "name": item["grader_name"]} if item["graded_by"] else None,
+                "graded_at": iso(item["graded_at"]),
+                "feedback": item["grader_feedback"],
+            }
+        )
+    events = await rows(
+        db,
+        """SELECT id, event_type, client_time, detail, created_at FROM assessment_attempt_events
+                               WHERE attempt_id = :id ORDER BY id LIMIT 1000""",
+        {"id": attempt_id},
+    )
+    history = await rows(
+        db,
+        """SELECT h.id, h.action, h.version, h.reason, h.before_json, h.after_json, h.created_at,
                                        h.actor_id, u.name AS actor_name
                                 FROM assessment_evaluation_history h LEFT JOIN users u ON u.id = h.actor_id
-                                WHERE h.attempt_id = :id ORDER BY h.id""", {"id": attempt_id})
+                                WHERE h.attempt_id = :id ORDER BY h.id""",
+        {"id": attempt_id},
+    )
     breakdown: dict[str, dict] = {}
     for question in questions:
-        level = breakdown.setdefault(question["difficulty"], {"difficulty": question["difficulty"], "questions": 0, "answered": 0,
-                                                              "correct": 0, "pending": 0, "obtained": 0, "max": 0})
+        level = breakdown.setdefault(
+            question["difficulty"],
+            {"difficulty": question["difficulty"], "questions": 0, "answered": 0, "correct": 0, "pending": 0, "obtained": 0, "max": 0},
+        )
         level["questions"] += 1
         level["answered"] += 1 if question["answered"] else 0
         level["correct"] += 1 if question["is_correct"] else 0
@@ -221,25 +287,49 @@ async def admin_review(db: AsyncSession, attempt_id: str) -> dict:
         level["obtained"] += dec(question["awarded_marks"]) if question["awarded_marks"] is not None else 0
         level["max"] += dec(question["marks"])
     order = {"easy": 0, "medium": 1, "hard": 2}
-    difficulty_breakdown = [{**level, "obtained": num(level["obtained"]), "max": num(level["max"])}
-                            for level in sorted(breakdown.values(), key=lambda item: order.get(item["difficulty"], 9))]
+    difficulty_breakdown = [
+        {**level, "obtained": num(level["obtained"]), "max": num(level["max"])}
+        for level in sorted(breakdown.values(), key=lambda item: order.get(item["difficulty"], 9))
+    ]
     counts: dict[str, int] = {}
     for event in events:
         counts[event["event_type"]] = counts.get(event["event_type"], 0) + 1
     return {
         "attempt": _attempt_summary(row, assessment),
-        "assessment": {"id": assessment["id"], "title": assessment["title"], "max_marks": num(assessment["max_marks"]),
-                       "pass_rule": pass_rule(assessment), "marks_visible": bool(assessment["marks_visible"]),
-                       "results_released": assessment["results_published_at"] is not None},
+        "assessment": {
+            "id": assessment["id"],
+            "title": assessment["title"],
+            "max_marks": num(assessment["max_marks"]),
+            "pass_rule": pass_rule(assessment),
+            "marks_visible": bool(assessment["marks_visible"]),
+            "results_released": assessment["results_published_at"] is not None,
+        },
         "questions": questions,
         "difficulty_breakdown": difficulty_breakdown,
-        "events": [{"id": e["id"], "type": e["event_type"], "client_time": iso(e["client_time"]),
-                    "detail": from_json(e["detail"], {}), "recorded_at": iso(e["created_at"])} for e in events],
+        "events": [
+            {
+                "id": e["id"],
+                "type": e["event_type"],
+                "client_time": iso(e["client_time"]),
+                "detail": from_json(e["detail"], {}),
+                "recorded_at": iso(e["created_at"]),
+            }
+            for e in events
+        ],
         "event_counts": counts,
-        "evaluation_history": [{"id": h["id"], "action": h["action"], "version": h["version"], "reason": h["reason"],
-                                "before": from_json(h["before_json"], {}), "after": from_json(h["after_json"], {}),
-                                "actor": {"id": h["actor_id"], "name": h["actor_name"]}, "at": iso(h["created_at"])}
-                               for h in history],
+        "evaluation_history": [
+            {
+                "id": h["id"],
+                "action": h["action"],
+                "version": h["version"],
+                "reason": h["reason"],
+                "before": from_json(h["before_json"], {}),
+                "after": from_json(h["after_json"], {}),
+                "actor": {"id": h["actor_id"], "name": h["actor_name"]},
+                "at": iso(h["created_at"]),
+            }
+            for h in history
+        ],
     }
 
 
@@ -247,11 +337,14 @@ async def admin_review(db: AsyncSession, attempt_id: str) -> dict:
 
 RECENT_EVENTS = 5
 
+
 async def monitor(db: AsyncSession, assessment: dict) -> dict:
     await attempts.settle_due(db, assessment_id=assessment["id"])
     found = await rows(
         db,
-        """WITH roster AS (""" + roster_sql() + """
+        """WITH roster AS ("""
+        + roster_sql()
+        + """
              UNION
              SELECT u.id, u.name, u.member_id, coalesce(p.academic_roll_number, ''), coalesce(p.department, ''), p.academic_year,
                     coalesce(p.batch, ''), coalesce(p.section, '')
@@ -300,18 +393,34 @@ async def monitor(db: AsyncSession, assessment: dict) -> dict:
         remaining = None
         if status == "in_progress":
             remaining = max(0, int((row["expires_at"] - now).total_seconds()))
-        students.append({
-            "student": {"id": row["student_id"], "name": row["name"], "member_id": row["member_id"],
-                        "register_number": row["register_number"], "department": row["department"],
-                        "academic_year": row["academic_year"], "batch": row["batch"], "section": row["section"]},
-            "status": status, "attempt_id": row["attempt_id"], "attempt_number": row["attempt_number"],
-            "answered": int(row["answered"]), "question_count": int(row["question_total"] or 0),
-            "last_save_at": iso(row["last_save"]), "started_at": iso(row["started_at"]), "deadline": iso(row["expires_at"]),
-            "submitted_at": iso(row["submitted_at"]), "time_remaining_seconds": remaining,
-            "last_autosave_at": iso(row["last_save"]),
-            "event_counts": from_json(row["event_counts"], {}), "event_total": int(row["event_total"]),
-            "recent_events": recent_by_attempt.get(row["attempt_id"], []),
-        })
+        students.append(
+            {
+                "student": {
+                    "id": row["student_id"],
+                    "name": row["name"],
+                    "member_id": row["member_id"],
+                    "register_number": row["register_number"],
+                    "department": row["department"],
+                    "academic_year": row["academic_year"],
+                    "batch": row["batch"],
+                    "section": row["section"],
+                },
+                "status": status,
+                "attempt_id": row["attempt_id"],
+                "attempt_number": row["attempt_number"],
+                "answered": int(row["answered"]),
+                "question_count": int(row["question_total"] or 0),
+                "last_save_at": iso(row["last_save"]),
+                "started_at": iso(row["started_at"]),
+                "deadline": iso(row["expires_at"]),
+                "submitted_at": iso(row["submitted_at"]),
+                "time_remaining_seconds": remaining,
+                "last_autosave_at": iso(row["last_save"]),
+                "event_counts": from_json(row["event_counts"], {}),
+                "event_total": int(row["event_total"]),
+                "recent_events": recent_by_attempt.get(row["attempt_id"], []),
+            }
+        )
     summary["eligible"] = eligible
     summary["started"] = summary["in_progress"] + summary["submitted"] + summary["expired"]
     summary["active"] = summary["in_progress"]
@@ -319,6 +428,7 @@ async def monitor(db: AsyncSession, assessment: dict) -> dict:
 
 
 # --------------------------------------------------------------- analytics
+
 
 async def analytics(db: AsyncSession, assessment: dict) -> dict:
     await attempts.settle_due(db, assessment_id=assessment["id"])
@@ -358,8 +468,13 @@ async def analytics(db: AsyncSession, assessment: dict) -> dict:
 
     order = {"easy": 0, "medium": 1, "hard": 2}
     return {
-        "assessment": {"id": assessment["id"], "title": assessment["title"], "status": assessment["status"],
-                       "max_marks": num(assessment["max_marks"]), "pass_rule": pass_rule(assessment)},
+        "assessment": {
+            "id": assessment["id"],
+            "title": assessment["title"],
+            "status": assessment["status"],
+            "max_marks": num(assessment["max_marks"]),
+            "pass_rule": pass_rule(assessment),
+        },
         "summary": {
             "eligible_students": eligible,
             "attempts": len(found),
@@ -367,62 +482,144 @@ async def analytics(db: AsyncSession, assessment: dict) -> dict:
             "submitted": len(submitted),
             "evaluated": len(evaluated),
             "pending_evaluation": len(submitted) - len(evaluated),
-            "average": num(average), "average_percentage": num(average_pct),
-            "highest": num(max(scores)) if scores else None, "lowest": num(min(scores)) if scores else None,
+            "average": num(average),
+            "average_percentage": num(average_pct),
+            "highest": num(max(scores)) if scores else None,
+            "lowest": num(min(scores)) if scores else None,
             "pass_count": sum(1 for item in outcomes if item["passed"] is True),
             "fail_count": sum(1 for item in outcomes if item["passed"] is False),
         },
-        "per_difficulty": sorted([{
-            "difficulty": row["difficulty"], "served": int(row["served"]), "answered": int(row["answered"]),
-            "correct": int(row["correct"]), "correct_rate": rate(int(row["correct"]), int(row["served"])),
-            "marks_obtained": num(row["obtained"]), "marks_max": num(row["maximum"]),
-        } for row in difficulty_rows], key=lambda item: order.get(item["difficulty"], 9)),
-        "per_question": [{
-            "bank_question_id": row["bank_question_id"], "difficulty": row["difficulty"], "type": row["qtype"],
-            "prompt": (row["prompt"] or "")[:300], "version_ids": sorted(v for v in row["version_ids"] if v is not None),
-            "served": int(row["served"]), "answered": int(row["answered"]), "correct": int(row["correct"]),
-            "pending": int(row["pending"]), "correct_rate": rate(int(row["correct"]), int(row["served"])),
-            "average_marks": num(dec(row["average_marks"]).quantize(FOUR_PLACES)) if row["average_marks"] is not None else None,
-            "marks": num(row["marks"]),
-        } for row in question_rows],
+        "per_difficulty": sorted(
+            [
+                {
+                    "difficulty": row["difficulty"],
+                    "served": int(row["served"]),
+                    "answered": int(row["answered"]),
+                    "correct": int(row["correct"]),
+                    "correct_rate": rate(int(row["correct"]), int(row["served"])),
+                    "marks_obtained": num(row["obtained"]),
+                    "marks_max": num(row["maximum"]),
+                }
+                for row in difficulty_rows
+            ],
+            key=lambda item: order.get(item["difficulty"], 9),
+        ),
+        "per_question": [
+            {
+                "bank_question_id": row["bank_question_id"],
+                "difficulty": row["difficulty"],
+                "type": row["qtype"],
+                "prompt": (row["prompt"] or "")[:300],
+                "version_ids": sorted(v for v in row["version_ids"] if v is not None),
+                "served": int(row["served"]),
+                "answered": int(row["answered"]),
+                "correct": int(row["correct"]),
+                "pending": int(row["pending"]),
+                "correct_rate": rate(int(row["correct"]), int(row["served"])),
+                "average_marks": num(dec(row["average_marks"]).quantize(FOUR_PLACES)) if row["average_marks"] is not None else None,
+                "marks": num(row["marks"]),
+            }
+            for row in question_rows
+        ],
     }
 
 
 # ----------------------------------------------------------------- exports
 
-EXPORT_HEADERS = ["Student Name", "Member ID", "Register Number", "Department", "Academic Year", "Batch", "Section", "Attempt",
-                  "Status", "Submission Reason", "Started At", "Submitted At", "Answered", "Questions", "Obtained Marks",
-                  "Maximum Marks", "Percentage", "Result", "Evaluation", "Integrity Events"]
+EXPORT_HEADERS = [
+    "Student Name",
+    "Member ID",
+    "Register Number",
+    "Department",
+    "Academic Year",
+    "Batch",
+    "Section",
+    "Attempt",
+    "Status",
+    "Submission Reason",
+    "Started At",
+    "Submitted At",
+    "Answered",
+    "Questions",
+    "Obtained Marks",
+    "Maximum Marks",
+    "Percentage",
+    "Result",
+    "Evaluation",
+    "Integrity Events",
+]
 
 
 async def export_rows(db: AsyncSession, assessment: dict) -> list[list]:
     await attempts.settle_due(db, assessment_id=assessment["id"])
-    attempt_rows = await rows(db, ATTEMPT_LIST_SQL + " WHERE t.assessment_id = :a ORDER BY u.name, u.member_id, t.attempt_number",
-                              {"a": assessment["id"]})
+    attempt_rows = await rows(
+        db, ATTEMPT_LIST_SQL + " WHERE t.assessment_id = :a ORDER BY u.name, u.member_id, t.attempt_number", {"a": assessment["id"]}
+    )
     attempted = {row["student_id"] for row in attempt_rows}
-    roster = [row for row in await rows(db, roster_sql() + " ORDER BY u.name, u.member_id", {"assessment_id": assessment["id"]})
-              if row["student_id"] not in attempted]
+    roster = [
+        row
+        for row in await rows(db, roster_sql() + " ORDER BY u.name, u.member_id", {"assessment_id": assessment["id"]})
+        if row["student_id"] not in attempted
+    ]
     records: list[tuple[str, list]] = []
     for row in attempt_rows:
         result = outcome(row, assessment)
         pending = int(row["pending_questions"] or 0)
-        records.append((f"{row['name']}\x00{row['member_id']}\x00{row['attempt_number']:04d}", [
-            row["name"], row["member_id"], row["register_number"], row["department"], row["academic_year"], row["batch"],
-            row["section"], row["attempt_number"], row["status"], row["submission_reason"] if row["status"] == "submitted" else "",
-            iso(row["started_at"]) or "", iso(row["submitted_at"]) or "", int(row["answered_count"] or 0),
-            int(row["question_total"] or 0),
-            "" if result["obtained"] is None or row["status"] != "submitted" else f"{dec(row['obtained_marks']):.2f}",
-            "" if result["max"] is None else f"{dec(row['max_marks']):.2f}",
-            "" if result["percentage_text"] is None or row["status"] != "submitted" else result["percentage_text"],
-            "Pass" if result["passed"] is True else "Fail" if result["passed"] is False else "",
-            "Complete" if result["evaluation_complete"] else (f"Pending ({pending})" if row["status"] == "submitted" else "In progress"),
-            int(row["event_count"] or 0),
-        ]))
+        records.append(
+            (
+                f"{row['name']}\x00{row['member_id']}\x00{row['attempt_number']:04d}",
+                [
+                    row["name"],
+                    row["member_id"],
+                    row["register_number"],
+                    row["department"],
+                    row["academic_year"],
+                    row["batch"],
+                    row["section"],
+                    row["attempt_number"],
+                    row["status"],
+                    row["submission_reason"] if row["status"] == "submitted" else "",
+                    iso(row["started_at"]) or "",
+                    iso(row["submitted_at"]) or "",
+                    int(row["answered_count"] or 0),
+                    int(row["question_total"] or 0),
+                    "" if result["obtained"] is None or row["status"] != "submitted" else f"{dec(row['obtained_marks']):.2f}",
+                    "" if result["max"] is None else f"{dec(row['max_marks']):.2f}",
+                    "" if result["percentage_text"] is None or row["status"] != "submitted" else result["percentage_text"],
+                    "Pass" if result["passed"] is True else "Fail" if result["passed"] is False else "",
+                    "Complete" if result["evaluation_complete"] else (f"Pending ({pending})" if row["status"] == "submitted" else "In progress"),
+                    int(row["event_count"] or 0),
+                ],
+            )
+        )
     for row in roster:
-        records.append((f"{row['name']}\x00{row['member_id']}\x000000", [
-            row["name"], row["member_id"], row["register_number"], row["department"], row["academic_year"], row["batch"],
-            row["section"], "", "not_started", "", "", "", 0, "", "", num(assessment["max_marks"]) or "", "", "", "", 0,
-        ]))
+        records.append(
+            (
+                f"{row['name']}\x00{row['member_id']}\x000000",
+                [
+                    row["name"],
+                    row["member_id"],
+                    row["register_number"],
+                    row["department"],
+                    row["academic_year"],
+                    row["batch"],
+                    row["section"],
+                    "",
+                    "not_started",
+                    "",
+                    "",
+                    "",
+                    0,
+                    "",
+                    "",
+                    num(assessment["max_marks"]) or "",
+                    "",
+                    "",
+                    "",
+                    0,
+                ],
+            )
+        )
     records.sort(key=lambda item: item[0].lower())
     return [record for _key, record in records]
 
@@ -437,21 +634,33 @@ def export_pdf(assessment: dict, records: list[list]) -> bytes:
     styles = getSampleStyleSheet()
     small = styles["BodyText"].clone("small", fontSize=7.5, leading=9)
     buffer = io.BytesIO()
-    document = SimpleDocTemplate(buffer, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm,
-                                 bottomMargin=12 * mm, title=f"Results - {assessment['title']}")
+    document = SimpleDocTemplate(
+        buffer,
+        pagesize=landscape(A4),
+        leftMargin=12 * mm,
+        rightMargin=12 * mm,
+        topMargin=12 * mm,
+        bottomMargin=12 * mm,
+        title=f"Results - {assessment['title']}",
+    )
     columns = [0, 1, 2, 3, 7, 8, 12, 13, 14, 15, 16, 17, 18]
     header = [EXPORT_HEADERS[i] for i in columns]
     body = [[Paragraph(_escape(str(record[i])), small) for i in columns] for record in records]
     table = Table([[Paragraph(f"<b>{_escape(h)}</b>", small) for h in header], *body], repeatRows=1)
-    table.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8eef7")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-    ]))
+    table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8eef7")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
     story = [
         Paragraph(_escape(f"Results: {assessment['title']}"), styles["Title"]),
-        Paragraph(_escape(f"Maximum marks: {num(assessment['max_marks'])}   Generated: {clock.now().strftime('%Y-%m-%d %H:%M UTC')}"),
-                  styles["Normal"]),
+        Paragraph(
+            _escape(f"Maximum marks: {num(assessment['max_marks'])}   Generated: {clock.now().strftime('%Y-%m-%d %H:%M UTC')}"), styles["Normal"]
+        ),
         Spacer(1, 4 * mm),
         table,
     ]
@@ -469,12 +678,16 @@ async def export(db: AsyncSession, assessment: dict, fmt: str) -> tuple[bytes, s
     if fmt == "csv":
         return to_csv(EXPORT_HEADERS, records), "text/csv; charset=utf-8", f"{safe_title}-results.csv"
     if fmt == "xlsx":
-        return (to_xlsx("Results", EXPORT_HEADERS, records),
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", f"{safe_title}-results.xlsx")
+        return (
+            to_xlsx("Results", EXPORT_HEADERS, records),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            f"{safe_title}-results.xlsx",
+        )
     return export_pdf(assessment, records), "application/pdf", f"{safe_title}-results.pdf"
 
 
 # ----------------------------------------------------------------- release
+
 
 async def release(db: AsyncSession, assessment_id: str, actor_id: str) -> dict:
     await attempts.settle_due(db, assessment_id=assessment_id)
@@ -485,18 +698,28 @@ async def release(db: AsyncSession, assessment_id: str, actor_id: str) -> dict:
         raise problem(409, "Only published or closed assessments can release results.", "NOT_PUBLISHED")
     if row["status"] == "published" and (row["end_at"] is None or clock.now() < row["end_at"]):
         raise problem(409, "Close the assessment (or wait for its closing time) before releasing results.", "STILL_OPEN")
-    active = int(await scalar(db, "SELECT count(*) FROM assessment_attempts WHERE assessment_id = :a AND status = 'in_progress'",
-                              {"a": assessment_id}) or 0)
+    active = int(
+        await scalar(db, "SELECT count(*) FROM assessment_attempts WHERE assessment_id = :a AND status = 'in_progress'", {"a": assessment_id}) or 0
+    )
     if active:
         raise problem(409, f"{active} attempt(s) are still in progress.", "ATTEMPTS_IN_PROGRESS")
-    pending = int(await scalar(db, """SELECT count(*) FROM assessment_attempts WHERE assessment_id = :a AND status = 'submitted'
-                                      AND evaluation_completed_at IS NULL""", {"a": assessment_id}) or 0)
+    pending = int(
+        await scalar(
+            db,
+            """SELECT count(*) FROM assessment_attempts WHERE assessment_id = :a AND status = 'submitted'
+                                      AND evaluation_completed_at IS NULL""",
+            {"a": assessment_id},
+        )
+        or 0
+    )
     if pending:
-        raise problem(409, f"{pending} submitted attempt(s) still await manual evaluation.", "EVALUATION_PENDING",
-                      pending_attempts=pending)
+        raise problem(409, f"{pending} submitted attempt(s) still await manual evaluation.", "EVALUATION_PENDING", pending_attempts=pending)
     now = clock.now()
     from app.core.database import execute
 
-    await execute(db, "UPDATE assessments SET results_published_at = :at, results_released_by = :actor, updated_at = :at WHERE id = :id",
-                  {"at": now, "actor": actor_id, "id": assessment_id})
+    await execute(
+        db,
+        "UPDATE assessments SET results_published_at = :at, results_released_by = :actor, updated_at = :at WHERE id = :id",
+        {"at": now, "actor": actor_id, "id": assessment_id},
+    )
     return {"results_released": True, "released_at": iso(now)}

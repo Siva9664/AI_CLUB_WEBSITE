@@ -36,13 +36,21 @@ MAX_COLUMNS = 30
 MAX_SHEET_ROWS = 5000  # hard cap on rows scanned, including blank formatted rows
 HASH_CONCURRENCY = 4
 
-TEMPLATE_HEADERS = ["Student Name", "Member ID", "Register Number", "Email ID", "Department", "Academic Year", "Batch",
-                    "Section", "Group"]
+TEMPLATE_HEADERS = ["Student Name", "Member ID", "Register Number", "Email ID", "Department", "Academic Year", "Batch", "Section", "Group"]
 ALIASES = {
     "name": {"studentname", "name", "fullname", "officialname"},
     "member_id": {"memberid", "loginid", "userid"},
-    "academic_roll_number": {"registernumber", "registerno", "regno", "rollno", "rollnumber", "academicrollnumber",
-                             "universityrollnumber", "academicregisternumber", "registerrollnumber"},
+    "academic_roll_number": {
+        "registernumber",
+        "registerno",
+        "regno",
+        "rollno",
+        "rollnumber",
+        "academicrollnumber",
+        "universityrollnumber",
+        "academicregisternumber",
+        "registerrollnumber",
+    },
     "email": {"emailid", "email", "emailaddress", "mail"},
     "department": {"department", "dept"},
     "academic_year": {"academicyear", "year"},
@@ -50,9 +58,17 @@ ALIASES = {
     "section": {"section", "sec"},
     "group": {"group", "team", "groupteam"},
 }
-FIELD_LABELS = {"name": "Student Name", "member_id": "Member ID", "academic_roll_number": "Register Number",
-                "email": "Email ID", "department": "Department", "academic_year": "Academic Year", "batch": "Batch",
-                "section": "Section", "group": "Group"}
+FIELD_LABELS = {
+    "name": "Student Name",
+    "member_id": "Member ID",
+    "academic_roll_number": "Register Number",
+    "email": "Email ID",
+    "department": "Department",
+    "academic_year": "Academic Year",
+    "batch": "Batch",
+    "section": "Section",
+    "group": "Group",
+}
 
 
 class ImportFileError(Exception):
@@ -67,8 +83,12 @@ class ImportRow:
     data: StudentFields | None = None
 
     def dto(self) -> dict:
-        return {"row": self.row, **{key: self.values.get(key, "") for key in FIELD_LABELS},
-                "status": "error" if self.errors else "ok", "errors": self.errors}
+        return {
+            "row": self.row,
+            **{key: self.values.get(key, "") for key in FIELD_LABELS},
+            "status": "error" if self.errors else "ok",
+            "errors": self.errors,
+        }
 
 
 def _key(value: object) -> str:
@@ -272,26 +292,50 @@ async def commit(db: Executor, actor: dict, items: list[ImportRow], *, send_emai
         await execute(db, INSERT_USER, [insert_params(user_id, item.data, hashed) for item, user_id, _, hashed in prepared])
         await execute(db, INSERT_PROFILE, [insert_params(user_id, item.data, hashed) for item, user_id, _, hashed in prepared])
     except IntegrityError:
-        raise fail(409, "Another account was created with one of these identifiers. Preview the file again.",
-                   "DUPLICATE_IDENTITY") from None
+        raise fail(409, "Another account was created with one of these identifiers. Preview the file again.", "DUPLICATE_IDENTITY") from None
     queued = 0
     for item, user_id, _, _ in prepared:
-        await audit(db, actor["id"], "student.created", "student", user_id,
-                    {"memberId": item.data.member_id, "registerNumber": item.data.academic_roll_number,
-                     "mustChangePassword": True, "source": "bulk-import"})
+        await audit(
+            db,
+            actor["id"],
+            "student.created",
+            "student",
+            user_id,
+            {"memberId": item.data.member_id, "registerNumber": item.data.academic_roll_number, "mustChangePassword": True, "source": "bulk-import"},
+        )
         if send_email and item.data.email:
-            if await email.enqueue(db, "account.created", item.data.email, {"name": item.data.name, "member_id": item.data.member_id},
-                                   recipient_id=user_id, created_by=actor["id"]):
+            if await email.enqueue(
+                db,
+                "account.created",
+                item.data.email,
+                {"name": item.data.name, "member_id": item.data.member_id},
+                recipient_id=user_id,
+                created_by=actor["id"],
+            ):
                 queued += 1
-    await audit(db, actor["id"], "student.import_committed", "student-import", digest,
-                {"fileName": file_name[:200], "created": len(prepared), "emailsQueued": queued})
-    credentials = [{"member_id": item.data.member_id, "academic_roll_number": item.data.academic_roll_number,
-                    "name": item.data.name, "email": item.data.email, "temporary_password": password}
-                   for item, _, password, _ in prepared]
+    await audit(
+        db,
+        actor["id"],
+        "student.import_committed",
+        "student-import",
+        digest,
+        {"fileName": file_name[:200], "created": len(prepared), "emailsQueued": queued},
+    )
+    credentials = [
+        {
+            "member_id": item.data.member_id,
+            "academic_roll_number": item.data.academic_roll_number,
+            "name": item.data.name,
+            "email": item.data.email,
+            "temporary_password": password,
+        }
+        for item, _, password, _ in prepared
+    ]
     return {"created": len(prepared), "emails_queued": queued, "credentials": credentials}
 
 
 def credentials_csv(credentials: list[dict]) -> bytes:
-    return csv_bytes(["Member ID", "Register Number", "Student Name", "Email ID", "Temporary Password"],
-                     [[c["member_id"], c["academic_roll_number"], c["name"], c["email"] or "", c["temporary_password"]]
-                      for c in credentials])
+    return csv_bytes(
+        ["Member ID", "Register Number", "Student Name", "Email ID", "Temporary Password"],
+        [[c["member_id"], c["academic_roll_number"], c["name"], c["email"] or "", c["temporary_password"]] for c in credentials],
+    )

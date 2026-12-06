@@ -18,16 +18,35 @@ def safe_link(link: str | None) -> str:
     return link
 
 
-async def fan_out(db: Executor, *, kind: str, title: str, body: str, link: str, audience: Audience, actor_id: str | None,
-                  announcement_id: str | None = None, send_email: bool = False, email_title: str | None = None,
-                  email_body: str | None = None) -> dict:
+async def fan_out(
+    db: Executor,
+    *,
+    kind: str,
+    title: str,
+    body: str,
+    link: str,
+    audience: Audience,
+    actor_id: str | None,
+    announcement_id: str | None = None,
+    send_email: bool = False,
+    email_title: str | None = None,
+    email_body: str | None = None,
+) -> dict:
     dispatch_id = str(uuid.uuid4())
     await execute(
         db,
         """INSERT INTO notification_dispatches (id, kind, announcement_id, title, body, link, audience, created_by)
            VALUES (:id, :kind, :announcement, :title, :body, :link, CAST(:audience AS jsonb), :actor)""",
-        {"id": dispatch_id, "kind": kind, "announcement": announcement_id, "title": title[:180], "body": body[:800], "link": link,
-         "audience": as_json(audience.model_dump()), "actor": actor_id},
+        {
+            "id": dispatch_id,
+            "kind": kind,
+            "announcement": announcement_id,
+            "title": title[:180],
+            "body": body[:800],
+            "link": link,
+            "audience": as_json(audience.model_dump()),
+            "actor": actor_id,
+        },
     )
     clause, params = recipients_clause(audience)
     delivered = await execute(
@@ -36,8 +55,15 @@ async def fan_out(db: Executor, *, kind: str, title: str, body: str, link: str, 
             SELECT gen_random_uuid()::text, :type, :title, :body, :link, :actor, u.id, NOW(), :dispatch
             FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id
             WHERE {clause} AND u.id IS DISTINCT FROM :actor""",
-        {**params, "type": ANNOUNCEMENT_TYPE if kind == "announcement" else DIRECT_TYPE, "title": title[:180],
-         "body": body[:800], "link": link, "actor": actor_id, "dispatch": dispatch_id},
+        {
+            **params,
+            "type": ANNOUNCEMENT_TYPE if kind == "announcement" else DIRECT_TYPE,
+            "title": title[:180],
+            "body": body[:800],
+            "link": link,
+            "actor": actor_id,
+            "dispatch": dispatch_id,
+        },
     )
     queued = 0
     if send_email:
@@ -50,12 +76,20 @@ async def fan_out(db: Executor, *, kind: str, title: str, body: str, link: str, 
             {**params, "actor": actor_id},
         )
         for recipient in recipients:
-            if await email.enqueue(db, "announcement.general", recipient["email"],
-                                   {"name": recipient["name"], "title": email_title or title, "body": email_body or body},
-                                   recipient_id=recipient["id"], created_by=actor_id):
+            if await email.enqueue(
+                db,
+                "announcement.general",
+                recipient["email"],
+                {"name": recipient["name"], "title": email_title or title, "body": email_body or body},
+                recipient_id=recipient["id"],
+                created_by=actor_id,
+            ):
                 queued += 1
-    await execute(db, "UPDATE notification_dispatches SET recipient_count = :n, email_count = :e WHERE id = :id",
-                  {"n": delivered, "e": queued, "id": dispatch_id})
+    await execute(
+        db,
+        "UPDATE notification_dispatches SET recipient_count = :n, email_count = :e WHERE id = :id",
+        {"n": delivered, "e": queued, "id": dispatch_id},
+    )
     return {"dispatch_id": dispatch_id, "recipient_count": delivered, "email_count": queued}
 
 
@@ -86,6 +120,9 @@ FROM notification_dispatches d LEFT JOIN users u ON u.id = d.created_by"""
 async def list_dispatches(db: Executor, *, kind: str | None, limit: int, offset: int) -> tuple[list[dict], int]:
     where = " WHERE d.kind = :kind" if kind else ""
     total = await scalar(db, f"SELECT count(*) FROM notification_dispatches d{where}", {"kind": kind})
-    found = await rows(db, f"{DISPATCH_SELECT}{where} ORDER BY d.created_at DESC, d.id DESC LIMIT :limit OFFSET :offset",
-                       {"kind": kind, "limit": limit, "offset": offset})
+    found = await rows(
+        db,
+        f"{DISPATCH_SELECT}{where} ORDER BY d.created_at DESC, d.id DESC LIMIT :limit OFFSET :offset",
+        {"kind": kind, "limit": limit, "offset": offset},
+    )
     return [dispatch_dto(row) for row in found], int(total or 0)

@@ -45,8 +45,7 @@ def require_can_manage(actor: dict, target: dict) -> None:
         raise fail(403, "Only a Super Administrator can manage a Super Administrator.", "SUPER_ADMIN_REQUIRED")
     missing = missing_grants(actor, stored_permissions(target))
     if missing:
-        raise fail(403, "You cannot manage an account that holds permissions you do not hold.", "PERMISSION_ESCALATION",
-                   missing=missing)
+        raise fail(403, "You cannot manage an account that holds permissions you do not hold.", "PERMISSION_ESCALATION", missing=missing)
 
 
 async def lock_active_super_admins(db: Executor) -> list[str]:

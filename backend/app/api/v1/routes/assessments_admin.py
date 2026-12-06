@@ -17,8 +17,9 @@ PREFIX = "/admin/assessments"
 TAGS = ["assessments-admin"]
 router = APIRouter()
 
-read_assessments = require_permission("assessments:manage", "assessments:monitor", "assessments:grade", "assessments:release",
-                                      "analytics:read", any_of=True)
+read_assessments = require_permission(
+    "assessments:manage", "assessments:monitor", "assessments:grade", "assessments:release", "analytics:read", any_of=True
+)
 manage = require_permission("assessments:manage")
 monitor_perm = require_permission("assessments:monitor")
 review_perm = require_permission("assessments:manage", "assessments:grade", "assessments:monitor", any_of=True)
@@ -39,13 +40,16 @@ async def _load(db: AsyncSession, assessment_id: str, lock: bool = False) -> dic
 
 
 async def _stats(db: AsyncSession, assessment_id: str) -> dict:
-    found = await rows(db, """SELECT status, count(*) AS n FROM assessment_attempts WHERE assessment_id = :a GROUP BY status""",
-                       {"a": assessment_id})
+    found = await rows(db, """SELECT status, count(*) AS n FROM assessment_attempts WHERE assessment_id = :a GROUP BY status""", {"a": assessment_id})
     counts = {row["status"]: int(row["n"]) for row in found}
     pool = await scalar(db, "SELECT count(*) FROM assessment_questions WHERE assessment_id = :a", {"a": assessment_id})
     assigned = await scalar(db, "SELECT count(*) FROM assessment_assigned_students WHERE assessment_id = :a", {"a": assessment_id})
-    return {"attempts_in_progress": counts.get("in_progress", 0), "attempts_submitted": counts.get("submitted", 0),
-            "frozen_pool_size": int(pool or 0), "eligible_students": int(assigned or 0)}
+    return {
+        "attempts_in_progress": counts.get("in_progress", 0),
+        "attempts_submitted": counts.get("submitted", 0),
+        "frozen_pool_size": int(pool or 0),
+        "eligible_students": int(assigned or 0),
+    }
 
 
 async def _view(db: AsyncSession, assessment_id: str) -> dict:
@@ -59,24 +63,38 @@ def _require_v2(row: dict) -> None:
 
 
 @router.get("")
-async def list_assessments(status: Literal["draft", "published", "unpublished", "closed", "cancelled", "archived"] | None = None,
-                           q: str | None = Query(None, max_length=160), page: int = 1, page_size: int = 50,
-                           _user: dict = Depends(read_assessments), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_assessments(
+    status: Literal["draft", "published", "unpublished", "closed", "cancelled", "archived"] | None = None,
+    q: str | None = Query(None, max_length=160),
+    page: int = 1,
+    page_size: int = 50,
+    _user: dict = Depends(read_assessments),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     limit, offset = page_info(page, page_size)
     where = """WHERE (CAST(:status AS text) IS NULL OR a.status = :status)
                  AND (CAST(:q AS text) IS NULL OR a.title ILIKE '%' || CAST(:q AS text) || '%')"""
     params = {"status": status, "q": q}
     total = await scalar(db, "SELECT count(*) FROM assessments a " + where, params)
-    found = await rows(db, "SELECT a.* FROM assessments a " + where +
-                       " ORDER BY a.start_at DESC NULLS LAST, a.created_at DESC, a.id LIMIT :limit OFFSET :offset",
-                       {**params, "limit": limit, "offset": offset})
-    banks = await rows(db, "SELECT assessment_id, bank_id FROM assessment_source_banks WHERE assessment_id = ANY(:ids) ORDER BY position",
-                       {"ids": [row["id"] for row in found]})
+    found = await rows(
+        db,
+        "SELECT a.* FROM assessments a " + where + " ORDER BY a.start_at DESC NULLS LAST, a.created_at DESC, a.id LIMIT :limit OFFSET :offset",
+        {**params, "limit": limit, "offset": offset},
+    )
+    banks = await rows(
+        db,
+        "SELECT assessment_id, bank_id FROM assessment_source_banks WHERE assessment_id = ANY(:ids) ORDER BY position",
+        {"ids": [row["id"] for row in found]},
+    )
     by_assessment: dict[str, list[str]] = {}
     for item in banks:
         by_assessment.setdefault(item["assessment_id"], []).append(item["bank_id"])
-    return {"items": [wizard.admin_view(row, by_assessment.get(row["id"], [])) for row in found], "total": int(total or 0),
-            "page": max(1, page), "page_size": limit}
+    return {
+        "items": [wizard.admin_view(row, by_assessment.get(row["id"], [])) for row in found],
+        "total": int(total or 0),
+        "page": max(1, page),
+        "page_size": limit,
+    }
 
 
 @router.post("", status_code=201)
@@ -92,17 +110,20 @@ async def create_assessment(body: dict = Body(...), user: dict = Depends(manage)
 async def resolve_eligibility(rules: EligibilityConfig, _user: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
     """Preview who a rule set would admit, without saving anything."""
     ids, issues = await eligibility.resolve(db, rules)
-    sample = await rows(db, """SELECT u.id AS student_id, u.name, u.member_id, coalesce(p.academic_roll_number, '') AS register_number,
+    sample = await rows(
+        db,
+        """SELECT u.id AS student_id, u.name, u.member_id, coalesce(p.academic_roll_number, '') AS register_number,
                                       coalesce(p.department, '') AS department, p.academic_year, coalesce(p.batch, '') AS batch,
                                       coalesce(p.section, '') AS section
                                FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id WHERE u.id = ANY(:ids)
-                               ORDER BY u.name, u.member_id LIMIT 200""", {"ids": ids})
+                               ORDER BY u.name, u.member_id LIMIT 200""",
+        {"ids": ids},
+    )
     return {"count": len(ids), "students": sample, "issues": issues}
 
 
 @router.post("/eligibility/import")
-async def import_identifiers(file: UploadFile = File(...), _user: dict = Depends(manage),
-                             db: AsyncSession = Depends(get_session)) -> dict:
+async def import_identifiers(file: UploadFile = File(...), _user: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
     """Read member IDs / register numbers from a CSV or XLSX file and report which match active students."""
     content = await file.read(eligibility.MAX_ID_FILE_BYTES + 1)
     identifiers = eligibility.read_identifiers(file.filename or "", content)
@@ -115,8 +136,9 @@ async def get_assessment(assessment_id: str, _user: dict = Depends(read_assessme
 
 
 @router.patch("/{assessment_id}")
-async def update_assessment(assessment_id: str, body: dict = Body(...), user: dict = Depends(manage),
-                            db: AsyncSession = Depends(get_session)) -> dict:
+async def update_assessment(
+    assessment_id: str, body: dict = Body(...), user: dict = Depends(manage), db: AsyncSession = Depends(get_session)
+) -> dict:
     row = await _load(db, assessment_id, lock=True)
     _require_v2(row)
     current = wizard.config_from_row(row, await wizard.bank_ids_of(db, assessment_id))
@@ -184,8 +206,7 @@ async def close(assessment_id: str, user: dict = Depends(manage), db: AsyncSessi
     if row["status"] != "published":
         raise problem(409, "Only published assessments can be closed.", "NOT_PUBLISHED")
     now = clock.now()
-    await execute(db, "UPDATE assessments SET status = 'closed', closed_at = :at, updated_at = :at WHERE id = :id",
-                  {"at": now, "id": assessment_id})
+    await execute(db, "UPDATE assessments SET status = 'closed', closed_at = :at, updated_at = :at WHERE id = :id", {"at": now, "id": assessment_id})
     finalized = await attempts.close_assessment_attempts(db, assessment_id)
     await audit(db, user["id"], "assessment.closed", "assessment", assessment_id, {"finalized_attempts": finalized})
     await db.commit()
@@ -199,8 +220,7 @@ async def cancel(assessment_id: str, user: dict = Depends(manage), db: AsyncSess
     _require_v2(row)
     if row["status"] not in ("published", "unpublished", "closed"):
         raise problem(409, "Only published, unpublished or closed assessments can be cancelled.", "NOT_CANCELLABLE")
-    await execute(db, "UPDATE assessments SET status = 'cancelled', updated_at = :at WHERE id = :id",
-                  {"at": clock.now(), "id": assessment_id})
+    await execute(db, "UPDATE assessments SET status = 'cancelled', updated_at = :at WHERE id = :id", {"at": clock.now(), "id": assessment_id})
     finalized = await attempts.close_assessment_attempts(db, assessment_id, "cancelled_by_admin")
     await audit(db, user["id"], "assessment.cancelled", "assessment", assessment_id, {"finalized_attempts": finalized})
     await db.commit()
@@ -259,8 +279,7 @@ async def conduct_again(assessment_id: str, user: dict = Depends(manage), db: As
     # explicitly choose a new audience when they prepare the next run.
     config["eligibility"] = {}
     next_id = await wizard.create(db, wizard.parse_config(config), user["id"])
-    await audit(db, user["id"], "assessment.conduct_again", "assessment", next_id,
-                {"source_assessment_id": assessment_id})
+    await audit(db, user["id"], "assessment.conduct_again", "assessment", next_id, {"source_assessment_id": assessment_id})
     await db.commit()
     return {**await _view(db, next_id), "source_assessment_id": assessment_id}
 
@@ -277,8 +296,9 @@ async def archive(assessment_id: str, user: dict = Depends(manage), db: AsyncSes
 
 
 @router.put("/{assessment_id}/eligibility")
-async def update_eligibility(assessment_id: str, body: dict = Body(...), user: dict = Depends(manage),
-                             db: AsyncSession = Depends(get_session)) -> dict:
+async def update_eligibility(
+    assessment_id: str, body: dict = Body(...), user: dict = Depends(manage), db: AsyncSession = Depends(get_session)
+) -> dict:
     """Change who may take the assessment. Drafts store the rules; published assessments re-resolve the roster."""
     row = await _load(db, assessment_id, lock=True)
     _require_v2(row)
@@ -291,9 +311,11 @@ async def update_eligibility(assessment_id: str, body: dict = Body(...), user: d
         ids, issues = await eligibility.resolve(db, config.eligibility)
         if issues:
             raise problem(422, " ".join(issues), "VALIDATION_ERROR", issues=issues)
-        await execute(db, """UPDATE assessments SET assignment_filters = CAST(:filters AS jsonb), updated_at = :at WHERE id = :id""",
-                      {"filters": as_json({"engine": 2, "rules": config.eligibility.model_dump()}), "at": clock.now(),
-                       "id": assessment_id})
+        await execute(
+            db,
+            """UPDATE assessments SET assignment_filters = CAST(:filters AS jsonb), updated_at = :at WHERE id = :id""",
+            {"filters": as_json({"engine": 2, "rules": config.eligibility.model_dump()}), "at": clock.now(), "id": assessment_id},
+        )
         await eligibility.materialise(db, assessment_id, ids)
         count = len(ids)
     else:
@@ -310,19 +332,22 @@ async def eligible_students(assessment_id: str, _user: dict = Depends(read_asses
     if row["status"] == "draft" and row.get("engine_version") == 2:
         config = wizard.config_of(row, await wizard.bank_ids_of(db, assessment_id))
         ids, issues = await eligibility.resolve(db, config.eligibility)
-        found = await rows(db, """SELECT u.id AS student_id, u.name, u.member_id, coalesce(p.academic_roll_number, '') AS register_number,
+        found = await rows(
+            db,
+            """SELECT u.id AS student_id, u.name, u.member_id, coalesce(p.academic_roll_number, '') AS register_number,
                                          coalesce(p.department, '') AS department, p.academic_year, coalesce(p.batch, '') AS batch,
                                          coalesce(p.section, '') AS section
                                   FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id
-                                  WHERE u.id = ANY(:ids) ORDER BY u.name, u.member_id""", {"ids": ids})
+                                  WHERE u.id = ANY(:ids) ORDER BY u.name, u.member_id""",
+            {"ids": ids},
+        )
     else:
         found = await rows(db, eligibility.roster_sql() + " ORDER BY u.name, u.member_id", {"assessment_id": assessment_id})
     return {"items": found, "total": len(found), "issues": issues}
 
 
 @router.get("/{assessment_id}/access-code")
-async def access_code(assessment_id: str, response: Response, _user: dict = Depends(monitor_perm),
-                      db: AsyncSession = Depends(get_session)) -> dict:
+async def access_code(assessment_id: str, response: Response, _user: dict = Depends(monitor_perm), db: AsyncSession = Depends(get_session)) -> dict:
     """Current code and seconds until rotation. Never stored, logged or audited."""
     response.headers["Cache-Control"] = "private, no-store"
     row = await _load(db, assessment_id)
@@ -331,9 +356,14 @@ async def access_code(assessment_id: str, response: Response, _user: dict = Depe
         raise problem(409, "Access codes exist only while the assessment is published.", "NOT_PUBLISHED")
     now = clock.now()
     current = access_codes.current(row["access_code_secret"], now)
-    return {"code": current["code"], "expires_in": current["expires_in"], "window_seconds": current["window_seconds"],
-            "grace_seconds": current["grace_seconds"], "server_now": now.isoformat(),
-            "availability": attempts.availability(row, now)}
+    return {
+        "code": current["code"],
+        "expires_in": current["expires_in"],
+        "window_seconds": current["window_seconds"],
+        "grace_seconds": current["grace_seconds"],
+        "server_now": now.isoformat(),
+        "availability": attempts.availability(row, now),
+    }
 
 
 @router.get("/{assessment_id}/monitor")
@@ -351,12 +381,14 @@ async def list_attempts(assessment_id: str, _user: dict = Depends(review_perm), 
 
 
 @router.post("/{assessment_id}/marks-visibility")
-async def marks_visibility(assessment_id: str, body: VisibilityIn, user: dict = Depends(release_perm),
-                           db: AsyncSession = Depends(get_session)) -> dict:
+async def marks_visibility(
+    assessment_id: str, body: VisibilityIn, user: dict = Depends(release_perm), db: AsyncSession = Depends(get_session)
+) -> dict:
     row = await _load(db, assessment_id, lock=True)
     _require_v2(row)
-    await execute(db, "UPDATE assessments SET marks_visible = :v, updated_at = :at WHERE id = :id",
-                  {"v": body.visible, "at": clock.now(), "id": assessment_id})
+    await execute(
+        db, "UPDATE assessments SET marks_visible = :v, updated_at = :at WHERE id = :id", {"v": body.visible, "at": clock.now(), "id": assessment_id}
+    )
     await audit(db, user["id"], "assessment.marks_visibility_changed", "assessment", assessment_id, {"visible": body.visible})
     await db.commit()
     return await _view(db, assessment_id)
@@ -374,8 +406,11 @@ async def release_results(assessment_id: str, user: dict = Depends(release_perm)
 async def withhold_results(assessment_id: str, user: dict = Depends(release_perm), db: AsyncSession = Depends(get_session)) -> dict:
     row = await _load(db, assessment_id, lock=True)
     _require_v2(row)
-    await execute(db, "UPDATE assessments SET results_published_at = NULL, results_released_by = NULL, updated_at = :at WHERE id = :id",
-                  {"at": clock.now(), "id": assessment_id})
+    await execute(
+        db,
+        "UPDATE assessments SET results_published_at = NULL, results_released_by = NULL, updated_at = :at WHERE id = :id",
+        {"at": clock.now(), "id": assessment_id},
+    )
     await audit(db, user["id"], "assessment.results_withheld", "assessment", assessment_id)
     await db.commit()
     return await _view(db, assessment_id)
@@ -389,8 +424,9 @@ async def analytics(assessment_id: str, _user: dict = Depends(analytics_perm), d
 
 
 @router.get("/{assessment_id}/results/export")
-async def export_results(assessment_id: str, format: Literal["csv", "xlsx", "pdf"] = "csv", user: dict = Depends(export_perm),
-                         db: AsyncSession = Depends(get_session)):
+async def export_results(
+    assessment_id: str, format: Literal["csv", "xlsx", "pdf"] = "csv", user: dict = Depends(export_perm), db: AsyncSession = Depends(get_session)
+):
     row = await _load(db, assessment_id)
     content, media, filename = await results.export(db, row, format)
     await audit(db, user["id"], "assessment.results_exported", "assessment", assessment_id, {"format": format})

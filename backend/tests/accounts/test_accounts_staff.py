@@ -6,8 +6,10 @@ SUPER = "platform:super-admin"
 
 async def test_create_staff_account_with_role_and_temporary_password(signed_in, sql, client):
     admin, actor, _ = await signed_in("super_admin")
-    response = await admin.post("/api/v1/admin/accounts", json={
-        "member_id": "ADM-EDITOR", "email": "Editor@Example.test", "name": "Content Person", "role_key": "content_editor"})
+    response = await admin.post(
+        "/api/v1/admin/accounts",
+        json={"member_id": "ADM-EDITOR", "email": "Editor@Example.test", "name": "Content Person", "role_key": "content_editor"},
+    )
     assert response.status_code == 201, response.text
     body = response.json()
     assert response.headers["cache-control"] == "private, no-store"
@@ -28,9 +30,11 @@ async def test_create_staff_account_with_role_and_temporary_password(signed_in, 
 async def test_duplicate_identity_rejected(signed_in, make_user):
     admin, _, _ = await signed_in("super_admin")
     make_user("student", member_id="AIC-77", email="taken@example.test", roll_number="714000000077")
-    for payload, field in (({"member_id": "aic-77", "email": "new@example.test"}, "member_id"),
-                           ({"member_id": "ADM-NEW", "email": "TAKEN@example.test"}, "email"),
-                           ({"member_id": "714000000077", "email": "new2@example.test"}, "member_id")):
+    for payload, field in (
+        ({"member_id": "aic-77", "email": "new@example.test"}, "member_id"),
+        ({"member_id": "ADM-NEW", "email": "TAKEN@example.test"}, "email"),
+        ({"member_id": "714000000077", "email": "new2@example.test"}, "member_id"),
+    ):
         response = await admin.post("/api/v1/admin/accounts", json={**payload, "name": "Someone", "role_key": "evaluator"})
         assert response.status_code == 409, response.text
         assert field in response.json()["fields"]
@@ -39,19 +43,22 @@ async def test_duplicate_identity_rejected(signed_in, make_user):
 async def test_cannot_grant_permissions_not_held(signed_in):
     admin, _, _ = await signed_in("administrator")
     for role in ("super_admin",):
-        response = await admin.post("/api/v1/admin/accounts", json={
-            "member_id": "ADM-X1", "email": "x1@example.test", "name": "Escalation", "role_key": role})
+        response = await admin.post(
+            "/api/v1/admin/accounts", json={"member_id": "ADM-X1", "email": "x1@example.test", "name": "Escalation", "role_key": role}
+        )
         assert response.status_code == 403
         assert response.json()["code"] == "PERMISSION_ESCALATION"
-    ok = await admin.post("/api/v1/admin/accounts", json={
-        "member_id": "ADM-X2", "email": "x2@example.test", "name": "Evaluator", "role_key": "evaluator"})
+    ok = await admin.post(
+        "/api/v1/admin/accounts", json={"member_id": "ADM-X2", "email": "x2@example.test", "name": "Evaluator", "role_key": "evaluator"}
+    )
     assert ok.status_code == 201
 
 
 async def test_student_role_cannot_be_used_for_staff(signed_in):
     admin, _, _ = await signed_in("super_admin")
-    response = await admin.post("/api/v1/admin/accounts", json={
-        "member_id": "ADM-S", "email": "s@example.test", "name": "Wrong Role", "role_key": "student"})
+    response = await admin.post(
+        "/api/v1/admin/accounts", json={"member_id": "ADM-S", "email": "s@example.test", "name": "Wrong Role", "role_key": "student"}
+    )
     assert response.status_code == 422 and response.json()["code"] == "INVALID_ROLE"
 
 
@@ -89,7 +96,9 @@ async def test_role_change_updates_permissions_and_revokes_sessions(signed_in, s
     assert response.status_code == 200, response.text
     assert response.json()["account"]["permissions"] == ["community:moderate"]
     assert sql("SELECT permissions, role_key FROM users WHERE id = %s", (staff_user["id"],), fetch="one") == (
-        ["community:moderate"], "community_moderator")
+        ["community:moderate"],
+        "community_moderator",
+    )
     assert (await staff_client.get("/api/v1/auth/me")).status_code == 401
 
 
@@ -130,8 +139,11 @@ async def test_delete_staff_account(signed_in, sql):
 
 
 def _active_super_admins(sql) -> int:
-    return sql("""SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active'
-                  AND permissions @> '["platform:super-admin"]'::jsonb""", fetch="one")[0]
+    return sql(
+        """SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active'
+                  AND permissions @> '["platform:super-admin"]'::jsonb""",
+        fetch="one",
+    )[0]
 
 
 def _synchronise_lock_entry(monkeypatch, parties: int = 2):

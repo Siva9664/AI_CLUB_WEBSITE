@@ -226,6 +226,7 @@ def parse_config(payload: dict) -> AssessmentConfig:
 
 # --------------------------------------------------------------- storage
 
+
 async def load_row(db: AsyncSession, assessment_id: str, lock: bool = False) -> dict:
     row = await one(db, "SELECT * FROM assessments WHERE id = :id" + (" FOR UPDATE" if lock else ""), {"id": assessment_id})
     if not row:
@@ -234,8 +235,12 @@ async def load_row(db: AsyncSession, assessment_id: str, lock: bool = False) -> 
 
 
 async def bank_ids_of(db: AsyncSession, assessment_id: str) -> list[str]:
-    return [row["bank_id"] for row in await rows(
-        db, "SELECT bank_id FROM assessment_source_banks WHERE assessment_id = :id ORDER BY position, bank_id", {"id": assessment_id})]
+    return [
+        row["bank_id"]
+        for row in await rows(
+            db, "SELECT bank_id FROM assessment_source_banks WHERE assessment_id = :id ORDER BY position, bank_id", {"id": assessment_id}
+        )
+    ]
 
 
 def config_from_row(row: dict, bank_ids: list[str]) -> dict:
@@ -293,33 +298,52 @@ def _column_values(config: AssessmentConfig, maximum: Decimal | None = None) -> 
     maximum = maximum if maximum is not None else config.static_max()
     passing_marks = config.passing.value if config.passing.mode == "marks" else None
     if maximum is not None and passing_marks is not None and passing_marks > maximum:
-        raise problem(422, f"The pass mark ({num(passing_marks)}) cannot exceed the maximum marks ({num(maximum)}).",
-                      "VALIDATION_ERROR")
+        raise problem(422, f"The pass mark ({num(passing_marks)}) cannot exceed the maximum marks ({num(maximum)}).", "VALIDATION_ERROR")
     total_points = float(maximum) if maximum is not None else float(max(Decimal("1"), passing_marks or Decimal("1")))
     rules = config.eligibility
-    mode = "all" if rules.all_students and not (rules.student_ids or rules.identifiers or rules.group_ids or rules.has_filter()) \
+    mode = (
+        "all"
+        if rules.all_students and not (rules.student_ids or rules.identifiers or rules.group_ids or rules.has_filter())
         else ("filters" if rules.has_filter() or rules.group_ids else "selected")
+    )
     return {
-        "title": config.title, "description": config.description, "instructions": config.instructions,
-        "category": config.category, "start_at": config.opens_at, "end_at": config.closes_at,
-        "duration_minutes": config.duration_minutes, "bank_id": config.bank_ids[0] if config.bank_ids else None,
-        "selection_mode": config.selection_mode, "difficulty_mode": config.difficulty_mode,
-        "easy_count": config.counts.easy, "medium_count": config.counts.medium, "hard_count": config.counts.hard,
+        "title": config.title,
+        "description": config.description,
+        "instructions": config.instructions,
+        "category": config.category,
+        "start_at": config.opens_at,
+        "end_at": config.closes_at,
+        "duration_minutes": config.duration_minutes,
+        "bank_id": config.bank_ids[0] if config.bank_ids else None,
+        "selection_mode": config.selection_mode,
+        "difficulty_mode": config.difficulty_mode,
+        "easy_count": config.counts.easy,
+        "medium_count": config.counts.medium,
+        "hard_count": config.counts.hard,
         "question_count": max(1, config.per_attempt_count()),
-        "question_types": as_json(config.question_types), "selected_question_ids": as_json(config.question_ids),
-        "points_mode": POINTS_MODE[config.marks.scheme], "marks_equal": config.marks.equal,
-        "marks_easy": config.marks.easy, "marks_medium": config.marks.medium, "marks_hard": config.marks.hard,
+        "question_types": as_json(config.question_types),
+        "selected_question_ids": as_json(config.question_ids),
+        "points_mode": POINTS_MODE[config.marks.scheme],
+        "marks_equal": config.marks.equal,
+        "marks_easy": config.marks.easy,
+        "marks_medium": config.marks.medium,
+        "marks_hard": config.marks.hard,
         "question_mark_overrides": as_json({key: str(value) for key, value in config.marks.per_question.items()}),
-        "negative_mode": config.negative.mode, "negative_marking_enabled": config.negative.mode != "none",
-        "negative_fixed": config.negative.fixed, "negative_easy": config.negative.easy,
-        "negative_medium": config.negative.medium, "negative_hard": config.negative.hard,
+        "negative_mode": config.negative.mode,
+        "negative_marking_enabled": config.negative.mode != "none",
+        "negative_fixed": config.negative.fixed,
+        "negative_easy": config.negative.easy,
+        "negative_medium": config.negative.medium,
+        "negative_hard": config.negative.hard,
         "passing_marks": passing_marks,
         "passing_percentage": config.passing.value if config.passing.mode == "percentage" else None,
-        "randomize_questions": config.randomize_questions, "randomize_options": config.randomize_options,
+        "randomize_questions": config.randomize_questions,
+        "randomize_options": config.randomize_options,
         "attempt_limit": config.attempt_limit,
         "assignment_mode": mode,
         "assignment_filters": as_json({"engine": 2, "rules": rules.model_dump()}),
-        "max_marks": maximum, "total_points": total_points,
+        "max_marks": maximum,
+        "total_points": total_points,
     }
 
 
@@ -335,23 +359,57 @@ async def _check_banks(db: AsyncSession, bank_ids: list[str]) -> None:
 async def _store_banks(db: AsyncSession, assessment_id: str, bank_ids: list[str]) -> None:
     await execute(db, "DELETE FROM assessment_source_banks WHERE assessment_id = :id", {"id": assessment_id})
     if bank_ids:
-        await execute(db, "INSERT INTO assessment_source_banks (assessment_id, bank_id, position) VALUES (:a, :b, :p)",
-                      [{"a": assessment_id, "b": bank_id, "p": index} for index, bank_id in enumerate(bank_ids)])
+        await execute(
+            db,
+            "INSERT INTO assessment_source_banks (assessment_id, bank_id, position) VALUES (:a, :b, :p)",
+            [{"a": assessment_id, "b": bank_id, "p": index} for index, bank_id in enumerate(bank_ids)],
+        )
 
 
-ASSIGNABLE = ["title", "description", "instructions", "category", "start_at", "end_at", "duration_minutes", "bank_id",
-              "selection_mode", "difficulty_mode", "easy_count", "medium_count", "hard_count", "question_count",
-              "question_types", "selected_question_ids", "points_mode", "marks_equal", "marks_easy", "marks_medium",
-              "marks_hard", "question_mark_overrides", "negative_mode", "negative_marking_enabled", "negative_fixed",
-              "negative_easy", "negative_medium", "negative_hard", "passing_marks", "passing_percentage",
-              "randomize_questions", "randomize_options", "attempt_limit", "assignment_mode", "assignment_filters",
-              "max_marks", "total_points"]
+ASSIGNABLE = [
+    "title",
+    "description",
+    "instructions",
+    "category",
+    "start_at",
+    "end_at",
+    "duration_minutes",
+    "bank_id",
+    "selection_mode",
+    "difficulty_mode",
+    "easy_count",
+    "medium_count",
+    "hard_count",
+    "question_count",
+    "question_types",
+    "selected_question_ids",
+    "points_mode",
+    "marks_equal",
+    "marks_easy",
+    "marks_medium",
+    "marks_hard",
+    "question_mark_overrides",
+    "negative_mode",
+    "negative_marking_enabled",
+    "negative_fixed",
+    "negative_easy",
+    "negative_medium",
+    "negative_hard",
+    "passing_marks",
+    "passing_percentage",
+    "randomize_questions",
+    "randomize_options",
+    "attempt_limit",
+    "assignment_mode",
+    "assignment_filters",
+    "max_marks",
+    "total_points",
+]
 JSON_COLUMNS = {"question_types", "selected_question_ids", "question_mark_overrides", "assignment_filters"}
 
 
 def _assignments() -> str:
-    return ", ".join(f"{column} = CAST(:{column} AS jsonb)" if column in JSON_COLUMNS else f"{column} = :{column}"
-                     for column in ASSIGNABLE)
+    return ", ".join(f"{column} = CAST(:{column} AS jsonb)" if column in JSON_COLUMNS else f"{column} = :{column}" for column in ASSIGNABLE)
 
 
 async def create(db: AsyncSession, config: AssessmentConfig, actor_id: str) -> str:
@@ -359,28 +417,39 @@ async def create(db: AsyncSession, config: AssessmentConfig, actor_id: str) -> s
     values = _column_values(config)
     assessment_id = new_id()
     now = clock.now()
-    columns = ", ".join(["id", "kind", "assessment_type", "status", "engine_version", "allow_backward", "created_by",
-                         "created_at", "updated_at", *ASSIGNABLE])
-    placeholders = ", ".join([":id", "'mcq'", "'mixed'", "'draft'", "2", "TRUE", ":actor", ":at", ":at",
-                              *[f"CAST(:{c} AS jsonb)" if c in JSON_COLUMNS else f":{c}" for c in ASSIGNABLE]])
-    await execute(db, f"INSERT INTO assessments ({columns}) VALUES ({placeholders})",
-                  {**values, "id": assessment_id, "actor": actor_id, "at": now})
+    columns = ", ".join(
+        ["id", "kind", "assessment_type", "status", "engine_version", "allow_backward", "created_by", "created_at", "updated_at", *ASSIGNABLE]
+    )
+    placeholders = ", ".join(
+        [
+            ":id",
+            "'mcq'",
+            "'mixed'",
+            "'draft'",
+            "2",
+            "TRUE",
+            ":actor",
+            ":at",
+            ":at",
+            *[f"CAST(:{c} AS jsonb)" if c in JSON_COLUMNS else f":{c}" for c in ASSIGNABLE],
+        ]
+    )
+    await execute(db, f"INSERT INTO assessments ({columns}) VALUES ({placeholders})", {**values, "id": assessment_id, "actor": actor_id, "at": now})
     await _store_banks(db, assessment_id, config.bank_ids)
     return assessment_id
 
 
 async def update_draft(db: AsyncSession, row: dict, config: AssessmentConfig) -> None:
     if row["status"] != "draft":
-        raise problem(409, "Only draft assessments can be edited. Unpublish it first (only possible before any attempt).",
-                      "NOT_DRAFT")
+        raise problem(409, "Only draft assessments can be edited. Unpublish it first (only possible before any attempt).", "NOT_DRAFT")
     await _check_banks(db, config.bank_ids)
     values = _column_values(config)
-    await execute(db, f"UPDATE assessments SET {_assignments()}, updated_at = :at WHERE id = :id",
-                  {**values, "id": row["id"], "at": clock.now()})
+    await execute(db, f"UPDATE assessments SET {_assignments()}, updated_at = :at WHERE id = :id", {**values, "id": row["id"], "at": clock.now()})
     await _store_banks(db, row["id"], config.bank_ids)
 
 
 # ----------------------------------------------------------- validation
+
 
 async def _pool(db: AsyncSession, config: AssessmentConfig, lock: bool = False) -> list[dict]:
     if not config.bank_ids:
@@ -390,7 +459,8 @@ async def _pool(db: AsyncSession, config: AssessmentConfig, lock: bool = False) 
         """SELECT q.* FROM assessment_bank_questions q JOIN assessment_banks b ON b.id = q.bank_id
            WHERE q.bank_id = ANY(:banks) AND q.review_status = 'approved' AND b.archived_at IS NULL
              AND (cardinality(CAST(:types AS text[])) = 0 OR q.qtype = ANY(CAST(:types AS text[])))
-           ORDER BY q.created_at, q.id""" + (" FOR SHARE OF q" if lock else ""),
+           ORDER BY q.created_at, q.id"""
+        + (" FOR SHARE OF q" if lock else ""),
         {"banks": config.bank_ids, "types": config.question_types},
     )
 
@@ -406,18 +476,23 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
     if not config.bank_ids:
         issues.append("Choose at least one question bank.")
     else:
-        archived = await rows(db, "SELECT title FROM assessment_banks WHERE id = ANY(:ids) AND archived_at IS NOT NULL",
-                              {"ids": config.bank_ids})
+        archived = await rows(db, "SELECT title FROM assessment_banks WHERE id = ANY(:ids) AND archived_at IS NOT NULL", {"ids": config.bank_ids})
         if archived:
             issues.append("Archived banks cannot be used: " + ", ".join(row["title"] for row in archived) + ".")
     if config.difficulty_mode == "per_difficulty" and not config.selected_difficulties():
         issues.append("Choose at least one difficulty with a question count greater than zero.")
     if config.marks.scheme == "per_question" and (config.selection_mode != "fixed" or not config.question_ids):
         issues.append("Per-question marks need a fixed selection with explicitly chosen questions.")
-    if config.selection_mode == "randomized" and config.difficulty_mode == "unrestricted" and config.marks.scheme == "per_difficulty" \
-            and len({config.marks.easy, config.marks.medium, config.marks.hard}) != 1:
-        issues.append("Randomized unrestricted selection needs the same marks for every difficulty so every student has "
-                      "the same maximum marks. Use equal marks or select exact counts per difficulty.")
+    if (
+        config.selection_mode == "randomized"
+        and config.difficulty_mode == "unrestricted"
+        and config.marks.scheme == "per_difficulty"
+        and len({config.marks.easy, config.marks.medium, config.marks.hard}) != 1
+    ):
+        issues.append(
+            "Randomized unrestricted selection needs the same marks for every difficulty so every student has "
+            "the same maximum marks. Use equal marks or select exact counts per difficulty."
+        )
     for level in config.selected_difficulties():
         if config.marks.scheme != "per_question":
             assigned = config.assigned_marks("", level)
@@ -437,8 +512,7 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
     if config.selection_mode == "fixed" and config.question_ids:
         unknown = [qid for qid in config.question_ids if qid not in by_id]
         if unknown:
-            issues.append(f"{len(unknown)} chosen question(s) are not approved questions of the selected banks, "
-                          "types and difficulties.")
+            issues.append(f"{len(unknown)} chosen question(s) are not approved questions of the selected banks, types and difficulties.")
         else:
             chosen = [by_id[qid] for qid in config.question_ids]
             explicit = available_counts(chosen)
@@ -491,15 +565,19 @@ def _negative_for(config: AssessmentConfig, level: str) -> Decimal:
 
 async def publish(db: AsyncSession, row: dict, actor_id: str) -> dict:
     if row.get("engine_version") != 2:
-        raise problem(409, "Assessments created in the previous system cannot be published here; create a new one.",
-                      "LEGACY_ASSESSMENT")
+        raise problem(409, "Assessments created in the previous system cannot be published here; create a new one.", "LEGACY_ASSESSMENT")
     if row["status"] != "draft":
         raise problem(409, "Only draft assessments can be published.", "NOT_DRAFT")
     config = config_of(row, await bank_ids_of(db, row["id"]))
     report = await check(db, config, for_publish=True, lock=True)
     if not report["ok"]:
-        raise problem(422, "The assessment cannot be published: " + " ".join(report["issues"]), "PUBLISH_BLOCKED",
-                      issues=report["issues"], report=public_report(report))
+        raise problem(
+            422,
+            "The assessment cannot be published: " + " ".join(report["issues"]),
+            "PUBLISH_BLOCKED",
+            issues=report["issues"],
+            report=public_report(report),
+        )
     pool: list[dict] = report["_pool"]
     if config.selection_mode == "fixed":
         if report["_chosen"] is not None:
@@ -516,12 +594,15 @@ async def publish(db: AsyncSession, row: dict, actor_id: str) -> dict:
     now = clock.now()
     pool_rows = []
     maximum_fixed = Decimal("0")
-    heads = {item["question_id"]: int(item["id"]) for item in await rows(
-        db,
-        """SELECT v.id, v.question_id FROM assessment_question_versions v
+    heads = {
+        item["question_id"]: int(item["id"])
+        for item in await rows(
+            db,
+            """SELECT v.id, v.question_id FROM assessment_question_versions v
            JOIN unnest(CAST(:ids AS text[]), CAST(:versions AS int[])) AS t(qid, ver) ON v.question_id = t.qid AND v.version = t.ver""",
-        {"ids": [q["id"] for q in frozen], "versions": [int(q["version"]) for q in frozen]},
-    )}
+            {"ids": [q["id"] for q in frozen], "versions": [int(q["version"]) for q in frozen]},
+        )
+    }
     for position, question in enumerate(frozen):
         level = question["difficulty"].lower()
         assigned = config.assigned_marks(question["id"], level)
@@ -529,29 +610,42 @@ async def publish(db: AsyncSession, row: dict, actor_id: str) -> dict:
         if assigned is None or assigned <= 0:
             raise problem(422, "Every question needs marks greater than zero.", "PUBLISH_BLOCKED")
         if negative > assigned:
-            raise problem(422, f"Negative marks ({num(negative)}) exceed the marks of a {level} question ({num(assigned)}).",
-                          "PUBLISH_BLOCKED")
+            raise problem(422, f"Negative marks ({num(negative)}) exceed the marks of a {level} question ({num(assigned)}).", "PUBLISH_BLOCKED")
         maximum_fixed += assigned
         content = content_from_row(question)
         options = content["options"]
         correct_ids = content["correct_option_ids"]
         indices = [i for i, option in enumerate(options) if option["id"] in correct_ids]
-        pool_rows.append({
-            "id": new_id(), "assessment_id": row["id"], "source": question["id"], "position": position,
-            "kind": "mcq" if content["type"] in ("mcq_single", "true_false") else "coding",
-            "prompt": content["prompt"], "options_json": as_json([option["text"] for option in options]),
-            "correct_option": indices[0] if content["type"] in ("mcq_single", "true_false") and indices and indices[0] <= 3 else None,
-            "points": float(assigned), "language": (content.get("coding") or {}).get("language", ""),
-            "question_type": LEGACY_TYPE[content["type"]], "correct_options_json": as_json(indices),
-            "model_answer": (content["accepted_answers"] or [""])[0], "subject": content["subject"], "topic": content["topic"],
-            "difficulty": question["difficulty"], "explanation": content["explanation"], "question_version": content["version"],
-            "option_ids_json": as_json([option["id"] for option in options]),
-            "correct_option_id": correct_ids[0] if len(correct_ids) == 1 else None,
-            "correct_option_ids_json": as_json(correct_ids),
-            "version_id": heads.get(question["id"]) or await head_version_id(db, question),
-            "content_json": as_json(content), "bank_id": question["bank_id"],
-            "marks": assigned, "negative_marks": negative,
-        })
+        pool_rows.append(
+            {
+                "id": new_id(),
+                "assessment_id": row["id"],
+                "source": question["id"],
+                "position": position,
+                "kind": "mcq" if content["type"] in ("mcq_single", "true_false") else "coding",
+                "prompt": content["prompt"],
+                "options_json": as_json([option["text"] for option in options]),
+                "correct_option": indices[0] if content["type"] in ("mcq_single", "true_false") and indices and indices[0] <= 3 else None,
+                "points": float(assigned),
+                "language": (content.get("coding") or {}).get("language", ""),
+                "question_type": LEGACY_TYPE[content["type"]],
+                "correct_options_json": as_json(indices),
+                "model_answer": (content["accepted_answers"] or [""])[0],
+                "subject": content["subject"],
+                "topic": content["topic"],
+                "difficulty": question["difficulty"],
+                "explanation": content["explanation"],
+                "question_version": content["version"],
+                "option_ids_json": as_json([option["id"] for option in options]),
+                "correct_option_id": correct_ids[0] if len(correct_ids) == 1 else None,
+                "correct_option_ids_json": as_json(correct_ids),
+                "version_id": heads.get(question["id"]) or await head_version_id(db, question),
+                "content_json": as_json(content),
+                "bank_id": question["bank_id"],
+                "marks": assigned,
+                "negative_marks": negative,
+            }
+        )
     await execute(
         db,
         """INSERT INTO assessment_questions
@@ -573,8 +667,7 @@ async def publish(db: AsyncSession, row: dict, actor_id: str) -> dict:
         if maximum is None:  # pragma: no cover - rejected by check()
             raise problem(422, "Randomized selections need a constant maximum.", "PUBLISH_BLOCKED")
     if config.passing.mode == "marks" and config.passing.value > maximum:
-        raise problem(422, f"The pass mark ({num(config.passing.value)}) exceeds the maximum marks ({num(maximum)}).",
-                      "PUBLISH_BLOCKED")
+        raise problem(422, f"The pass mark ({num(config.passing.value)}) exceeds the maximum marks ({num(maximum)}).", "PUBLISH_BLOCKED")
     student_ids, _issues = await elig.resolve(db, config.eligibility)
     await elig.materialise(db, row["id"], student_ids)
     await execute(
@@ -583,8 +676,15 @@ async def publish(db: AsyncSession, row: dict, actor_id: str) -> dict:
              access_code_secret = coalesce(access_code_secret, :secret), published_at = :at, published_by = :actor,
              updated_at = :at
            WHERE id = :id""",
-        {"max": marks(maximum), "total": float(maximum), "count": config.per_attempt_count(),
-         "secret": access_codes.new_secret(), "at": now, "actor": actor_id, "id": row["id"]},
+        {
+            "max": marks(maximum),
+            "total": float(maximum),
+            "count": config.per_attempt_count(),
+            "secret": access_codes.new_secret(),
+            "at": now,
+            "actor": actor_id,
+            "id": row["id"],
+        },
     )
     return {"pool_size": len(pool_rows), "max_marks": num(maximum), "eligible_students": len(student_ids)}
 
@@ -596,8 +696,12 @@ async def unpublish(db: AsyncSession, row: dict) -> None:
     if attempts:
         raise problem(409, "Students have already attempted this assessment; close it instead.", "HAS_ATTEMPTS")
     await execute(db, "DELETE FROM assessment_questions WHERE assessment_id = :id", {"id": row["id"]})
-    await execute(db, """UPDATE assessments SET status = 'draft', published_at = NULL, published_by = NULL, updated_at = :at
-                         WHERE id = :id""", {"id": row["id"], "at": clock.now()})
+    await execute(
+        db,
+        """UPDATE assessments SET status = 'draft', published_at = NULL, published_by = NULL, updated_at = :at
+                         WHERE id = :id""",
+        {"id": row["id"], "at": clock.now()},
+    )
 
 
 async def preview(db: AsyncSession, row: dict) -> dict:
@@ -605,10 +709,21 @@ async def preview(db: AsyncSession, row: dict) -> dict:
     config = config_of(row, await bank_ids_of(db, row["id"]))
     if row["status"] != "draft":
         frozen = await rows(db, "SELECT * FROM assessment_questions WHERE assessment_id = :id ORDER BY position", {"id": row["id"]})
-        questions = [{**from_json(item["content_json"], {}), "marks": num(item["marks"]), "negative_marks": num(item["negative_marks"]),
-                      "version_id": item["version_id"]} for item in frozen if item.get("content_json") is not None]
-        return {"mode": "frozen_set" if config.selection_mode == "fixed" else "frozen_pool", "questions": questions,
-                "max_marks": num(row.get("max_marks"))}
+        questions = [
+            {
+                **from_json(item["content_json"], {}),
+                "marks": num(item["marks"]),
+                "negative_marks": num(item["negative_marks"]),
+                "version_id": item["version_id"],
+            }
+            for item in frozen
+            if item.get("content_json") is not None
+        ]
+        return {
+            "mode": "frozen_set" if config.selection_mode == "fixed" else "frozen_pool",
+            "questions": questions,
+            "max_marks": num(row.get("max_marks")),
+        }
     report = await check(db, config, for_publish=False)
     if not report["ok"]:
         return {"mode": "invalid", "questions": [], "report": public_report(report)}
@@ -616,13 +731,26 @@ async def preview(db: AsyncSession, row: dict) -> dict:
     questions = []
     for question in chosen:
         level = question["difficulty"].lower()
-        questions.append({**content_from_row(question), "marks": num(config.assigned_marks(question["id"], level)),
-                          "negative_marks": num(_negative_for(config, level))})
+        questions.append(
+            {
+                **content_from_row(question),
+                "marks": num(config.assigned_marks(question["id"], level)),
+                "negative_marks": num(_negative_for(config, level)),
+            }
+        )
     mode = "explicit_set" if report["_chosen"] is not None else "sample_draw"
-    return {"mode": mode, "questions": questions, "report": public_report(report),
-            "note": None if mode == "explicit_set" else
-            ("Fixed sets are drawn once at publication; this is an example." if config.selection_mode == "fixed"
-             else "Each student receives an independent draw like this one.")}
+    return {
+        "mode": mode,
+        "questions": questions,
+        "report": public_report(report),
+        "note": None
+        if mode == "explicit_set"
+        else (
+            "Fixed sets are drawn once at publication; this is an example."
+            if config.selection_mode == "fixed"
+            else "Each student receives an independent draw like this one."
+        ),
+    }
 
 
 def lifecycle(row: dict) -> str:

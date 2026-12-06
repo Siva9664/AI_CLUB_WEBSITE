@@ -106,8 +106,13 @@ STUDENT_SELECT = """SELECT u.id, u.member_id, u.email, u.name, u.status, u.role_
 FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id
 WHERE u.role = 'student'"""
 
-SORTS = {"name": "lower(u.name)", "member_id": "lower(u.member_id)", "created_at": "u.created_at",
-         "last_login_at": "u.last_login_at", "academic_roll_number": "lower(p.academic_roll_number)"}
+SORTS = {
+    "name": "lower(u.name)",
+    "member_id": "lower(u.member_id)",
+    "created_at": "u.created_at",
+    "last_login_at": "u.last_login_at",
+    "academic_roll_number": "lower(p.academic_roll_number)",
+}
 
 
 def student_dto(row: dict) -> dict:
@@ -137,8 +142,12 @@ def build_filters(*, q=None, department=None, academic_year=None, batch=None, se
     if q:
         where.append("(u.name ILIKE :q OR u.member_id ILIKE :q OR u.email ILIKE :q OR p.academic_roll_number ILIKE :q)")
         values["q"] = like_pattern(q)
-    for field, column, value in (("department", "p.department", department), ("batch", "p.batch", batch),
-                                 ("section", "p.section", section), ("group", "p.team", group)):
+    for field, column, value in (
+        ("department", "p.department", department),
+        ("batch", "p.batch", batch),
+        ("section", "p.section", section),
+        ("group", "p.team", group),
+    ):
         if value:
             where.append(f"lower({column}) = lower(:{field})")
             values[field] = value
@@ -156,8 +165,11 @@ async def list_students(db: Executor, params: PageParams, filters: dict, sort: s
     direction = "DESC" if order == "desc" else "ASC"
     order_by = f"{SORTS.get(sort, SORTS['name'])} {direction} NULLS LAST, u.id"
     total = await scalar(db, f"SELECT count(*) FROM ({STUDENT_SELECT}{clause}) s", values)
-    found = await rows(db, f"{STUDENT_SELECT}{clause} ORDER BY {order_by} LIMIT :limit OFFSET :offset",
-                       {**values, "limit": params.page_size, "offset": params.offset})
+    found = await rows(
+        db,
+        f"{STUDENT_SELECT}{clause} ORDER BY {order_by} LIMIT :limit OFFSET :offset",
+        {**values, "limit": params.page_size, "offset": params.offset},
+    )
     return [student_dto(row) for row in found], int(total or 0)
 
 
@@ -206,14 +218,24 @@ INSERT_PROFILE = """INSERT INTO student_profiles (user_id, department, academic_
 
 
 def insert_params(user_id: str, data: StudentFields, password_hash: str, status: str = "active") -> dict:
-    return {"id": user_id, "member_id": data.member_id, "email": data.email, "name": data.name, "hash": password_hash,
-            "status": status, "department": data.department, "academic_year": data.academic_year, "batch": data.batch,
-            "section": data.section, "team": data.group, "roll": data.academic_roll_number}
+    return {
+        "id": user_id,
+        "member_id": data.member_id,
+        "email": data.email,
+        "name": data.name,
+        "hash": password_hash,
+        "status": status,
+        "department": data.department,
+        "academic_year": data.academic_year,
+        "batch": data.batch,
+        "section": data.section,
+        "team": data.group,
+        "roll": data.academic_roll_number,
+    }
 
 
 async def create_student(db: Executor, actor: dict, data: StudentCreate) -> tuple[dict, str]:
-    users.raise_conflicts(await users.identity_conflicts(db, member_id=data.member_id, email=data.email,
-                                                         register_number=data.academic_roll_number))
+    users.raise_conflicts(await users.identity_conflicts(db, member_id=data.member_id, email=data.email, register_number=data.academic_roll_number))
     password = temporary_password()
     user_id = str(uuid.uuid4())
     params = insert_params(user_id, data, await hash_password(password), data.status)
@@ -222,26 +244,45 @@ async def create_student(db: Executor, actor: dict, data: StudentCreate) -> tupl
         await execute(db, INSERT_PROFILE, params)
     except IntegrityError:
         raise fail(409, "The member ID, email or register number is already in use.", "DUPLICATE_IDENTITY") from None
-    await audit(db, actor["id"], "student.created", "student", user_id,
-                {"memberId": data.member_id, "registerNumber": data.academic_roll_number, "mustChangePassword": True})
+    await audit(
+        db,
+        actor["id"],
+        "student.created",
+        "student",
+        user_id,
+        {"memberId": data.member_id, "registerNumber": data.academic_roll_number, "mustChangePassword": True},
+    )
     if data.send_email and data.email:
-        await email.enqueue(db, "account.created", data.email, {"name": data.name, "member_id": data.member_id},
-                            recipient_id=user_id, created_by=actor["id"])
+        await email.enqueue(
+            db, "account.created", data.email, {"name": data.name, "member_id": data.member_id}, recipient_id=user_id, created_by=actor["id"]
+        )
     return await get_student(db, user_id), password
 
 
 async def update_student(db: Executor, actor: dict, user_id: str, changes: dict) -> dict:
     target = await users.load_for_update(db, user_id, "student")
     current = await get_student(db, user_id)
-    users.raise_conflicts(await users.identity_conflicts(
-        db, member_id=changes.get("member_id"), email=changes.get("email"),
-        register_number=changes.get("academic_roll_number"), exclude_id=user_id))
+    users.raise_conflicts(
+        await users.identity_conflicts(
+            db,
+            member_id=changes.get("member_id"),
+            email=changes.get("email"),
+            register_number=changes.get("academic_roll_number"),
+            exclude_id=user_id,
+        )
+    )
     diff = {field: {"from": current[field], "to": value} for field, value in changes.items() if current.get(field) != value}
     if not diff:
         return current
     user_fields = {key: changes[key] for key in ("member_id", "email", "name", "status") if key in changes}
-    profile_map = {"department": "department", "academic_year": "academic_year", "batch": "batch", "section": "section",
-                   "group": "team", "academic_roll_number": "academic_roll_number"}
+    profile_map = {
+        "department": "department",
+        "academic_year": "academic_year",
+        "batch": "batch",
+        "section": "section",
+        "group": "team",
+        "academic_roll_number": "academic_roll_number",
+    }
     profile_fields = {profile_map[key]: changes[key] for key in profile_map if key in changes}
     try:
         if user_fields:
@@ -250,8 +291,7 @@ async def update_student(db: Executor, actor: dict, user_id: str, changes: dict)
         await execute(db, "INSERT INTO student_profiles (user_id) VALUES (:id) ON CONFLICT (user_id) DO NOTHING", {"id": user_id})
         if profile_fields:
             assignments = ", ".join(f"{key} = :{key}" for key in profile_fields)
-            await execute(db, f"UPDATE student_profiles SET {assignments}, updated_at = NOW() WHERE user_id = :id",
-                          {**profile_fields, "id": user_id})
+            await execute(db, f"UPDATE student_profiles SET {assignments}, updated_at = NOW() WHERE user_id = :id", {**profile_fields, "id": user_id})
     except IntegrityError:
         raise fail(409, "The member ID, email or register number is already in use.", "DUPLICATE_IDENTITY") from None
     if "status" in diff and changes["status"] != "active":
@@ -265,9 +305,14 @@ BULK_LIMIT = 500
 
 async def bulk(db: Executor, actor: dict, action: str, user_ids: list[str], group: str | None) -> dict:
     """Apply one action to many students in a single transaction. Missing or non-student IDs are reported, not fatal."""
-    found = {row["id"]: row for row in await rows(
-        db, "SELECT id, member_id, name, email, status FROM users WHERE role = 'student' AND id = ANY(:ids) ORDER BY id FOR UPDATE",
-        {"ids": user_ids})}
+    found = {
+        row["id"]: row
+        for row in await rows(
+            db,
+            "SELECT id, member_id, name, email, status FROM users WHERE role = 'student' AND id = ANY(:ids) ORDER BY id FOR UPDATE",
+            {"ids": user_ids},
+        )
+    }
     missing = sorted(set(user_ids) - set(found))
     results: list[dict] = []
     credentials: list[dict] = []
@@ -282,8 +327,12 @@ async def bulk(db: Executor, actor: dict, action: str, user_ids: list[str], grou
     elif action == "assign_group":
         value = check_text(group or "") or ""
         ids = list(found)
-        await execute(db, """INSERT INTO student_profiles (user_id) SELECT id FROM users WHERE id = ANY(:ids)
-                             ON CONFLICT (user_id) DO NOTHING""", {"ids": ids})
+        await execute(
+            db,
+            """INSERT INTO student_profiles (user_id) SELECT id FROM users WHERE id = ANY(:ids)
+                             ON CONFLICT (user_id) DO NOTHING""",
+            {"ids": ids},
+        )
         await execute(db, "UPDATE student_profiles SET team = :team, updated_at = NOW() WHERE user_id = ANY(:ids)", {"team": value, "ids": ids})
         results = [{"id": uid, "member_id": row["member_id"], "changed": True} for uid, row in found.items()]
     elif action == "reset_password":
@@ -293,8 +342,24 @@ async def bulk(db: Executor, actor: dict, action: str, user_ids: list[str], grou
             results.append({"id": uid, "member_id": row["member_id"], "changed": True})
     else:
         raise fail(422, "Unsupported bulk action.", "VALIDATION_ERROR")
-    await audit(db, actor["id"], f"student.bulk_{action}", "student", None,
-                {"count": len(found), "missing": len(missing), "group": group if action == "assign_group" else None,
-                 "memberIds": sorted(row["member_id"] for row in found.values())[:200]})
-    return {"action": action, "updated": sum(1 for item in results if item["changed"]), "matched": len(found), "missing": missing,
-            "results": results, **({"credentials": credentials} if action == "reset_password" else {})}
+    await audit(
+        db,
+        actor["id"],
+        f"student.bulk_{action}",
+        "student",
+        None,
+        {
+            "count": len(found),
+            "missing": len(missing),
+            "group": group if action == "assign_group" else None,
+            "memberIds": sorted(row["member_id"] for row in found.values())[:200],
+        },
+    )
+    return {
+        "action": action,
+        "updated": sum(1 for item in results if item["changed"]),
+        "matched": len(found),
+        "missing": missing,
+        "results": results,
+        **({"credentials": credentials} if action == "reset_password" else {}),
+    }

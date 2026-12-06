@@ -128,25 +128,55 @@ async def post_dtos(db: Executor, found: list[dict], user: dict, *, moderation: 
         {"ids": [row["id"] for row in found]},
     )
     base = "/api/v1/admin/community/media" if moderation else "/api/v1/community/media"
-    return [{
-        "id": row["id"], "title": row["title"], "body": row["body"], "tag": row["tag"], "link_url": row["link_url"],
-        "author": author(row), "created_at": iso(row["created_at"]), "edited_at": iso(row["edited_at"]), "status": row["status"],
-        "is_locked": bool(row["is_locked"]), "is_pinned": bool(row["is_pinned"]), "pinned_at": iso(row["pinned_at"]),
-        "score": int(row["score"] or 0), "my_vote": int(row["my_vote"] or 0), "comment_count": int(row["comment_count"] or 0),
-        "can_edit": row["author_id"] == user["id"] and row["status"] == "visible" and not row["is_locked"],
-        "attachments": [{"id": image["media_id"], "description": image["description"], "width": image["width"], "height": image["height"],
-                         "url": f"{base}/{image['media_id']}", "thumbnail_url": f"{base}/{image['media_id']}/thumbnail"}
-                        for image in images if image["post_id"] == row["id"]],
-    } for row in found]
+    return [
+        {
+            "id": row["id"],
+            "title": row["title"],
+            "body": row["body"],
+            "tag": row["tag"],
+            "link_url": row["link_url"],
+            "author": author(row),
+            "created_at": iso(row["created_at"]),
+            "edited_at": iso(row["edited_at"]),
+            "status": row["status"],
+            "is_locked": bool(row["is_locked"]),
+            "is_pinned": bool(row["is_pinned"]),
+            "pinned_at": iso(row["pinned_at"]),
+            "score": int(row["score"] or 0),
+            "my_vote": int(row["my_vote"] or 0),
+            "comment_count": int(row["comment_count"] or 0),
+            "can_edit": row["author_id"] == user["id"] and row["status"] == "visible" and not row["is_locked"],
+            "attachments": [
+                {
+                    "id": image["media_id"],
+                    "description": image["description"],
+                    "width": image["width"],
+                    "height": image["height"],
+                    "url": f"{base}/{image['media_id']}",
+                    "thumbnail_url": f"{base}/{image['media_id']}/thumbnail",
+                }
+                for image in images
+                if image["post_id"] == row["id"]
+            ],
+        }
+        for row in found
+    ]
 
 
 def comment_dto(row: dict, user: dict) -> dict:
     visible = row["status"] == "visible"
     return {
-        "id": row["id"], "post_id": row["post_id"], "parent_id": row["parent_id"], "depth": row["depth"], "status": row["status"],
+        "id": row["id"],
+        "post_id": row["post_id"],
+        "parent_id": row["parent_id"],
+        "depth": row["depth"],
+        "status": row["status"],
         "body": row["body"] if visible else "",
         "author": author(row) if visible else {"id": None, "name": "Unavailable member"},
-        "score": int(row["score"] or 0) if visible else 0, "my_vote": int(row["my_vote"] or 0) if visible else 0,
-        "created_at": iso(row["created_at"]), "edited_at": iso(row["edited_at"]) if visible else None,
-        "can_edit": visible and row["author_id"] == user["id"], "reply_count": int(row.get("reply_count") or 0),
+        "score": int(row["score"] or 0) if visible else 0,
+        "my_vote": int(row["my_vote"] or 0) if visible else 0,
+        "created_at": iso(row["created_at"]),
+        "edited_at": iso(row["edited_at"]) if visible else None,
+        "can_edit": visible and row["author_id"] == user["id"],
+        "reply_count": int(row.get("reply_count") or 0),
     }

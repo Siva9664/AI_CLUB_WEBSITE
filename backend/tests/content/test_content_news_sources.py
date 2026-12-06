@@ -11,24 +11,30 @@ from tests.content.test_content_news import rss
 
 NEWS = "/api/v1/admin/content/news"
 NOW = datetime.now(UTC)
-LONG = ("First sentence about a new robotics result. Second sentence adds context for readers. "
-        "Third sentence must not appear. " + "More filler text. " * 80)
+LONG = (
+    "First sentence about a new robotics result. Second sentence adds context for readers. "
+    "Third sentence must not appear. " + "More filler text. " * 80
+)
 
 
 def feed(items):
     body = "".join(
         f"<item><title>{title}</title><link>{link}</link><guid>{link}</guid>"
         f"<pubDate>{(NOW - timedelta(hours=1)).strftime('%a, %d %b %Y %H:%M:%S +0000')}</pubDate>"
-        f"<description>&lt;p&gt;{description}&lt;/p&gt;</description></item>" for title, link, description in items)
+        f"<description>&lt;p&gt;{description}&lt;/p&gt;</description></item>"
+        for title, link, description in items
+    )
     return f'<?xml version="1.0"?><rss version="2.0"><channel><title>Synthetic</title>{body}</channel></rss>'
 
 
-GOOD = feed([
-    ("Synthetic robot learns to stack blocks", "http://news.example.org/a?utm_source=x", LONG),
-    ("Synthetic robot learns to stack blocks!", "http://news.example.org/b", "Same title, another link."),
-    ("Synthetic lab opens new wing", "http://news.example.org/c", "Short note."),
-    ("Synthetic bad link", "http://127.0.0.1/secret", "Private address."),
-])
+GOOD = feed(
+    [
+        ("Synthetic robot learns to stack blocks", "http://news.example.org/a?utm_source=x", LONG),
+        ("Synthetic robot learns to stack blocks!", "http://news.example.org/b", "Same title, another link."),
+        ("Synthetic lab opens new wing", "http://news.example.org/c", "Short note."),
+        ("Synthetic bad link", "http://127.0.0.1/secret", "Private address."),
+    ]
+)
 FEEDS: dict[str, str | Exception] = {}
 
 
@@ -51,11 +57,21 @@ async def add_source(client, name="Synthetic Feed", url="http://feeds.example.or
     return response.json()
 
 
-@pytest.mark.parametrize("url", [
-    "ftp://feeds.example.org/rss", "file:///etc/passwd", "http://127.0.0.1/rss", "https://10.0.0.5/feed", "http://localhost/rss",
-    "http://user:pass@feeds.example.org/rss", "http://feeds.example.org:8080/rss", "http://printer.internal/rss", "feeds.example.org/rss",
-    "http://[::1]/rss",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ftp://feeds.example.org/rss",
+        "file:///etc/passwd",
+        "http://127.0.0.1/rss",
+        "https://10.0.0.5/feed",
+        "http://localhost/rss",
+        "http://user:pass@feeds.example.org/rss",
+        "http://feeds.example.org:8080/rss",
+        "http://printer.internal/rss",
+        "feeds.example.org/rss",
+        "http://[::1]/rss",
+    ],
+)
 async def test_source_url_validation_rejects_unsafe_hosts(client, editor, url):
     assert (await client.post(f"{NEWS}/sources", json={"name": "Bad", "url": url})).status_code == 422
     assert (await client.post(f"{NEWS}/sources/test", json={"url": url})).status_code == 422

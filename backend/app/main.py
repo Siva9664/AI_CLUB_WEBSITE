@@ -30,7 +30,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    version="2.0.0",
+    version="2.0.0rc1",
     docs_url="/api/v1/docs" if settings.app_env != "production" else None,
     openapi_url="/api/v1/openapi.json" if settings.app_env != "production" else None,
     redoc_url=None,
@@ -78,15 +78,11 @@ async def http_error_handler(request: Request, exc: HTTPException) -> JSONRespon
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    issues = [
-        {"location": [str(part) for part in issue.get("loc", [])], "message": issue.get("msg", "Invalid value.")}
-        for issue in exc.errors()
-    ]
+    issues = [{"location": [str(part) for part in issue.get("loc", [])], "message": issue.get("msg", "Invalid value.")} for issue in exc.errors()]
     first = issues[0]["message"] if issues else "Invalid request."
     return JSONResponse(
         status_code=422,
-        content={"error": f"Invalid request: {first}", "code": "VALIDATION_ERROR", "issues": issues,
-                 "request_id": _request_id(request)},
+        content={"error": f"Invalid request: {first}", "code": "VALIDATION_ERROR", "issues": issues, "request_id": _request_id(request)},
     )
 
 
@@ -101,16 +97,15 @@ async def database_error_handler(request: Request, exc: SQLAlchemyError) -> JSON
         logger.warning("database_pool_busy", extra={"request_id": _request_id(request)})
         return JSONResponse(
             status_code=503,
-            content={"error": "The server is busy. Please try again in a few seconds.", "code": "SERVER_BUSY",
-                     "request_id": _request_id(request)},
+            content={"error": "The server is busy. Please try again in a few seconds.", "code": "SERVER_BUSY", "request_id": _request_id(request)},
             headers={"Cache-Control": "no-store", "Retry-After": str(BUSY_RETRY_AFTER_SECONDS)},
         )
-    logger.error("database_request_failed", extra={"request_id": _request_id(request), "error": type(exc).__name__},
-                 exc_info=settings.app_env != "production")
+    logger.error(
+        "database_request_failed", extra={"request_id": _request_id(request), "error": type(exc).__name__}, exc_info=settings.app_env != "production"
+    )
     return JSONResponse(
         status_code=503,
-        content={"error": "The database is temporarily unavailable.", "code": "DATABASE_UNAVAILABLE",
-                 "request_id": _request_id(request)},
+        content={"error": "The database is temporarily unavailable.", "code": "DATABASE_UNAVAILABLE", "request_id": _request_id(request)},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -120,8 +115,7 @@ async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResp
     logger.error("unhandled_request_error", extra={"request_id": _request_id(request)}, exc_info=True)
     return JSONResponse(
         status_code=500,
-        content={"error": "The server could not complete the request.", "code": "INTERNAL_ERROR",
-                 "request_id": _request_id(request)},
+        content={"error": "The server could not complete the request.", "code": "INTERNAL_ERROR", "request_id": _request_id(request)},
     )
 
 
@@ -139,8 +133,7 @@ async def health_ready(request: Request) -> JSONResponse:
         await database_probe()
     except Exception:
         logger.warning("readiness_database_unavailable", extra={"request_id": _request_id(request)})
-        return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"},
-                            headers={"Cache-Control": "no-store"})
+        return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"}, headers={"Cache-Control": "no-store"})
     return JSONResponse(content={"status": "ready", "database": "available"}, headers={"Cache-Control": "no-store"})
 
 

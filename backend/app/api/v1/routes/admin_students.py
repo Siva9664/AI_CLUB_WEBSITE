@@ -18,16 +18,33 @@ from app.services.system.common import PageParams, download, fail, page_params, 
 router = APIRouter()
 manage = require_permission("users:manage-students")
 Status = Literal["active", "inactive", "suspended"]
-EXPORT_HEADERS = ["Member ID", "Register Number", "Student Name", "Email ID", "Department", "Academic Year", "Batch", "Section",
-                  "Group", "Status", "Must Change Password", "Last Login", "Created"]
+EXPORT_HEADERS = [
+    "Member ID",
+    "Register Number",
+    "Student Name",
+    "Email ID",
+    "Department",
+    "Academic Year",
+    "Batch",
+    "Section",
+    "Group",
+    "Status",
+    "Must Change Password",
+    "Last Login",
+    "Created",
+]
 
 
-def student_filters(q: str | None = Query(None, max_length=100), department: str | None = Query(None, max_length=120),
-                    academic_year: int | None = Query(None, ge=1, le=6), batch: str | None = Query(None, max_length=40),
-                    section: str | None = Query(None, max_length=20), group: str | None = Query(None, max_length=60),
-                    status: Status | None = None) -> dict:
-    return {"q": q, "department": department, "academic_year": academic_year, "batch": batch, "section": section,
-            "group": group, "status": status}
+def student_filters(
+    q: str | None = Query(None, max_length=100),
+    department: str | None = Query(None, max_length=120),
+    academic_year: int | None = Query(None, ge=1, le=6),
+    batch: str | None = Query(None, max_length=40),
+    section: str | None = Query(None, max_length=20),
+    group: str | None = Query(None, max_length=60),
+    status: Status | None = None,
+) -> dict:
+    return {"q": q, "department": department, "academic_year": academic_year, "batch": batch, "section": section, "group": group, "status": status}
 
 
 async def _read_upload(file: UploadFile) -> bytes:
@@ -38,10 +55,15 @@ async def _read_upload(file: UploadFile) -> bytes:
 
 
 @router.get("")
-async def list_students(response: Response, params: PageParams = Depends(page_params), filters: dict = Depends(student_filters),
-                        sort: Literal["name", "member_id", "created_at", "last_login_at", "academic_roll_number"] = "name",
-                        order: Literal["asc", "desc"] = "asc", _: dict = Depends(manage),
-                        db: AsyncSession = Depends(get_session)) -> dict:
+async def list_students(
+    response: Response,
+    params: PageParams = Depends(page_params),
+    filters: dict = Depends(student_filters),
+    sort: Literal["name", "member_id", "created_at", "last_login_at", "academic_roll_number"] = "name",
+    order: Literal["asc", "desc"] = "asc",
+    _: dict = Depends(manage),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     response.headers.update(NO_STORE)
     items, total = await students.list_students(db, params, filters, sort, order)
     return paged(items, total, params)
@@ -53,29 +75,53 @@ async def student_facets(_: dict = Depends(manage), db: AsyncSession = Depends(g
 
 
 @router.get("/export")
-async def export_students(format: Literal["csv", "xlsx"] = "csv", filters: dict = Depends(student_filters),
-                          actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> Response:
+async def export_students(
+    format: Literal["csv", "xlsx"] = "csv",
+    filters: dict = Depends(student_filters),
+    actor: dict = Depends(manage),
+    db: AsyncSession = Depends(get_session),
+) -> Response:
     items = await students.all_students(db, filters)
-    await audit(db, actor["id"], "student.exported", "student", None,
-                {"format": format, "count": len(items), "filters": {k: v for k, v in filters.items() if v}})
+    await audit(
+        db,
+        actor["id"],
+        "student.exported",
+        "student",
+        None,
+        {"format": format, "count": len(items), "filters": {k: v for k, v in filters.items() if v}},
+    )
     await db.commit()
-    rows = [[s["member_id"], s["academic_roll_number"] or "", s["name"], s["email"] or "", s["department"], s["academic_year"] or "",
-             s["batch"], s["section"], s["group"], s["status"], "yes" if s["must_change_password"] else "no",
-             s["last_login_at"] or "", s["created_at"]] for s in items]
+    rows = [
+        [
+            s["member_id"],
+            s["academic_roll_number"] or "",
+            s["name"],
+            s["email"] or "",
+            s["department"],
+            s["academic_year"] or "",
+            s["batch"],
+            s["section"],
+            s["group"],
+            s["status"],
+            "yes" if s["must_change_password"] else "no",
+            s["last_login_at"] or "",
+            s["created_at"],
+        ]
+        for s in items
+    ]
     return table_download(format, "students", "Students", EXPORT_HEADERS, rows, {"Member ID", "Register Number"})
 
 
 @router.get("/import/template")
 async def import_template(format: Literal["csv", "xlsx"] = "xlsx", _: dict = Depends(manage)) -> Response:
-    return table_download(format, "student-import-template", "Students", student_import.TEMPLATE_HEADERS, [],
-                          {"Member ID", "Register Number"})
+    return table_download(format, "student-import-template", "Students", student_import.TEMPLATE_HEADERS, [], {"Member ID", "Register Number"})
 
 
 @router.post("/import/preview")
-async def import_preview(response: Response, file: UploadFile = File(...), actor: dict = Depends(manage),
-                         db: AsyncSession = Depends(get_session)) -> dict:
-    await ratelimit.enforce(db, ratelimit.bucket_key("student-import-preview", actor["id"]), 60, 3600,
-                            "Too many import previews. Try again later.")
+async def import_preview(
+    response: Response, file: UploadFile = File(...), actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)
+) -> dict:
+    await ratelimit.enforce(db, ratelimit.bucket_key("student-import-preview", actor["id"]), 60, 3600, "Too many import previews. Try again later.")
     data = await _read_upload(file)
     try:
         items = student_import.parse_file(file.filename or "", data)
@@ -87,11 +133,15 @@ async def import_preview(response: Response, file: UploadFile = File(...), actor
 
 
 @router.post("/import/commit")
-async def import_commit(file: UploadFile = File(...), send_email: bool = Form(False), expected_sha256: str | None = Form(None),
-                        response_format: Literal["json", "csv"] = Form("json"), actor: dict = Depends(manage),
-                        db: AsyncSession = Depends(get_session)):
-    await ratelimit.enforce(db, ratelimit.bucket_key("student-import-commit", actor["id"]), 10, 3600,
-                            "Too many imports. Try again later.")
+async def import_commit(
+    file: UploadFile = File(...),
+    send_email: bool = Form(False),
+    expected_sha256: str | None = Form(None),
+    response_format: Literal["json", "csv"] = Form("json"),
+    actor: dict = Depends(manage),
+    db: AsyncSession = Depends(get_session),
+):
+    await ratelimit.enforce(db, ratelimit.bucket_key("student-import-commit", actor["id"]), 10, 3600, "Too many imports. Try again later.")
     data = await _read_upload(file)
     digest = student_import.file_digest(data)
     if expected_sha256 and expected_sha256.lower() != digest:
@@ -102,8 +152,7 @@ async def import_commit(file: UploadFile = File(...), send_email: bool = Form(Fa
         raise fail(422, str(error), "IMPORT_FILE_INVALID") from None
     result = await student_import.validate(db, items)
     if not result["can_commit"]:
-        raise fail(422, "Fix the listed rows before importing.", "IMPORT_ROWS_INVALID",
-                   rows=[row for row in result["rows"] if row["errors"]])
+        raise fail(422, "Fix the listed rows before importing.", "IMPORT_ROWS_INVALID", rows=[row for row in result["rows"] if row["errors"]])
     outcome = await student_import.commit(db, actor, items, send_email=send_email, file_name=file.filename or "", digest=digest)
     await db.commit()
     csv_data = student_import.credentials_csv(outcome["credentials"])
@@ -125,20 +174,21 @@ async def bulk_action(body: BulkInput, response: Response, actor: dict = Depends
     if body.action == "assign_group" and body.group is None:
         raise fail(422, "Choose a group (an empty string clears it).", "VALIDATION_ERROR")
     if body.action == "reset_password":
-        await ratelimit.enforce(db, ratelimit.bucket_key("admin-bulk-reset-password", actor["id"]), 5, 3600,
-                                "Too many bulk password resets. Try again later.")
+        await ratelimit.enforce(
+            db, ratelimit.bucket_key("admin-bulk-reset-password", actor["id"]), 5, 3600, "Too many bulk password resets. Try again later."
+        )
     result = await students.bulk(db, actor, body.action, sorted(set(body.user_ids)), body.group)
     await db.commit()
     response.headers.update(NO_STORE)
     if body.action == "reset_password":
-        result["credentials_csv"] = student_import.credentials_csv(
-            [{**c, "academic_roll_number": ""} for c in result["credentials"]]).decode("utf-8-sig")
+        result["credentials_csv"] = student_import.credentials_csv([{**c, "academic_roll_number": ""} for c in result["credentials"]]).decode(
+            "utf-8-sig"
+        )
     return result
 
 
 @router.post("", status_code=201)
-async def create_student(body: StudentCreate, response: Response, actor: dict = Depends(manage),
-                         db: AsyncSession = Depends(get_session)) -> dict:
+async def create_student(body: StudentCreate, response: Response, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
     student, password = await students.create_student(db, actor, body)
     await db.commit()
     response.headers.update(NO_STORE)
@@ -185,10 +235,8 @@ async def unlock_student_sign_in(user_id: str, actor: dict = Depends(manage), db
 
 
 @router.post("/{user_id}/reset-password")
-async def reset_student_password(user_id: str, response: Response, actor: dict = Depends(manage),
-                                 db: AsyncSession = Depends(get_session)) -> dict:
-    await ratelimit.enforce(db, ratelimit.bucket_key("admin-reset-password", actor["id"]), 30, 3600,
-                            "Too many password resets. Try again later.")
+async def reset_student_password(user_id: str, response: Response, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    await ratelimit.enforce(db, ratelimit.bucket_key("admin-reset-password", actor["id"]), 30, 3600, "Too many password resets. Try again later.")
     _, password = await users.reset_password(db, actor, user_id, "student", "student")
     await db.commit()
     response.headers.update(NO_STORE)
@@ -206,8 +254,7 @@ async def delete_student(user_id: str, actor: dict = Depends(manage), db: AsyncS
 @router.get("/{user_id}/avatar")
 async def student_avatar(user_id: str, _: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> Response:
     data, mime = await avatars.read_avatar(db, user_id)
-    return Response(content=data, media_type=mime, headers={"X-Content-Type-Options": "nosniff", **NO_STORE,
-                                                            "Content-Disposition": "inline"})
+    return Response(content=data, media_type=mime, headers={"X-Content-Type-Options": "nosniff", **NO_STORE, "Content-Disposition": "inline"})
 
 
 PREFIX = "/admin/students"

@@ -26,19 +26,20 @@ def _disposition(name: str, inline: bool) -> str:
 
 
 @router.api_route("/{file_id}", methods=["GET", "HEAD"])
-async def serve(file_id: str, request: Request, user: dict | None = Depends(optional_user),
-                db: AsyncSession = Depends(get_session)) -> FileResponse:
+async def serve(file_id: str, request: Request, user: dict | None = Depends(optional_user), db: AsyncSession = Depends(get_session)) -> FileResponse:
     if not FILE_ID.match(file_id):
         raise not_found("File")
-    record = await one(db, "SELECT id, original_name, mime_type, storage_key FROM files WHERE id = :id AND purpose = 'cms'",
-                       {"id": file_id})
+    record = await one(db, "SELECT id, original_name, mime_type, storage_key FROM files WHERE id = :id AND purpose = 'cms'", {"id": file_id})
     if not record:
         raise not_found("File")
     public = await access.is_public(db, file_id)
     if not public:
         allowed = access.is_media_admin(user) or (
-            bool(user) and user["role"] == "student" and not user.get("must_change_password")
-            and await access.student_can_read(db, file_id, user["id"]))
+            bool(user)
+            and user["role"] == "student"
+            and not user.get("must_change_password")
+            and await access.student_can_read(db, file_id, user["id"])
+        )
         if not allowed:
             raise not_found("File")  # never reveal that a private file exists
     path = storage.resolve(record["storage_key"])

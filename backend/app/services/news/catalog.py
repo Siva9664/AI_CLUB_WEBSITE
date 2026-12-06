@@ -27,9 +27,18 @@ def approved(source_id: str | None) -> dict | None:
 
 def public_view(entry: dict, enabled: bool) -> dict:
     return {
-        "id": entry["id"], "name": entry["name"], "url": entry.get("url"), "homepage": entry.get("homepage"),
-        "verified": bool(entry.get("verified")), "verified_at": entry.get("verifiedAt"), "enabled": enabled,
-        "terms_url": entry.get("termsUrl"), "license": entry.get("license"), "attribution": entry.get("attribution"),
-        "category": entry.get("category"), "content_type": entry.get("contentType"),
-        "interval_hours": entry.get("intervalHours"), "reason": entry.get("reason"),
+        "id": entry["id"],
+        "name": entry["name"],
+        "url": entry.get("url"),
+        "homepage": entry.get("homepage"),
+        "verified": bool(entry.get("verified")),
+        "verified_at": entry.get("verifiedAt"),
+        "enabled": enabled,
+        "terms_url": entry.get("termsUrl"),
+        "license": entry.get("license"),
+        "attribution": entry.get("attribution"),
+        "category": entry.get("category"),
+        "content_type": entry.get("contentType"),
+        "interval_hours": entry.get("intervalHours"),
+        "reason": entry.get("reason"),
     }

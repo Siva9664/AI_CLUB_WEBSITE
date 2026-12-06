@@ -28,8 +28,12 @@ async def list_settings(_: dict = Depends(manage), db: AsyncSession = Depends(ge
 
 
 @router.get("/history")
-async def settings_history(params: PageParams = Depends(page_params), key: str | None = Query(None, max_length=100),
-                           _: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+async def settings_history(
+    params: PageParams = Depends(page_params),
+    key: str | None = Query(None, max_length=100),
+    _: dict = Depends(manage),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     items, total = await settings_admin.history(db, params, key)
     return paged(items, total, params)
 

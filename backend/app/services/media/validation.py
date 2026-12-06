@@ -32,12 +32,12 @@ TYPES: dict[str, MediaType] = {
     "video/mp4": MediaType("video/mp4", "video", ".mp4", frozenset({".mp4", ".m4v"})),
     "video/webm": MediaType("video/webm", "video", ".webm", frozenset({".webm"})),
     "application/pdf": MediaType("application/pdf", "document", ".pdf", frozenset({".pdf"})),
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
-        MediaType("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document", ".docx",
-                  frozenset({".docx"})),
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
-        MediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "document", ".xlsx",
-                  frozenset({".xlsx"})),
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": MediaType(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "document", ".docx", frozenset({".docx"})
+    ),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": MediaType(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "document", ".xlsx", frozenset({".xlsx"})
+    ),
 }
 MP4_BRANDS = {b"isom", b"iso2", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ", b"dash", b"mmp4", b"msnv"}
 ACTIVE_MARKERS = re.compile(

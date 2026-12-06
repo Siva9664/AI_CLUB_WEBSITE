@@ -13,13 +13,13 @@ BASE = "/api/v1/admin/assessment-reports"
 async def _take(manager, api, assessment_id, sql, correct: int):
     started = (await start(api, assessment_id, await code_of(manager, assessment_id))).json()
     attempt_id = started["attempt_id"]
-    served = sql("SELECT question_id, snapshot_json FROM assessment_attempt_questions WHERE attempt_id = %s ORDER BY position",
-                 (attempt_id,))
+    served = sql("SELECT question_id, snapshot_json FROM assessment_attempt_questions WHERE attempt_id = %s ORDER BY position", (attempt_id,))
     for seq, (question_id, snapshot) in enumerate(served, 1):
         keys = snapshot["correct_option_ids"]
         choice = keys[0] if seq <= correct else next(o["id"] for o in snapshot["options"] if o["id"] not in keys)
-        saved = await api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{question_id}",
-                              json={"response": {"option_id": choice}, "client_seq": seq})
+        saved = await api.put(
+            f"/api/v1/student/attempts/{attempt_id}/answers/{question_id}", json={"response": {"option_id": choice}, "client_seq": seq}
+        )
         assert saved.status_code == 200, saved.text
     assert (await api.post(f"/api/v1/student/attempts/{attempt_id}/submit")).status_code == 200
     return attempt_id
@@ -32,8 +32,9 @@ async def scene(manager, signed_in, frozen, sql):
     _, c = await signed_in("student", name="Chitra", department="CSE", academic_year=2, batch="B1", section="A")
     bank = await create_bank(manager)
     await import_approved(manager, bank, mcq_rows(6, "easy"))
-    assessment_id = await create_assessment(manager, [bank], frozen.now, title="Report test", category="Unit",
-                                            counts={"easy": 2}, passing={"mode": "percentage", "value": 50})
+    assessment_id = await create_assessment(
+        manager, [bank], frozen.now, title="Report test", category="Unit", counts={"easy": 2}, passing={"mode": "percentage", "value": 50}
+    )
     await publish(manager, assessment_id)
     attempts = {"a": await _take(manager, a_api, assessment_id, sql, 2), "b": await _take(manager, b_api, assessment_id, sql, 0)}
     return {"assessment_id": assessment_id, "students": {"a": a, "b": b, "c": c}, "attempts": attempts, "apis": {"a": a_api, "b": b_api}}
@@ -140,8 +141,13 @@ async def test_attempt_report_export_includes_keys_for_staff(manager, scene):
 
 async def test_report_permissions_and_student_privacy(manager, scene, signed_in, sql, client):
     attempt_id = scene["attempts"]["a"]
-    urls = [BASE, f"{BASE}/results", f"{BASE}/results/export", f"{BASE}/students/{scene['students']['a']['id']}",
-            f"{BASE}/attempts/{attempt_id}/export"]
+    urls = [
+        BASE,
+        f"{BASE}/results",
+        f"{BASE}/results/export",
+        f"{BASE}/students/{scene['students']['a']['id']}",
+        f"{BASE}/attempts/{attempt_id}/export",
+    ]
     for api in (scene["apis"]["a"], scene["apis"]["b"]):
         for url in urls:
             assert (await api.get(url)).status_code == 403, url

@@ -168,8 +168,10 @@ def main() -> int:
     if problems or legacy_calls:
         lines += ["", "## Open problems", ""] + [f"- {p}" for p in problems] + [f"- frontend legacy call: `{c}`" for c in legacy_calls]
     (ROOT / "docs/API_PARITY_MATRIX.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"inventory={len(inventory)} mapped={sum(counts.values())} {dict(counts)}",
-          f"problems={len(problems)} frontend_legacy_calls={len(legacy_calls)}")
+    print(
+        f"inventory={len(inventory)} mapped={sum(counts.values())} {dict(counts)}",
+        f"problems={len(problems)} frontend_legacy_calls={len(legacy_calls)}",
+    )
     for p in problems[:40]:
         print("  " + p)
     for c in legacy_calls[:40]:

@@ -21,8 +21,9 @@ async def load_for_update(db: Executor, user_id: str, role: str) -> dict:
     return row
 
 
-async def identity_conflicts(db: Executor, *, member_id: str | None = None, email: str | None = None,
-                             register_number: str | None = None, exclude_id: str | None = None) -> dict[str, str]:
+async def identity_conflicts(
+    db: Executor, *, member_id: str | None = None, email: str | None = None, register_number: str | None = None, exclude_id: str | None = None
+) -> dict[str, str]:
     """Case-insensitive uniqueness across every account.
 
     Sign-in accepts a member ID, email or register number, so a member ID or
@@ -66,8 +67,9 @@ async def change_status(db: Executor, actor: dict, user_id: str, role: str, stat
     await execute(db, "UPDATE users SET status = :status, updated_at = NOW() WHERE id = :id", {"status": status, "id": user_id})
     if status != "active":
         await revoke_sessions(db, user_id)
-    await audit(db, actor["id"], f"{entity}.status_changed", entity, user_id,
-                {"memberId": target["member_id"], "from": target["status"], "to": status})
+    await audit(
+        db, actor["id"], f"{entity}.status_changed", entity, user_id, {"memberId": target["member_id"], "from": target["status"], "to": status}
+    )
     target["status"] = status
     return target
 
@@ -101,8 +103,7 @@ async def unlock_sign_in(db: Executor, actor: dict, user_id: str, role: str, ent
     return target
 
 
-HISTORY_TABLES = (("assessment_attempts", "student_id", "assessment attempts"),
-                  ("achievement_students", "student_id", "linked achievements"))
+HISTORY_TABLES = (("assessment_attempts", "student_id", "assessment attempts"), ("achievement_students", "student_id", "linked achievements"))
 
 
 async def blocking_records(db: Executor, user_id: str) -> list[str]:
@@ -125,8 +126,7 @@ async def delete_account(db: Executor, actor: dict, user_id: str, role: str, ent
     policy.guard_final_super_admin(super_admins, target["id"], False)
     blockers = await blocking_records(db, user_id)
     if blockers:
-        raise fail(409, f"This account has {', '.join(blockers)}. Suspend it instead of deleting it.", "ACCOUNT_HAS_HISTORY",
-                   blockers=blockers)
+        raise fail(409, f"This account has {', '.join(blockers)}. Suspend it instead of deleting it.", "ACCOUNT_HAS_HISTORY", blockers=blockers)
     files = await rows(
         db,
         """SELECT f.id, f.storage_key FROM files f JOIN student_profiles p ON p.avatar_file_id = f.id
@@ -136,8 +136,14 @@ async def delete_account(db: Executor, actor: dict, user_id: str, role: str, ent
     await execute(db, "DELETE FROM users WHERE id = :id", {"id": user_id})
     for file in files:
         await execute(db, "DELETE FROM files WHERE id = :id", {"id": file["id"]})
-    await audit(db, actor["id"], f"{entity}.deleted", entity, user_id,
-                {"memberId": target["member_id"], "role": target["role"], "roleKey": target.get("role_key")})
+    await audit(
+        db,
+        actor["id"],
+        f"{entity}.deleted",
+        entity,
+        user_id,
+        {"memberId": target["member_id"], "role": target["role"], "roleKey": target.get("role_key")},
+    )
     return target, [file["storage_key"] for file in files]
 
 

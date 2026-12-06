@@ -33,13 +33,15 @@ def legacy_migrations() -> list[dict]:
         if not match:
             continue
         sql = path.read_text(encoding="utf-8")
-        items.append({
-            "version": int(match.group(1)),
-            "name": match.group(2),
-            "file": path.name,
-            "sql": sql,
-            "checksum": hashlib.sha256(sql.encode("utf-8")).hexdigest(),
-        })
+        items.append(
+            {
+                "version": int(match.group(1)),
+                "name": match.group(2),
+                "file": path.name,
+                "sql": sql,
+                "checksum": hashlib.sha256(sql.encode("utf-8")).hexdigest(),
+            }
+        )
     items.sort(key=lambda item: item["version"])
     versions = [item["version"] for item in items]
     if len(versions) != len(set(versions)):

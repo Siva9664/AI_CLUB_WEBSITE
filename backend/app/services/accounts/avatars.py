@@ -49,8 +49,12 @@ async def replace_avatar(db: Executor, user: dict, upload: bytes) -> tuple[str, 
     try:
         file_id = str(uuid.uuid4())
         await execute(db, "INSERT INTO student_profiles (user_id) VALUES (:id) ON CONFLICT (user_id) DO NOTHING", {"id": user["id"]})
-        old = await one(db, """SELECT f.id, f.storage_key FROM student_profiles p JOIN files f ON f.id = p.avatar_file_id
-                               WHERE p.user_id = :id FOR UPDATE OF p""", {"id": user["id"]})
+        old = await one(
+            db,
+            """SELECT f.id, f.storage_key FROM student_profiles p JOIN files f ON f.id = p.avatar_file_id
+                               WHERE p.user_id = :id FOR UPDATE OF p""",
+            {"id": user["id"]},
+        )
         await execute(
             db,
             """INSERT INTO files (id, original_name, stored_name, mime_type, size, storage_key, public_url, kind, is_public,
@@ -59,12 +63,19 @@ async def replace_avatar(db: Executor, user: dict, upload: bytes) -> tuple[str, 
                  'profile-avatar', :user, NOW(), NOW())""",
             {"id": file_id, "stored": key.rsplit("/", 1)[-1], "size": len(processed.data), "key": key, "user": user["id"]},
         )
-        await execute(db, "UPDATE student_profiles SET avatar_file_id = :file, updated_at = NOW() WHERE user_id = :id",
-                      {"file": file_id, "id": user["id"]})
+        await execute(
+            db, "UPDATE student_profiles SET avatar_file_id = :file, updated_at = NOW() WHERE user_id = :id", {"file": file_id, "id": user["id"]}
+        )
         if old:
             await execute(db, "DELETE FROM files WHERE id = :id", {"id": old["id"]})
-        await audit(db, user["id"], "profile.photo_updated", "student-profile", user["id"],
-                    {"fileId": file_id, "width": processed.width, "height": processed.height})
+        await audit(
+            db,
+            user["id"],
+            "profile.photo_updated",
+            "student-profile",
+            user["id"],
+            {"fileId": file_id, "width": processed.width, "height": processed.height},
+        )
     except BaseException:
         await storage.remove(key)
         raise
@@ -72,8 +83,12 @@ async def replace_avatar(db: Executor, user: dict, upload: bytes) -> tuple[str, 
 
 
 async def remove_avatar(db: Executor, user: dict) -> str | None:
-    old = await one(db, """SELECT f.id, f.storage_key FROM student_profiles p JOIN files f ON f.id = p.avatar_file_id
-                           WHERE p.user_id = :id FOR UPDATE OF p""", {"id": user["id"]})
+    old = await one(
+        db,
+        """SELECT f.id, f.storage_key FROM student_profiles p JOIN files f ON f.id = p.avatar_file_id
+                           WHERE p.user_id = :id FOR UPDATE OF p""",
+        {"id": user["id"]},
+    )
     if not old:
         return None
     await execute(db, "UPDATE student_profiles SET avatar_file_id = NULL, updated_at = NOW() WHERE user_id = :id", {"id": user["id"]})

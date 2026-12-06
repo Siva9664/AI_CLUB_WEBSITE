@@ -86,11 +86,16 @@ def parse_feed(xml: str) -> list[dict]:
             url = _text(entry, "link")
         published = next((_text(entry, name) for name in ("published", "pubDate", "date", "updated") if _text(entry, name)), "")
         categories = [item.get("term") or "".join(item.itertext()).strip() for item in _children(entry, "category")]
-        items.append({
-            "title": _text(entry, "title"), "url": url, "external_id": _text(entry, "id") or _text(entry, "guid"),
-            "published_at": published, "categories": [value for value in categories if value],
-            "description": _text(entry, "description") or _text(entry, "summary") or _text(entry, "subtitle"),
-        })
+        items.append(
+            {
+                "title": _text(entry, "title"),
+                "url": url,
+                "external_id": _text(entry, "id") or _text(entry, "guid"),
+                "published_at": published,
+                "categories": [value for value in categories if value],
+                "description": _text(entry, "description") or _text(entry, "summary") or _text(entry, "subtitle"),
+            }
+        )
     return items
 
 
@@ -100,13 +105,14 @@ def normalize_article(entry: dict, source: dict, clock: datetime | None = None) 
     title = plain_text(entry.get("title"), 220)
     raw_url = str(entry.get("url") or "")
     if source["id"] == "arxiv-research" and raw_url.startswith("http://arxiv.org/abs/"):
-        raw_url = "https:" + raw_url[len("http:"):]
+        raw_url = "https:" + raw_url[len("http:") :]
     custom = bool(source.get("custom"))
     canonical = feeds.safe_link(raw_url) if custom else safe_news_url(raw_url)
     event_start = normalize_date(entry.get("published_at")) if source.get("feedDateMeaning") == "event-start" else None
     published = now if source.get("feedDateMeaning") == "event-start" else normalize_date(entry.get("published_at"))
     if source.get("feedDateMeaning") == "event-start" and (
-            source.get("contentType") != "event" or not event_start or event_start > now + timedelta(days=3 * 366)):
+        source.get("contentType") != "event" or not event_start or event_start > now + timedelta(days=3 * 366)
+    ):
         raise ValueError("Invalid feed event date.")
     if not title or not canonical or not published or published > now + timedelta(minutes=5):
         raise ValueError("Missing or invalid article metadata.")
@@ -138,21 +144,33 @@ def normalize_article(entry: dict, source: dict, clock: datetime | None = None) 
         summary = excerpt
     elif mode == "research-metadata":
         classification = plain_text(", ".join(entry.get("categories", [])), 100) or "not supplied"
-        summary = (f"Research preprint published on {day}. Source classification: {classification}. Review the original research "
-                   "and its limitations at the source; preprints may not be peer reviewed.")
+        summary = (
+            f"Research preprint published on {day}. Source classification: {classification}. Review the original research "
+            "and its limitations at the source; preprints may not be peer reviewed."
+        )
     elif content_type == "event" and event_start:
-        summary = (f"Event listing discovered on {day}. The official {name} feed lists a scheduled start of "
-                   f"{event_start.date().isoformat()}. Registration and eligibility need administrator verification. "
-                   "Check the organizer's original listing.")
+        summary = (
+            f"Event listing discovered on {day}. The official {name} feed lists a scheduled start of "
+            f"{event_start.date().isoformat()}. Registration and eligibility need administrator verification. "
+            "Check the organizer's original listing."
+        )
     elif content_type == "event":
-        summary = (f"Event listing discovered on {day}. Registration dates, eligibility and event details require administrator "
-                   "verification at the original organizer's listing.")
+        summary = (
+            f"Event listing discovered on {day}. Registration dates, eligibility and event details require administrator "
+            "verification at the original organizer's listing."
+        )
     else:
         summary = f"Update published by {name} on {day}. Read the original publisher's announcement for the full details."
     article = {
-        "title": title, "summary": summary, "canonical_url": canonical, "title_key": title_key(title),
-        "external_id": plain_text(entry.get("external_id") or canonical, 500), "published_at": published,
-        "category": category, "content_type": content_type, "opportunity": {},
+        "title": title,
+        "summary": summary,
+        "canonical_url": canonical,
+        "title_key": title_key(title),
+        "external_id": plain_text(entry.get("external_id") or canonical, 500),
+        "published_at": published,
+        "category": category,
+        "content_type": content_type,
+        "opportunity": {},
     }
     if event_start:
         article["opportunity"] = {"startDate": event_start.isoformat(), "verificationStatus": "unverified"}

@@ -11,8 +11,21 @@ from decimal import Decimal
 from assessment_helpers import create_bank, import_approved, mcq_rows, publish, start, window
 from openpyxl import load_workbook
 
-FORBIDDEN_STUDENT_KEYS = {"correct_option_ids", "accepted_answers", "explanation", "rubric", "marks", "negative_marks",
-                          "is_correct", "awarded_marks", "percentage", "passed", "obtained", "max", "score"}
+FORBIDDEN_STUDENT_KEYS = {
+    "correct_option_ids",
+    "accepted_answers",
+    "explanation",
+    "rubric",
+    "marks",
+    "negative_marks",
+    "is_correct",
+    "awarded_marks",
+    "percentage",
+    "passed",
+    "obtained",
+    "max",
+    "score",
+}
 
 
 def all_keys(value) -> set[str]:
@@ -31,8 +44,8 @@ def pdf_text(content: bytes) -> str:
     """Decode every content stream of a reportlab PDF (ASCII85 and/or Flate) into searchable text."""
     chunks = []
     for match in re.finditer(rb"stream\r?\n(.*?)endstream", content, re.S):
-        header = content[max(0, match.start() - 300):match.start()]
-        header = header[header.rfind(b"<<"):]
+        header = content[max(0, match.start() - 300) : match.start()]
+        header = header[header.rfind(b"<<") :]
         data = match.group(1).strip()
         try:
             if b"ASCII85Decode" in header:
@@ -57,11 +70,22 @@ async def test_acceptance_40_of_60(manager, signed_in, sql, frozen):
     assert bank["approved_by_difficulty"] == {"easy": 50, "medium": 40, "hard": 30}
 
     # Assessment: 10 easy x 1, 10 medium x 2, 10 hard x 3 = 60; negative marking disabled.
-    created = await manager.post("/api/v1/admin/assessments", json={
-        "title": "Acceptance", "bank_ids": [bank_id], "duration_minutes": 45, **window(now),
-        "selection_mode": "randomized", "difficulty_mode": "per_difficulty", "counts": {"easy": 10, "medium": 10, "hard": 10},
-        "marks": {"scheme": "per_difficulty", "easy": 1, "medium": 2, "hard": 3}, "negative": {"mode": "none"},
-        "passing": {"mode": "percentage", "value": 50}, "eligibility": {"all_students": True}})
+    created = await manager.post(
+        "/api/v1/admin/assessments",
+        json={
+            "title": "Acceptance",
+            "bank_ids": [bank_id],
+            "duration_minutes": 45,
+            **window(now),
+            "selection_mode": "randomized",
+            "difficulty_mode": "per_difficulty",
+            "counts": {"easy": 10, "medium": 10, "hard": 10},
+            "marks": {"scheme": "per_difficulty", "easy": 1, "medium": 2, "hard": 3},
+            "negative": {"mode": "none"},
+            "passing": {"mode": "percentage", "value": 50},
+            "eligibility": {"all_students": True},
+        },
+    )
     assert created.status_code == 201, created.text
     assessment_id = created.json()["id"]
     check = (await manager.post(f"/api/v1/admin/assessments/{assessment_id}/pool-check")).json()
@@ -83,8 +107,11 @@ async def test_acceptance_40_of_60(manager, signed_in, sql, frozen):
     assert payload["attempt"]["deadline"] == (now + timedelta(minutes=45)).isoformat()
 
     # Answer exactly 8 easy, 7 medium and 6 hard correctly; every other question wrong.
-    served = sql("""SELECT question_id, difficulty, snapshot_json FROM assessment_attempt_questions
-                    WHERE attempt_id = %s ORDER BY position""", (attempt_id,))
+    served = sql(
+        """SELECT question_id, difficulty, snapshot_json FROM assessment_attempt_questions
+                    WHERE attempt_id = %s ORDER BY position""",
+        (attempt_id,),
+    )
     targets = {"easy": 8, "medium": 7, "hard": 6}
     seen = {"easy": 0, "medium": 0, "hard": 0}
     seq = 0
@@ -94,8 +121,9 @@ async def test_acceptance_40_of_60(manager, signed_in, sql, frozen):
         wrong = next(o["id"] for o in snapshot["options"] if o["id"] != key)
         choice = key if seen[difficulty] <= targets[difficulty] else wrong
         seq += 1
-        saved = await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{question_id}",
-                                      json={"response": {"option_id": choice}, "client_seq": seq})
+        saved = await student_api.put(
+            f"/api/v1/student/attempts/{attempt_id}/answers/{question_id}", json={"response": {"option_id": choice}, "client_seq": seq}
+        )
         assert saved.status_code == 200 and saved.json()["saved"] is True, saved.text
     assert seen == {"easy": 10, "medium": 10, "hard": 10}
 
@@ -104,12 +132,18 @@ async def test_acceptance_40_of_60(manager, signed_in, sql, frozen):
     assert set(submitted.json()) == {"id", "status", "submitted_at", "submission_reason", "answered_count", "question_count"}
 
     # Database rows.
-    obtained, maximum, completed = sql("SELECT obtained_marks, max_marks, evaluation_completed_at IS NOT NULL FROM assessment_attempts WHERE id = %s",
-                                       (attempt_id,), fetch="one")
+    obtained, maximum, completed = sql(
+        "SELECT obtained_marks, max_marks, evaluation_completed_at IS NOT NULL FROM assessment_attempts WHERE id = %s", (attempt_id,), fetch="one"
+    )
     assert obtained == Decimal("40.00") and maximum == Decimal("60.00") and completed
-    per_level = {row[0]: (row[1], row[2]) for row in sql(
-        """SELECT difficulty, count(*) FILTER (WHERE is_correct), sum(awarded_marks) FROM assessment_attempt_questions
-           WHERE attempt_id = %s GROUP BY difficulty""", (attempt_id,))}
+    per_level = {
+        row[0]: (row[1], row[2])
+        for row in sql(
+            """SELECT difficulty, count(*) FILTER (WHERE is_correct), sum(awarded_marks) FROM assessment_attempt_questions
+           WHERE attempt_id = %s GROUP BY difficulty""",
+            (attempt_id,),
+        )
+    }
     assert per_level == {"easy": (8, Decimal("8.00")), "medium": (7, Decimal("14.00")), "hard": (6, Decimal("18.00"))}
     assert (obtained * 100 / maximum).quantize(Decimal("0.0001")) == Decimal("66.6667")
 
@@ -133,7 +167,10 @@ async def test_acceptance_40_of_60(manager, signed_in, sql, frozen):
     assert (summary["attempts"], summary["submitted"], summary["average"], summary["highest"], summary["lowest"]) == (1, 1, 40, 40, 40)
     assert summary["average_percentage"] == 66.6667 and summary["pass_count"] == 1
     assert [(d["difficulty"], d["served"], d["correct"], d["marks_obtained"], d["marks_max"]) for d in analytics["per_difficulty"]] == [
-        ("easy", 10, 8, 8, 10), ("medium", 10, 7, 14, 20), ("hard", 10, 6, 18, 30)]
+        ("easy", 10, 8, 8, 10),
+        ("medium", 10, 7, 14, 20),
+        ("hard", 10, 6, 18, 30),
+    ]
     assert len(analytics["per_question"]) == 30
 
     # Exports: CSV, XLSX, PDF.
@@ -143,7 +180,12 @@ async def test_acceptance_40_of_60(manager, signed_in, sql, frozen):
     assert len(records) == 1
     row = records[0]
     assert (row["Member ID"], row["Obtained Marks"], row["Maximum Marks"], row["Percentage"], row["Result"]) == (
-        student["member_id"], "40.00", "60.00", "66.6667", "Pass")
+        student["member_id"],
+        "40.00",
+        "60.00",
+        "66.6667",
+        "Pass",
+    )
     xlsx = await manager.get(f"/api/v1/admin/assessments/{assessment_id}/results/export?format=xlsx")
     sheet = load_workbook(io.BytesIO(xlsx.content), read_only=True).worksheets[0]
     table = [list(r) for r in sheet.iter_rows(values_only=True)]

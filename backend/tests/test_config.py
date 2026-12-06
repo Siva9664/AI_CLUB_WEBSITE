@@ -48,12 +48,15 @@ def test_relative_frontend_dist_is_anchored_to_the_repository():
     assert settings.frontend_dist == (REPO_ROOT / "frontend" / "dist").resolve()
 
 
-@pytest.mark.parametrize("secret", [
-    "CHANGE_ME_long_random_secret_at_least_32_chars",  # the .env.example value
-    "replace-with-a-long-random-session-secret-value",
-    "changeme-changeme-changeme-changeme-changeme",
-    "x" * 48,
-])
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "CHANGE_ME_long_random_secret_at_least_32_chars",  # the .env.example value
+        "replace-with-a-long-random-session-secret-value",
+        "changeme-changeme-changeme-changeme-changeme",
+        "x" * 48,
+    ],
+)
 def test_production_rejects_placeholder_session_secrets(secret):
     with pytest.raises(ValidationError, match="SESSION_SECRET"):
         build(session_secret=secret, allowed_origins="https://club.example.org")

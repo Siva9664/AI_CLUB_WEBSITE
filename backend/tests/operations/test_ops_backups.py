@@ -202,14 +202,18 @@ def gpg_keys(tmp_path):
     subprocess.run([*gpg, "--quick-add-key", fpr, "cv25519", "encr", "never"], check=True)  # noqa: S603
     public, secret = tmp_path / "public.asc", tmp_path / "secret.asc"
     public.write_bytes(subprocess.run([*gpg, "--armor", "--export", fpr], check=True, capture_output=True).stdout)  # noqa: S603
-    secret.write_bytes(subprocess.run([*gpg, "--pinentry-mode", "loopback", "--armor", "--export-secret-keys", fpr],  # noqa: S603
-                                      check=True, capture_output=True).stdout)
+    secret.write_bytes(
+        subprocess.run(
+            [*gpg, "--pinentry-mode", "loopback", "--armor", "--export-secret-keys", fpr],  # noqa: S603
+            check=True,
+            capture_output=True,
+        ).stdout
+    )
     secret.chmod(0o600)
     return public, secret
 
 
-async def test_encrypted_chain_is_blocked_without_the_key_and_passes_with_it(signed_in, make_user, sql, backup_env,
-                                                                             monkeypatch, gpg_keys):
+async def test_encrypted_chain_is_blocked_without_the_key_and_passes_with_it(signed_in, make_user, sql, backup_env, monkeypatch, gpg_keys):
     public, secret = gpg_keys
     monkeypatch.setenv("BACKUP_GPG_RECIPIENT_FILE", str(public))
     monkeypatch.setenv("BACKUP_ENCRYPTION", "required")

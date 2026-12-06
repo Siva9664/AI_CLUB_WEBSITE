@@ -46,8 +46,9 @@ def _encode(image: Image.Image, side: int, quality: int) -> tuple[bytes, int, in
     return output.getvalue(), copy.width, copy.height
 
 
-def process(data: bytes, *, max_bytes: int, max_side: int, thumbnail_side: int | None = None, quality: int = 85,
-            max_pixels: int = MAX_PIXELS) -> ProcessedImage:
+def process(
+    data: bytes, *, max_bytes: int, max_side: int, thumbnail_side: int | None = None, quality: int = 85, max_pixels: int = MAX_PIXELS
+) -> ProcessedImage:
     if not data:
         raise ImageRejected("Choose an image to upload.")
     if len(data) > max_bytes:

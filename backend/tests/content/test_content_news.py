@@ -13,10 +13,12 @@ NOW = datetime.now(UTC)
 
 
 def rss(items: list[tuple[str, str, datetime]]) -> str:
-    body = "".join(f"<item><title>{title}</title><link>{link}</link><guid>{link}</guid>"
-                   f"<pubDate>{date.strftime('%a, %d %b %Y %H:%M:%S +0000')}</pubDate>"
-                   "<description>Full article text that must never be stored.</description></item>"
-                   for title, link, date in items)
+    body = "".join(
+        f"<item><title>{title}</title><link>{link}</link><guid>{link}</guid>"
+        f"<pubDate>{date.strftime('%a, %d %b %Y %H:%M:%S +0000')}</pubDate>"
+        "<description>Full article text that must never be stored.</description></item>"
+        for title, link, date in items
+    )
     return f'<?xml version="1.0"?><rss version="2.0"><channel><title>Synthetic</title>{body}</channel></rss>'
 
 
@@ -25,25 +27,28 @@ ARXIV = f"""<?xml version="1.0" encoding="UTF-8"?>
   <entry>
     <id>http://arxiv.org/abs/2612.00001v2</id>
     <title>Synthetic Study of Gradient Things</title>
-    <published>{(NOW - timedelta(hours=3)).strftime('%Y-%m-%dT%H:%M:%SZ')}</published>
+    <published>{(NOW - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")}</published>
     <summary>Abstract text that must never be stored.</summary>
     <link href="http://arxiv.org/abs/2612.00001v2" rel="alternate" type="text/html"/>
     <link href="http://arxiv.org/pdf/2612.00001v2" rel="related" type="application/pdf"/>
     <category term="cs.LG"/>
   </entry>
   <entry>
-    <id>bad</id><title>Elsewhere</title><published>{NOW.strftime('%Y-%m-%dT%H:%M:%SZ')}</published>
+    <id>bad</id><title>Elsewhere</title><published>{NOW.strftime("%Y-%m-%dT%H:%M:%SZ")}</published>
     <link href="https://evil.example.com/abs/1" rel="alternate"/>
   </entry>
 </feed>"""
 
 FEEDS = {
-    "nasa-technology": rss([("Synthetic NASA Robotics Update for Lunar Rovers", "https://www.nasa.gov/synthetic-rovers/?utm_source=x",
-                             NOW - timedelta(hours=5))]),
-    "nist-information-technology": rss([
-        ("Synthetic NASA Robotics Update for Lunar Rover", "https://www.nist.gov/synthetic-near-duplicate", NOW - timedelta(hours=4)),
-        ("Synthetic NIST Cybersecurity Guidance Draft", "https://www.nist.gov/synthetic-guidance", NOW - timedelta(hours=2)),
-    ]),
+    "nasa-technology": rss(
+        [("Synthetic NASA Robotics Update for Lunar Rovers", "https://www.nasa.gov/synthetic-rovers/?utm_source=x", NOW - timedelta(hours=5))]
+    ),
+    "nist-information-technology": rss(
+        [
+            ("Synthetic NASA Robotics Update for Lunar Rover", "https://www.nist.gov/synthetic-near-duplicate", NOW - timedelta(hours=4)),
+            ("Synthetic NIST Cybersecurity Guidance Draft", "https://www.nist.gov/synthetic-guidance", NOW - timedelta(hours=2)),
+        ]
+    ),
     "nist-events": rss([("Synthetic AI Workshop", "https://www.nist.gov/news-events/events/synthetic-workshop", NOW + timedelta(days=20))]),
     "arxiv-research": ARXIV,
 }
@@ -75,8 +80,23 @@ def test_parse_and_normalize_metadata_only():
 
 
 def test_public_address_classifier():
-    for address in ("127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0",  # noqa: S104 - asserting it is rejected
-                    "192.0.2.10", "198.51.100.7", "203.0.113.9", "224.0.0.1", "::1", "2001:db8::1", "::ffff:127.0.0.1", "nonsense"):
+    for address in (
+        "127.0.0.1",
+        "10.1.2.3",
+        "172.16.0.1",
+        "192.168.1.1",
+        "169.254.169.254",
+        "100.64.0.1",
+        "0.0.0.0",  # noqa: S104 - asserting it is rejected
+        "192.0.2.10",
+        "198.51.100.7",
+        "203.0.113.9",
+        "224.0.0.1",
+        "::1",
+        "2001:db8::1",
+        "::ffff:127.0.0.1",
+        "nonsense",
+    ):
         assert fetch.is_public_address(address) is False, address
     for address in ("93.184.216.34", "192.0.66.108", "8.8.8.8"):
         assert fetch.is_public_address(address) is True, address
@@ -111,8 +131,9 @@ async def test_fetch_rejects_private_dns_redirects_and_bad_content():
     html = httpx.MockTransport(lambda request: httpx.Response(200, headers={"Content-Type": "text/html"}, content=b"<html></html>"))
     with pytest.raises(fetch.FetchError, match="content type"):
         await fetch.fetch_source(source, resolver=public, transport=html)
-    huge = httpx.MockTransport(lambda request: httpx.Response(200, headers={"Content-Type": "application/rss+xml"},
-                                                              content=b"<rss>" + b" " * (fetch.MAX_BYTES + 10)))
+    huge = httpx.MockTransport(
+        lambda request: httpx.Response(200, headers={"Content-Type": "application/rss+xml"}, content=b"<rss>" + b" " * (fetch.MAX_BYTES + 10))
+    )
     with pytest.raises(fetch.FetchError, match="length rejected|exceeds"):
         await fetch.fetch_source(source, resolver=public, transport=huge)
     good = httpx.MockTransport(lambda request: httpx.Response(200, headers={"Content-Type": "application/rss+xml"}, content=b"<rss/>"))
@@ -142,8 +163,9 @@ async def test_collection_dedupe_categories_and_approval(client, editor, sql, no
 
     rows_ = sql("SELECT title, excerpt, body FROM content_entries WHERE page_key = 'news'")
     assert rows_ and all(row[2] == "" and len(row[1]) <= 280 for row in rows_)  # summaries only, no article bodies
-    assert sql("SELECT canonical_url FROM news_details WHERE source_id = 'nasa-technology'", fetch="one")[0] == \
-        "https://www.nasa.gov/synthetic-rovers/"
+    assert (
+        sql("SELECT canonical_url FROM news_details WHERE source_id = 'nasa-technology'", fetch="one")[0] == "https://www.nasa.gov/synthetic-rovers/"
+    )
 
     # Everything valid is published at once: no pending queue and no approval step.
     assert sql("SELECT count(*) FROM news_details WHERE approval <> 'approved'", fetch="one")[0] == 0
@@ -157,8 +179,7 @@ async def test_collection_dedupe_categories_and_approval(client, editor, sql, no
     assert nasa["original_url"] == "https://www.nasa.gov/synthetic-rovers/" and nasa["trending_score"] > 0
     assert nasa["summary"] == "Full article text that must never be stored."
 
-    event = next(item for item in (await client.get(f"{NEWS}/items?status=published")).json()["items"]
-                 if item["title"] == "Synthetic AI Workshop")
+    event = next(item for item in (await client.get(f"{NEWS}/items?status=published")).json()["items"] if item["title"] == "Synthetic AI Workshop")
     assert event["category_label"] == "Events and Opportunities"
     assert (await client.patch(f"{NEWS}/items/{event['id']}", json={"body": "full text"})).status_code == 400
     categories = {item["key"]: item["count"] for item in (await client.get("/api/v1/public/news/categories")).json()["items"]}
@@ -179,7 +200,8 @@ async def test_collection_dedupe_categories_and_approval(client, editor, sql, no
 
     await client.put(f"{NEWS}/sources/nasa-technology", json={"enabled": False})
     assert "Synthetic NASA Robotics Update for Lunar Rovers" not in {
-        item["title"] for item in (await client.get("/api/v1/public/news")).json()["items"]}
+        item["title"] for item in (await client.get("/api/v1/public/news")).json()["items"]
+    }
     runs = (await client.get(f"{NEWS}/runs")).json()
     assert runs["total"] == 3 and runs["items"][0]["trigger_type"] == "admin"
 
@@ -195,8 +217,15 @@ async def test_collection_lease_prevents_double_run(sql, no_network):
 
 
 async def test_manual_news_trending_and_revisions(client, editor):
-    created = await client.post(f"{NEWS}/items", json={"title": "Synthetic club announcement", "summary": "Synthetic summary.",
-                                                       "category": "announcements", "source_url": "https://example.org/post?utm_source=x"})
+    created = await client.post(
+        f"{NEWS}/items",
+        json={
+            "title": "Synthetic club announcement",
+            "summary": "Synthetic summary.",
+            "category": "announcements",
+            "source_url": "https://example.org/post?utm_source=x",
+        },
+    )
     assert created.status_code == 201, created.text
     item = created.json()
     assert item["original_url"] == "https://example.org/post" and item["status"] == "draft"
@@ -236,10 +265,10 @@ def test_daily_schedule_is_0600_ist():
 
     job = REGISTRY["news.collect"]
     assert job.daily_at_ist == time(6, 0) and job.every is None
-    job.schedule_next(datetime(2026, 12, 5, 23, 0, tzinfo=UTC))   # 04:30 IST on 6 Dec
+    job.schedule_next(datetime(2026, 12, 5, 23, 0, tzinfo=UTC))  # 04:30 IST on 6 Dec
     assert job.next_run == datetime(2026, 12, 6, 0, 30, tzinfo=UTC)
     job.schedule_next(datetime(2026, 12, 6, 0, 30, tzinfo=UTC))  # exactly 06:00 IST: next day
     assert job.next_run == datetime(2026, 12, 7, 0, 30, tzinfo=UTC)
-    job.schedule_next(datetime(2026, 12, 6, 6, 0, tzinfo=UTC))    # 11:30 IST
+    job.schedule_next(datetime(2026, 12, 6, 6, 0, tzinfo=UTC))  # 11:30 IST
     assert job.next_run == datetime(2026, 12, 7, 0, 30, tzinfo=UTC)
     job.schedule_next(datetime.now(UTC))

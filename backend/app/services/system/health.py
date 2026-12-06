@@ -44,9 +44,16 @@ def _directory_report(path: Path) -> dict:
                 continue
         if truncated:
             break
-    report.update({"size_bytes": total_bytes, "file_count": min(files, WALK_LIMIT), "size_truncated": truncated,
-                   "filesystem_total_bytes": usage.total, "filesystem_free_bytes": usage.free,
-                   "filesystem_used_percent": round(usage.used / usage.total * 100, 1) if usage.total else None})
+    report.update(
+        {
+            "size_bytes": total_bytes,
+            "file_count": min(files, WALK_LIMIT),
+            "size_truncated": truncated,
+            "filesystem_total_bytes": usage.total,
+            "filesystem_free_bytes": usage.free,
+            "filesystem_used_percent": round(usage.used / usage.total * 100, 1) if usage.total else None,
+        }
+    )
     return report
 
 
@@ -61,10 +68,14 @@ async def report(db: Executor, app_version: str) -> dict:
     legacy = await one(db, "SELECT count(*)::int AS applied, max(version) AS latest FROM schema_migrations")
     head = await asyncio.to_thread(_alembic_head)
     storage_report, backup_report = await asyncio.gather(
-        asyncio.to_thread(_directory_report, Path(settings.storage_root)), asyncio.to_thread(_directory_report, backup_root()))
+        asyncio.to_thread(_directory_report, Path(settings.storage_root)), asyncio.to_thread(_directory_report, backup_root())
+    )
     jobs = await latest_jobs(db)
-    latest_backup = await one(db, """SELECT id::text AS id, kind, finished_at AS created_at, encrypted, verify_status
-                                        FROM backup_runs WHERE status = 'succeeded' ORDER BY finished_at DESC LIMIT 1""")
+    latest_backup = await one(
+        db,
+        """SELECT id::text AS id, kind, finished_at AS created_at, encrypted, verify_status
+                                        FROM backup_runs WHERE status = 'succeeded' ORDER BY finished_at DESC LIMIT 1""",
+    )
     queue = await email_counts(db)
     current = alembic["version_num"] if alembic else None
     checks = {
@@ -79,8 +90,13 @@ async def report(db: Executor, app_version: str) -> dict:
         "checks": checks,
         "app": {"version": app_version, "environment": settings.app_env, "python": platform.python_version()},
         "database": {"latency_ms": round(sorted(samples)[1], 2), "server_version": server["version"], "size_bytes": server["size"]},
-        "migrations": {"alembic_version": current, "alembic_head": head, "up_to_date": bool(head) and current == head,
-                       "legacy_applied": legacy["applied"], "legacy_latest": legacy["latest"]},
+        "migrations": {
+            "alembic_version": current,
+            "alembic_head": head,
+            "up_to_date": bool(head) and current == head,
+            "legacy_applied": legacy["applied"],
+            "legacy_latest": legacy["latest"],
+        },
         "storage": storage_report,
         "backups": {**backup_report, "latest": latest_backup},
         "jobs": jobs,

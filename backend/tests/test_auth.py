@@ -132,8 +132,7 @@ async def test_first_login_password_change_gate(client, make_user):
     assert body["redirect"] == "/change-password"
     weak = await client.post("/api/v1/auth/change-password", json={"currentPassword": password, "newPassword": "short"})
     assert weak.status_code == 422
-    changed = await client.post("/api/v1/auth/change-password",
-                                json={"currentPassword": password, "newPassword": "Brand-New-Pass-2026"})
+    changed = await client.post("/api/v1/auth/change-password", json={"currentPassword": password, "newPassword": "Brand-New-Pass-2026"})
     assert changed.status_code == 200
     me = (await client.get("/api/v1/auth/me")).json()["user"]
     assert me["must_change_password"] is False

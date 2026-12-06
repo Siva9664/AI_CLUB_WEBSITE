@@ -41,13 +41,18 @@ def admin_view(spec: EntitySpec, row: dict) -> dict:
         if key in row and key not in view:
             view[key] = row[key]
     if spec.key == "achievements":
-        view["students"] = [{"id": s.get("id"), "name": s.get("name"), "role": s.get("role")}
-                            for s in from_json(row.get("students"), []) or []]
-    view.update({
-        "status": row["status"], "published_at": row.get("published_at"), "sort_order": row.get("sort_order", 0),
-        "created_at": row.get("created_at"), "updated_at": row.get("updated_at"),
-        "public_live": bool(row.get("public_live")), "student_live": bool(row.get("student_live")),
-    })
+        view["students"] = [{"id": s.get("id"), "name": s.get("name"), "role": s.get("role")} for s in from_json(row.get("students"), []) or []]
+    view.update(
+        {
+            "status": row["status"],
+            "published_at": row.get("published_at"),
+            "sort_order": row.get("sort_order", 0),
+            "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at"),
+            "public_live": bool(row.get("public_live")),
+            "student_live": bool(row.get("student_live")),
+        }
+    )
     return view
 
 
@@ -62,15 +67,17 @@ async def _snapshot(db: Executor, spec: EntitySpec, entity_id: str) -> dict:
 
 
 async def record_revision(db: Executor, entity_type: str, entity_id: str, action: str, snapshot: dict, actor_id: str | None) -> int:
-    return int(await scalar(
-        db,
-        """INSERT INTO cms_revisions (id, entity_type, entity_id, revision, action, snapshot, created_by)
+    return int(
+        await scalar(
+            db,
+            """INSERT INTO cms_revisions (id, entity_type, entity_id, revision, action, snapshot, created_by)
            VALUES (:id, :type, :eid,
                    (SELECT COALESCE(MAX(revision), 0) + 1 FROM cms_revisions WHERE entity_type = :type AND entity_id = :eid),
                    :action, CAST(:snapshot AS jsonb), :actor)
            RETURNING revision""",
-        {"id": new_id(), "type": entity_type, "eid": entity_id, "action": action, "snapshot": as_json(snapshot), "actor": actor_id},
-    ))
+            {"id": new_id(), "type": entity_type, "eid": entity_id, "action": action, "snapshot": as_json(snapshot), "actor": actor_id},
+        )
+    )
 
 
 async def list_revisions(db: Executor, entity_type: str, entity_id: str) -> list[dict]:
@@ -84,8 +91,11 @@ async def list_revisions(db: Executor, entity_type: str, entity_id: str) -> list
 
 
 async def get_revision(db: Executor, entity_type: str, entity_id: str, revision: int) -> dict:
-    found = await one(db, "SELECT snapshot FROM cms_revisions WHERE entity_type = :type AND entity_id = :eid AND revision = :rev",
-                      {"type": entity_type, "eid": entity_id, "rev": revision})
+    found = await one(
+        db,
+        "SELECT snapshot FROM cms_revisions WHERE entity_type = :type AND entity_id = :eid AND revision = :rev",
+        {"type": entity_type, "eid": entity_id, "rev": revision},
+    )
     if not found:
         raise not_found("Revision")
     return from_json(found["snapshot"], {})
@@ -95,10 +105,12 @@ def validate_model(model: type[BaseModel], values: dict, label: str):
     try:
         return model.model_validate(values)
     except ValidationError as error:
-        issues = [{"location": [str(part) for part in issue.get("loc", [])], "message": issue.get("msg", "Invalid value.")}
-                  for issue in error.errors()]
-        raise HTTPException(status_code=422, detail={"error": f"Invalid {label}: {issues[0]['message']}",
-                                                     "code": "VALIDATION_ERROR", "issues": issues}) from None
+        issues = [
+            {"location": [str(part) for part in issue.get("loc", [])], "message": issue.get("msg", "Invalid value.")} for issue in error.errors()
+        ]
+        raise HTTPException(
+            status_code=422, detail={"error": f"Invalid {label}: {issues[0]['message']}", "code": "VALIDATION_ERROR", "issues": issues}
+        ) from None
 
 
 def _validate(spec: EntitySpec, values: dict):
@@ -133,9 +145,13 @@ def _value_sql(spec: EntitySpec, column: str) -> str:
 
 async def _files_of(db: Executor, spec: EntitySpec, entity_id: str) -> list[str | None]:
     if spec.key == "albums":
-        found = await rows(db, """SELECT cover_file_id AS f FROM gallery_albums WHERE id = :id
+        found = await rows(
+            db,
+            """SELECT cover_file_id AS f FROM gallery_albums WHERE id = :id
                                   UNION SELECT file_id FROM gallery_items WHERE album_id = :id
-                                  UNION SELECT thumbnail_file_id FROM gallery_items WHERE album_id = :id""", {"id": entity_id})
+                                  UNION SELECT thumbnail_file_id FROM gallery_items WHERE album_id = :id""",
+            {"id": entity_id},
+        )
         return [row["f"] for row in found]
     if not spec.file_fields:
         return []
@@ -143,8 +159,9 @@ async def _files_of(db: Executor, spec: EntitySpec, entity_id: str) -> list[str 
     return list(found.values()) if found else []
 
 
-async def list_items(db: Executor, spec: EntitySpec, *, q: str | None, status: str | None, page: int, page_size: int,
-                     filters: dict[str, str]) -> dict:
+async def list_items(
+    db: Executor, spec: EntitySpec, *, q: str | None, status: str | None, page: int, page_size: int, filters: dict[str, str]
+) -> dict:
     page, page_size, offset = page_params(page, page_size, 100)
     clauses = [f"t.{column} = :fixed_{column}" for column in spec.fixed]
     params: dict[str, Any] = {f"fixed_{key}": value for key, value in spec.fixed.items()}
@@ -187,8 +204,13 @@ async def preview(db: Executor, spec: EntitySpec, entity_id: str) -> dict:
     row = await load_row(db, spec, entity_id)
     if not row:
         raise not_found(spec.label)
-    return {"item": spec.public(row), "status": row["status"], "published_at": row.get("published_at"),
-            "public_live": bool(row["public_live"]), "student_live": bool(row["student_live"])}
+    return {
+        "item": spec.public(row),
+        "status": row["status"],
+        "published_at": row.get("published_at"),
+        "public_live": bool(row["public_live"]),
+        "student_live": bool(row["student_live"]),
+    }
 
 
 async def create(db: Executor, spec: EntitySpec, actor: dict, body: dict) -> dict:
@@ -201,9 +223,10 @@ async def create(db: Executor, spec: EntitySpec, actor: dict, body: dict) -> dic
     sort_scope = " AND ".join(f"{column} = :fixed_{column}" for column in fixed_columns) or "TRUE"
     await execute(
         db,
-        f"""INSERT INTO {spec.table} (id, {', '.join(fixed_columns + columns + extra_columns)}, status, sort_order, created_at, updated_at)
-            VALUES (:id, {', '.join([f':fixed_{c}' for c in fixed_columns] + [_value_sql(spec, c) for c in columns]
-                                    + [':actor'] * len(extra_columns))},
+        f"""INSERT INTO {spec.table} (id, {", ".join(fixed_columns + columns + extra_columns)}, status, sort_order, created_at, updated_at)
+            VALUES (:id, {
+            ", ".join([f":fixed_{c}" for c in fixed_columns] + [_value_sql(spec, c) for c in columns] + [":actor"] * len(extra_columns))
+        },
                     'draft', (SELECT COALESCE(MAX(sort_order), 0) + 10 FROM {spec.table} WHERE {sort_scope}), NOW(), NOW())""",
         {**params, "id": entity_id, "actor": actor["id"]},
     )
@@ -229,19 +252,27 @@ async def update(db: Executor, spec: EntitySpec, actor: dict, entity_id: str, pa
     data, students = await _prepared(db, spec, {**current, **patch}, existing)
     columns, params = _bind(spec, data)
     assignments = ", ".join(f"{column} = {_value_sql(spec, column)}" for column in columns)
-    await execute(db, f"UPDATE {spec.table} SET {assignments}, updated_by = :actor, updated_at = NOW() WHERE id = :id",
-                  {**params, "id": entity_id, "actor": actor["id"]})
+    await execute(
+        db,
+        f"UPDATE {spec.table} SET {assignments}, updated_by = :actor, updated_at = NOW() WHERE id = :id",
+        {**params, "id": entity_id, "actor": actor["id"]},
+    )
     if spec.key == "achievements" and students is not None:
         await replace_achievement_students(db, entity_id, students)
     revision = await record_revision(db, spec.entity_type, entity_id, action, await _snapshot(db, spec, entity_id), actor["id"])
-    await audit(db, actor["id"], f"content.{spec.entity_type}.{'restored' if action == 'restore' else 'updated'}",
-                spec.entity_type, entity_id, {"revision": revision, "fields": sorted(patch)})
+    await audit(
+        db,
+        actor["id"],
+        f"content.{spec.entity_type}.{'restored' if action == 'restore' else 'updated'}",
+        spec.entity_type,
+        entity_id,
+        {"revision": revision, "fields": sorted(patch)},
+    )
     await sync_public_flags(db, before_files + await _files_of(db, spec, entity_id))
     return await get_item(db, spec, entity_id)
 
 
-async def change_status(db: Executor, spec: EntitySpec, actor: dict, entity_id: str, action: str,
-                        publish_at: datetime | None = None) -> dict:
+async def change_status(db: Executor, spec: EntitySpec, actor: dict, entity_id: str, action: str, publish_at: datetime | None = None) -> dict:
     existing = await load_row(db, spec, entity_id, lock=True)
     if not existing:
         raise not_found(spec.label)
@@ -253,17 +284,23 @@ async def change_status(db: Executor, spec: EntitySpec, actor: dict, entity_id: 
         published_sql = "published_at = :at"
     elif action == "publish":
         params["status"] = spec.status_for("publish")
-        published_sql = ("published_at = CASE WHEN published_at IS NULL OR published_at > NOW() OR status <> 'published' "
-                         "THEN NOW() ELSE published_at END")
+        published_sql = (
+            "published_at = CASE WHEN published_at IS NULL OR published_at > NOW() OR status <> 'published' THEN NOW() ELSE published_at END"
+        )
     else:
         params["status"] = spec.status_for(action)
         published_sql = "published_at = published_at"
-    await execute(db, f"UPDATE {spec.table} SET status = :status, {published_sql}, updated_by = :actor, updated_at = NOW() WHERE id = :id",
-                  params)
+    await execute(db, f"UPDATE {spec.table} SET status = :status, {published_sql}, updated_by = :actor, updated_at = NOW() WHERE id = :id", params)
     label = "scheduled" if params["status"] == "scheduled" else {"publish": "published", "unpublish": "unpublished", "archive": "archived"}[action]
     await record_revision(db, spec.entity_type, entity_id, label, await _snapshot(db, spec, entity_id), actor["id"])
-    await audit(db, actor["id"], f"content.{spec.entity_type}.{label}", spec.entity_type, entity_id,
-                {"publish_at": publish_at.isoformat() if publish_at else None})
+    await audit(
+        db,
+        actor["id"],
+        f"content.{spec.entity_type}.{label}",
+        spec.entity_type,
+        entity_id,
+        {"publish_at": publish_at.isoformat() if publish_at else None},
+    )
     await sync_public_flags(db, await _files_of(db, spec, entity_id))
     return await get_item(db, spec, entity_id)
 
@@ -277,8 +314,11 @@ async def delete(db: Executor, spec: EntitySpec, actor: dict, entity_id: str, *,
         if count and cascade:
             await execute(db, "DELETE FROM gallery_items WHERE album_id = :id", {"id": entity_id})
         elif count:
-            raise HTTPException(status_code=409, detail=f"The album still contains {count} item(s). Move or delete them first.",
-                                headers={"X-Error-Code": "ALBUM_NOT_EMPTY"})
+            raise HTTPException(
+                status_code=409,
+                detail=f"The album still contains {count} item(s). Move or delete them first.",
+                headers={"X-Error-Code": "ALBUM_NOT_EMPTY"},
+            )
     files = await _files_of(db, spec, entity_id)
     await execute(db, f"DELETE FROM {spec.table} WHERE id = :id", {"id": entity_id})
     await audit(db, actor["id"], f"content.{spec.entity_type}.deleted", spec.entity_type, entity_id, {"label": spec.label})

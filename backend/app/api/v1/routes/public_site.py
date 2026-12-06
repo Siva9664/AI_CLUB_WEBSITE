@@ -35,9 +35,14 @@ async def get_home(response: Response, db: AsyncSession = Depends(get_session)) 
 
 
 @router.get("/gallery/albums")
-async def list_albums(response: Response, kind: AlbumKind | None = None, q: str | None = Query(None, max_length=200),
-                      page: int = Query(1, ge=1, le=10000), page_size: int = Query(12, ge=1, le=50),
-                      db: AsyncSession = Depends(get_session)) -> dict:
+async def list_albums(
+    response: Response,
+    kind: AlbumKind | None = None,
+    q: str | None = Query(None, max_length=200),
+    page: int = Query(1, ge=1, le=10000),
+    page_size: int = Query(12, ge=1, le=50),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     _cache(response)
     return await public.albums(db, kind=kind, q=q, page=page, page_size=page_size)
 
@@ -52,18 +57,31 @@ async def get_album(slug: str, response: Response, db: AsyncSession = Depends(ge
 
 
 @router.get("/gallery/items")
-async def list_gallery_items(response: Response, kind: AlbumKind | None = None, media: Literal["photo", "video"] | None = None,
-                             album: str | None = Query(None, max_length=100), year: int | None = Query(None, ge=1990, le=2200),
-                             q: str | None = Query(None, max_length=200), page: int = Query(1, ge=1, le=10000),
-                             page_size: int = Query(24, ge=1, le=50), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_gallery_items(
+    response: Response,
+    kind: AlbumKind | None = None,
+    media: Literal["photo", "video"] | None = None,
+    album: str | None = Query(None, max_length=100),
+    year: int | None = Query(None, ge=1990, le=2200),
+    q: str | None = Query(None, max_length=200),
+    page: int = Query(1, ge=1, le=10000),
+    page_size: int = Query(24, ge=1, le=50),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     _cache(response)
     return await public.gallery_items(db, kind=kind, media=media, album=album, year=year, q=q, page=page, page_size=page_size)
 
 
 @router.get("/news")
-async def list_news(response: Response, category: str | None = Query(None, max_length=60), q: str | None = Query(None, max_length=200),
-                    source: str | None = Query(None, max_length=60), page: int = Query(1, ge=1, le=10000),
-                    page_size: int = Query(12, ge=1, le=50), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_news(
+    response: Response,
+    category: str | None = Query(None, max_length=60),
+    q: str | None = Query(None, max_length=200),
+    source: str | None = Query(None, max_length=60),
+    page: int = Query(1, ge=1, le=10000),
+    page_size: int = Query(12, ge=1, le=50),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     _cache(response)
     return await news.public_list(db, category=category, q=q, source=source, page=page, page_size=page_size)
 

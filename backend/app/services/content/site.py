@@ -82,11 +82,11 @@ def _text(value: Any) -> str | None:
 
 CONTENT_FLAGS_SQL = f"""
 SELECT
-  EXISTS (SELECT 1 FROM cms_research_domains t WHERE {live('t')}) AS domains,
-  EXISTS (SELECT 1 FROM cms_people t WHERE t.kind = 'team' AND {live('t')}) AS team,
-  EXISTS (SELECT 1 FROM cms_people t WHERE t.kind = 'mentor' AND {live('t')}) AS mentors,
-  EXISTS (SELECT 1 FROM cms_projects t WHERE {live('t')}) AS projects,
-  EXISTS (SELECT 1 FROM cms_events t WHERE {live('t')}) AS events
+  EXISTS (SELECT 1 FROM cms_research_domains t WHERE {live("t")}) AS domains,
+  EXISTS (SELECT 1 FROM cms_people t WHERE t.kind = 'team' AND {live("t")}) AS team,
+  EXISTS (SELECT 1 FROM cms_people t WHERE t.kind = 'mentor' AND {live("t")}) AS mentors,
+  EXISTS (SELECT 1 FROM cms_projects t WHERE {live("t")}) AS projects,
+  EXISTS (SELECT 1 FROM cms_events t WHERE {live("t")}) AS events
 """
 
 
@@ -97,8 +97,9 @@ def site_info(data: dict | None, flags: dict[str, bool]) -> dict:
     contact_out = {key: _text(contact.get(key)) for key in ("email", "phone", "address", "map_url", "office_hours")}
     about = {key: _text(data.get(key)) for key in ("introduction", "vision", "mission")}
     objectives = [item for item in (data.get("objectives") or []) if isinstance(item, str) and item.strip()]
-    socials = [{"platform": item.get("platform"), "url": item.get("url")} for item in data.get("socials") or []
-               if isinstance(item, dict) and item.get("url")]
+    socials = [
+        {"platform": item.get("platform"), "url": item.get("url")} for item in data.get("socials") or [] if isinstance(item, dict) and item.get("url")
+    ]
     available = dict(flags)
     available["about"] = any(about.values()) or bool(objectives)
     available["contact"] = any(contact_out.values())
@@ -120,8 +121,11 @@ async def published_site(db: Executor) -> dict | None:
 
 
 async def public_site(db: Executor) -> dict:
-    row = await one(db, f"""SELECT (SELECT published FROM cms_site_profile WHERE id = 'site') AS published,
-        (SELECT row_to_json(f) FROM ({CONTENT_FLAGS_SQL}) f) AS flags""")
+    row = await one(
+        db,
+        f"""SELECT (SELECT published FROM cms_site_profile WHERE id = 'site') AS published,
+        (SELECT row_to_json(f) FROM ({CONTENT_FLAGS_SQL}) f) AS flags""",
+    )
     flags = from_json(row["flags"], {}) if row else {}
     flags.update(await _extra_flags(db))
     return site_info(from_json(row["published"], None) if row else None, flags)
@@ -146,7 +150,10 @@ def _admin_view(row: dict) -> dict:
     draft = SiteDraft.model_validate(from_json(row["draft"], {}) or {}).model_dump()
     published = from_json(row.get("published"), None)
     return {
-        "draft": draft, "published": published, "published_at": row.get("published_at"), "updated_at": row.get("updated_at"),
+        "draft": draft,
+        "published": published,
+        "published_at": row.get("published_at"),
+        "updated_at": row.get("updated_at"),
         "is_published": published is not None,
         "has_unpublished_changes": published is None or published != draft,
         "fixed": FIXED_SITE,
@@ -166,15 +173,19 @@ def can_edit_fields(user: dict, fields: set[str]) -> bool:
 
 async def admin_update(db: Executor, user: dict, patch: dict, *, action: str = "update") -> dict:
     if not can_edit_fields(user, set(patch)):
-        raise HTTPException(status_code=403, detail="You do not have permission to edit these site fields.",
-                            headers={"X-Error-Code": "PERMISSION_DENIED"})
+        raise HTTPException(
+            status_code=403, detail="You do not have permission to edit these site fields.", headers={"X-Error-Code": "PERMISSION_DENIED"}
+        )
     row = await one(db, "SELECT * FROM cms_site_profile WHERE id = 'site' FOR UPDATE") or await _profile(db)
     current = SiteDraft.model_validate(from_json(row["draft"], {}) or {}).model_dump()
     draft = validate_model(SiteDraft, {**current, **patch}, "site profile").model_dump()
     if draft.get("logo_file_id"):
         await check_file(db, draft["logo_file_id"], ("image",), "Logo")
-    await execute(db, "UPDATE cms_site_profile SET draft = CAST(:draft AS jsonb), updated_at = NOW(), updated_by = :actor WHERE id = 'site'",
-                  {"draft": as_json(draft), "actor": user["id"]})
+    await execute(
+        db,
+        "UPDATE cms_site_profile SET draft = CAST(:draft AS jsonb), updated_at = NOW(), updated_by = :actor WHERE id = 'site'",
+        {"draft": as_json(draft), "actor": user["id"]},
+    )
     revision = await record_revision(db, "site_profile", "site", action, {"draft": draft}, user["id"])
     verb = "restored" if action == "restore" else "updated"
     await audit(db, user["id"], f"content.site_profile.{verb}", "site_profile", "site", {"fields": sorted(patch), "revision": revision})
@@ -185,8 +196,12 @@ async def publish(db: Executor, user: dict) -> dict:
     row = await one(db, "SELECT * FROM cms_site_profile WHERE id = 'site' FOR UPDATE") or await _profile(db)
     previous = from_json(row.get("published"), None) or {}
     draft = SiteDraft.model_validate(from_json(row["draft"], {}) or {}).model_dump()
-    await execute(db, """UPDATE cms_site_profile SET published = CAST(:draft AS jsonb), published_at = NOW(), published_by = :actor,
-                         updated_at = NOW() WHERE id = 'site'""", {"draft": as_json(draft), "actor": user["id"]})
+    await execute(
+        db,
+        """UPDATE cms_site_profile SET published = CAST(:draft AS jsonb), published_at = NOW(), published_by = :actor,
+                         updated_at = NOW() WHERE id = 'site'""",
+        {"draft": as_json(draft), "actor": user["id"]},
+    )
     await record_revision(db, "site_profile", "site", "published", {"draft": draft}, user["id"])
     await audit(db, user["id"], "content.site_profile.published", "site_profile", "site", {})
     await sync_public_flags(db, [previous.get("logo_file_id"), draft.get("logo_file_id")])
@@ -212,8 +227,9 @@ async def preview(db: Executor) -> dict:
 
 async def restore(db: Executor, user: dict, revision: int) -> dict:
     if not has_permission(user, "content:site"):
-        raise HTTPException(status_code=403, detail="Restoring the site profile requires the content:site permission.",
-                            headers={"X-Error-Code": "PERMISSION_DENIED"})
+        raise HTTPException(
+            status_code=403, detail="Restoring the site profile requires the content:site permission.", headers={"X-Error-Code": "PERMISSION_DENIED"}
+        )
     snapshot = await get_revision(db, "site_profile", "site", revision)
     draft = snapshot.get("draft") or {}
     return await admin_update(db, user, {key: draft[key] for key in SiteDraft.model_fields if key in draft}, action="restore")

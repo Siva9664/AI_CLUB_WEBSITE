@@ -16,8 +16,12 @@ async def staff_client(new_client, make_user, role: str, **kwargs):
 async def test_any_administrator_manages_albums_and_items_created_by_another(client, editor, make_user, new_client):
     album = (await client.post(f"{BASE}/albums", json={"title": "Synthetic Album", "visibility": "PUBLIC"})).json()
     file_id = await uploaded_image(client)
-    item = (await client.post(f"{BASE}/gallery-items", json={"album_id": album["id"], "title": "Synthetic photo", "alt_text": "photo",
-                                                             "file_id": file_id, "visibility": "PUBLIC"})).json()
+    item = (
+        await client.post(
+            f"{BASE}/gallery-items",
+            json={"album_id": album["id"], "title": "Synthetic photo", "alt_text": "photo", "file_id": file_id, "visibility": "PUBLIC"},
+        )
+    ).json()
     for role in STAFF:
         other = await staff_client(new_client, make_user, role)
         assert (await other.patch(f"{BASE}/albums/{album['id']}", json={"description": f"edited by {role}"})).status_code == 200
@@ -84,8 +88,11 @@ async def test_replace_media_keeps_a_revision_and_can_be_restored(client, editor
 
 async def test_video_upload_and_replace(client, editor):
     uploaded = (await upload(client, "clip.mp4", mp4_bytes(), "video/mp4")).json()
-    item = (await client.post(f"{BASE}/gallery-items", json={"title": "Synthetic clip", "alt_text": "clip", "media_type": "video",
-                                                             "file_id": uploaded["id"]})).json()
+    item = (
+        await client.post(
+            f"{BASE}/gallery-items", json={"title": "Synthetic clip", "alt_text": "clip", "media_type": "video", "file_id": uploaded["id"]}
+        )
+    ).json()
     again = await client.post(f"{BASE}/gallery-items/{item['id']}/replace", files={"file": ("clip2.mp4", mp4_bytes(8192), "video/mp4")})
     assert again.status_code == 200 and again.json()["file_id"] != uploaded["id"]
 
@@ -96,8 +103,11 @@ async def test_ordering_is_persisted_and_visible_publicly(client, editor):
     file_id = await uploaded_image(client)
     ids = []
     for title in ("One", "Two", "Three"):
-        item = (await client.post(f"{BASE}/gallery-items", json={"album_id": album["id"], "title": title, "alt_text": title,
-                                                                 "file_id": file_id, "visibility": "PUBLIC"})).json()
+        item = (
+            await client.post(
+                f"{BASE}/gallery-items", json={"album_id": album["id"], "title": title, "alt_text": title, "file_id": file_id, "visibility": "PUBLIC"}
+            )
+        ).json()
         await client.post(f"{BASE}/gallery-items/{item['id']}/publish", json={})
         ids.append(item["id"])
     assert (await client.post(f"{BASE}/gallery-items/reorder", json={"ids": [ids[2], ids[0], ids[1]]})).json()["updated"] == 3
@@ -115,8 +125,12 @@ async def test_visibility_in_public_and_student_apis_and_album_cascade(client, e
     album = (await client.post(f"{BASE}/albums", json={"title": "Synthetic Album", "visibility": "STUDENTS_ONLY"})).json()
     await client.post(f"{BASE}/albums/{album['id']}/publish", json={})
     file_id = await uploaded_image(client)
-    item = (await client.post(f"{BASE}/gallery-items", json={"album_id": album["id"], "title": "Synthetic photo", "alt_text": "x",
-                                                             "file_id": file_id, "visibility": "PUBLIC"})).json()
+    item = (
+        await client.post(
+            f"{BASE}/gallery-items",
+            json={"album_id": album["id"], "title": "Synthetic photo", "alt_text": "x", "file_id": file_id, "visibility": "PUBLIC"},
+        )
+    ).json()
     await client.post(f"{BASE}/gallery-items/{item['id']}/publish", json={})
     student, password = make_user("student")
     portal = await new_client()

@@ -39,12 +39,20 @@ def staff_dto(row: dict) -> dict:
     }
 
 
-SORTS = {"name": "lower(u.name)", "member_id": "lower(u.member_id)", "email": "lower(u.email)", "role": "lower(r.name)",
-         "status": "u.status", "created_at": "u.created_at", "last_login_at": "u.last_login_at"}
+SORTS = {
+    "name": "lower(u.name)",
+    "member_id": "lower(u.member_id)",
+    "email": "lower(u.email)",
+    "role": "lower(r.name)",
+    "status": "u.status",
+    "created_at": "u.created_at",
+    "last_login_at": "u.last_login_at",
+}
 
 
-async def list_staff(db: Executor, params: PageParams, *, q: str | None, role_key: str | None, status: str | None,
-                     sort: str = "name", order: str = "asc") -> tuple[list[dict], int]:
+async def list_staff(
+    db: Executor, params: PageParams, *, q: str | None, role_key: str | None, status: str | None, sort: str = "name", order: str = "asc"
+) -> tuple[list[dict], int]:
     where, values = [], {}
     if q:
         where.append("(u.name ILIKE :q OR u.member_id ILIKE :q OR u.email ILIKE :q)")
@@ -58,8 +66,9 @@ async def list_staff(db: Executor, params: PageParams, *, q: str | None, role_ke
     clause = (" AND " + " AND ".join(where)) if where else ""
     total = await scalar(db, f"SELECT count(*) FROM ({STAFF_SELECT}{clause}) s", values)
     order_by = f"{SORTS.get(sort, SORTS['name'])} {'DESC' if order == 'desc' else 'ASC'} NULLS LAST, u.id"
-    found = await rows(db, f"{STAFF_SELECT}{clause} ORDER BY {order_by} LIMIT :limit OFFSET :offset",
-                       {**values, "limit": params.page_size, "offset": params.offset})
+    found = await rows(
+        db, f"{STAFF_SELECT}{clause} ORDER BY {order_by} LIMIT :limit OFFSET :offset", {**values, "limit": params.page_size, "offset": params.offset}
+    )
     return [staff_dto(row) for row in found], int(total or 0)
 
 
@@ -70,8 +79,9 @@ async def get_staff(db: Executor, user_id: str) -> dict:
     return staff_dto(row)
 
 
-async def create_staff(db: Executor, actor: dict, *, member_id: str, email_address: str, name: str, role_key: str,
-                       status: str, send_email: bool) -> tuple[dict, str]:
+async def create_staff(
+    db: Executor, actor: dict, *, member_id: str, email_address: str, name: str, role_key: str, status: str, send_email: bool
+) -> tuple[dict, str]:
     role = await roles.assignable_role(db, role_key, "admin")
     policy.require_can_grant(actor, role["permissions"])
     address = users.normalise_email(email_address)
@@ -84,16 +94,29 @@ async def create_staff(db: Executor, actor: dict, *, member_id: str, email_addre
             """INSERT INTO users (id, member_id, email, name, password_hash, role, role_key, status, permissions,
                  must_change_password, created_at, updated_at)
                VALUES (:id, :member_id, :email, :name, :hash, 'admin', :role_key, :status, CAST(:perms AS jsonb), TRUE, NOW(), NOW())""",
-            {"id": user_id, "member_id": member_id, "email": address, "name": name, "hash": await hash_password(password),
-             "role_key": role_key, "status": status, "perms": as_json(role["permissions"])},
+            {
+                "id": user_id,
+                "member_id": member_id,
+                "email": address,
+                "name": name,
+                "hash": await hash_password(password),
+                "role_key": role_key,
+                "status": status,
+                "perms": as_json(role["permissions"]),
+            },
         )
     except IntegrityError:
         raise fail(409, "The member ID or email address is already in use.", "DUPLICATE_IDENTITY") from None
-    await audit(db, actor["id"], "staff.created", "staff", user_id,
-                {"memberId": member_id, "roleKey": role_key, "permissions": role["permissions"], "mustChangePassword": True})
+    await audit(
+        db,
+        actor["id"],
+        "staff.created",
+        "staff",
+        user_id,
+        {"memberId": member_id, "roleKey": role_key, "permissions": role["permissions"], "mustChangePassword": True},
+    )
     if send_email and address:
-        await email.enqueue(db, "account.created", address, {"name": name, "member_id": member_id},
-                            recipient_id=user_id, created_by=actor["id"])
+        await email.enqueue(db, "account.created", address, {"name": name, "member_id": member_id}, recipient_id=user_id, created_by=actor["id"])
     return await get_staff(db, user_id), password
 
 
@@ -117,8 +140,7 @@ async def update_staff(db: Executor, actor: dict, user_id: str, changes: dict) -
         changes["email"] = users.normalise_email(changes["email"])
         if not changes["email"]:
             raise fail(422, "Staff accounts require an email address.", "VALIDATION_ERROR")
-    users.raise_conflicts(await users.identity_conflicts(db, member_id=changes.get("member_id"), email=changes.get("email"),
-                                                         exclude_id=user_id))
+    users.raise_conflicts(await users.identity_conflicts(db, member_id=changes.get("member_id"), email=changes.get("email"), exclude_id=user_id))
     diff = {}
     for field in ("member_id", "email", "name", "status", "role_key"):
         if field in changes and changes[field] != target[field]:
@@ -130,9 +152,15 @@ async def update_staff(db: Executor, actor: dict, user_id: str, changes: dict) -
             db,
             """UPDATE users SET member_id = :member_id, email = :email, name = :name, status = :status, role_key = :role_key,
                  permissions = CAST(:perms AS jsonb), role = 'admin', updated_at = NOW() WHERE id = :id""",
-            {"member_id": changes.get("member_id", target["member_id"]), "email": changes.get("email", target["email"]),
-             "name": changes.get("name", target["name"]), "status": new_status, "role_key": new_role_key,
-             "perms": as_json(new_permissions), "id": user_id},
+            {
+                "member_id": changes.get("member_id", target["member_id"]),
+                "email": changes.get("email", target["email"]),
+                "name": changes.get("name", target["name"]),
+                "status": new_status,
+                "role_key": new_role_key,
+                "perms": as_json(new_permissions),
+                "id": user_id,
+            },
         )
     except IntegrityError:
         raise fail(409, "The member ID or email address is already in use.", "DUPLICATE_IDENTITY") from None

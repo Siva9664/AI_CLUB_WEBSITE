@@ -48,8 +48,9 @@ class ResetPasswordInput(BaseModel):
 
 
 def _set_session_cookie(response: Response, token: str, max_age: int | None) -> None:
-    response.set_cookie(settings.session_cookie_name, token, max_age=max_age, httponly=True,
-                        secure=settings.secure_cookies, samesite="strict", path="/")
+    response.set_cookie(
+        settings.session_cookie_name, token, max_age=max_age, httponly=True, secure=settings.secure_cookies, samesite="strict", path="/"
+    )
 
 
 def _clear_cookies(response: Response) -> None:
@@ -66,8 +67,7 @@ async def csrf_token(request: Request, response: Response) -> dict[str, str]:
     token = request.cookies.get(settings.csrf_cookie_name, "")
     if len(token) < 32 or not token.replace("-", "").replace("_", "").isalnum():
         token = new_csrf_token()
-    response.set_cookie(settings.csrf_cookie_name, token, max_age=86400, httponly=False,
-                        secure=settings.secure_cookies, samesite="strict", path="/")
+    response.set_cookie(settings.csrf_cookie_name, token, max_age=86400, httponly=False, secure=settings.secure_cookies, samesite="strict", path="/")
     response.headers["Cache-Control"] = "no-store"
     return {"csrfToken": token}
 
@@ -78,20 +78,36 @@ async def _login(body: LoginInput, request: Request, response: Response, db: Asy
     try:
         user = await authenticate(db, body.identifier, body.password, ip)
     except LoginRateLimited as limited:
-        await audit(db, None, "auth.login_rate_limited", "authentication", None,
-                    {"identifierHash": identifier_hash, "retryAfter": limited.retry_after}, "blocked")
+        await audit(
+            db,
+            None,
+            "auth.login_rate_limited",
+            "authentication",
+            None,
+            {"identifierHash": identifier_hash, "retryAfter": limited.retry_after},
+            "blocked",
+        )
         await db.commit()
-        raise HTTPException(status_code=429,
-                            detail=f"Too many failed sign-in attempts. Wait {limited.retry_after} seconds and try again.",
-                            headers={"Retry-After": str(limited.retry_after), "X-Error-Code": "RATE_LIMITED"}) from None
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many failed sign-in attempts. Wait {limited.retry_after} seconds and try again.",
+            headers={"Retry-After": str(limited.retry_after), "X-Error-Code": "RATE_LIMITED"},
+        ) from None
     except AccountInactive as inactive:
         account = inactive.args[0]
         await audit(db, account["id"], "auth.login_blocked", "user", account["id"], {"status": account["status"]}, "blocked")
         await db.commit()
         raise HTTPException(status_code=403, detail="This account is not active. Contact an administrator.") from None
     if not user or (expected_role and user["role"] != expected_role):
-        await audit(db, None, "auth.login_failed", "authentication", None,
-                    {"identifierHash": identifier_hash, "expectedRole": expected_role or "any"}, "failure")
+        await audit(
+            db,
+            None,
+            "auth.login_failed",
+            "authentication",
+            None,
+            {"identifierHash": identifier_hash, "expectedRole": expected_role or "any"},
+            "failure",
+        )
         await db.commit()
         raise HTTPException(status_code=401, detail="The identifier or password is incorrect.")
     token, max_age = await create_session(db, user["id"], body.remember)
@@ -138,10 +154,10 @@ async def logout(request: Request, response: Response, db: AsyncSession = Depend
 
 
 @router.post("/change-password")
-async def change_password(body: ChangePasswordInput, request: Request, response: Response,
-                          user: dict = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict:
-    await ratelimit.enforce(db, ratelimit.bucket_key("change-password", user["id"]), 10, 900,
-                            "Too many password change attempts. Try again later.")
+async def change_password(
+    body: ChangePasswordInput, request: Request, response: Response, user: dict = Depends(current_user), db: AsyncSession = Depends(get_session)
+) -> dict:
+    await ratelimit.enforce(db, ratelimit.bucket_key("change-password", user["id"]), 10, 900, "Too many password change attempts. Try again later.")
     stored = await one(db, "SELECT password_hash FROM users WHERE id = :id", {"id": user["id"]})
     if not stored or not await verify_password(body.currentPassword, stored["password_hash"]):
         raise HTTPException(status_code=400, detail="The current password is incorrect.", headers={"X-Error-Code": "CURRENT_PASSWORD_INVALID"})
@@ -176,10 +192,10 @@ async def forgot_password(body: ForgotPasswordInput, request: Request, db: Async
     # behind one NAT address.
     ip = ratelimit.client_ip(request)
     identifier = body.identifier.strip().lower()
-    await ratelimit.enforce(db, ratelimit.bucket_key("forgot-id", identifier), FORGOT_PER_ACCOUNT, 3600,
-                            "Too many reset requests. Try again later.")
-    await ratelimit.enforce(db, ratelimit.bucket_key("forgot-ip", ip), FORGOT_PER_NETWORK, 3600,
-                            "Too many reset requests from this network. Try again later.")
+    await ratelimit.enforce(db, ratelimit.bucket_key("forgot-id", identifier), FORGOT_PER_ACCOUNT, 3600, "Too many reset requests. Try again later.")
+    await ratelimit.enforce(
+        db, ratelimit.bucket_key("forgot-ip", ip), FORGOT_PER_NETWORK, 3600, "Too many reset requests from this network. Try again later."
+    )
     candidates = await find_candidates(db, identifier)
     if len(candidates) == 1 and candidates[0]["status"] == "active" and candidates[0].get("email"):
         user = candidates[0]
@@ -193,8 +209,9 @@ async def forgot_password(body: ForgotPasswordInput, request: Request, db: Async
 
 @router.post("/reset-password")
 async def reset_password(body: ResetPasswordInput, request: Request, db: AsyncSession = Depends(get_session)) -> dict:
-    await ratelimit.enforce(db, ratelimit.bucket_key("reset-ip", ratelimit.client_ip(request)), RESET_PER_NETWORK, 3600,
-                            "Too many reset attempts. Try again later.")
+    await ratelimit.enforce(
+        db, ratelimit.bucket_key("reset-ip", ratelimit.client_ip(request)), RESET_PER_NETWORK, 3600, "Too many reset attempts. Try again later."
+    )
     user = await consume_reset_token(db, body.token)
     if not user:
         await db.rollback()
@@ -213,6 +230,7 @@ async def reset_password(body: ResetPasswordInput, request: Request, db: AsyncSe
     await audit(db, user["id"], "auth.password_reset_completed", "user", user["id"], {})
     await db.commit()
     return {"ok": True}
+
 
 PREFIX = "/auth"
 LEGACY_PREFIX = "/api/auth"

@@ -27,10 +27,25 @@ MAX_BYTES = 1024 * 1024
 TOTAL_TIMEOUT = 12.0
 DNS_TIMEOUT = 3.0
 USER_AGENT = "SIETAIClubNews/1.0 (metadata discovery; daily polling)"
-BLOCKED_NETWORKS = [ipaddress.ip_network(net) for net in (
-    "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24",
-    "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
-)]
+BLOCKED_NETWORKS = [
+    ipaddress.ip_network(net)
+    for net in (
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.0.0.0/24",
+        "192.0.2.0/24",
+        "192.88.99.0/24",
+        "192.168.0.0/16",
+        "198.18.0.0/15",
+        "198.51.100.0/24",
+        "203.0.113.0/24",
+        "224.0.0.0/3",
+    )
+]
 
 Resolver = Callable[[str], Awaitable[list[str]]]
 
@@ -106,17 +121,20 @@ async def _fetch(url: str, resolver: Resolver, transport: httpx.AsyncBaseTranspo
         "User-Agent": USER_AGENT,
         "Accept-Encoding": "identity",
     }
-    async with httpx.AsyncClient(transport=transport, follow_redirects=False, trust_env=False,
-                                 timeout=httpx.Timeout(10.0, connect=5.0)) as client:
+    async with httpx.AsyncClient(transport=transport, follow_redirects=False, trust_env=False, timeout=httpx.Timeout(10.0, connect=5.0)) as client:
         try:
             async with client.stream("GET", pinned, headers=headers, extensions={"sni_hostname": host}) as response:
                 if response.status_code != 200:
-                    raise FetchError(f"Source HTTP {response.status_code}; redirects are not followed.",
-                                     status=response.status_code, retry_after=_retry_after(response.headers.get("retry-after")))
+                    raise FetchError(
+                        f"Source HTTP {response.status_code}; redirects are not followed.",
+                        status=response.status_code,
+                        retry_after=_retry_after(response.headers.get("retry-after")),
+                    )
                 content_type = response.headers.get("content-type", "")
                 declared = response.headers.get("content-length")
                 if not any(token in content_type.lower() for token in ("xml", "rss", "atom")) or (
-                        declared and declared.isdigit() and int(declared) > MAX_BYTES):
+                    declared and declared.isdigit() and int(declared) > MAX_BYTES
+                ):
                     raise FetchError("Source content type or length rejected.")
                 body = bytearray()
                 async for chunk in response.aiter_bytes():  # decoded size is what is capped

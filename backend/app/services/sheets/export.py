@@ -10,8 +10,19 @@ from app.core.database import rows
 
 # Students worksheet (also the format accepted by account recovery).
 COLUMNS = [
-    "user_id", "member_id", "register_number", "name", "email", "role", "department", "academic_year",
-    "batch", "section", "groups", "status", "updated_at",
+    "user_id",
+    "member_id",
+    "register_number",
+    "name",
+    "email",
+    "role",
+    "department",
+    "academic_year",
+    "batch",
+    "section",
+    "groups",
+    "status",
+    "updated_at",
 ]
 ADMIN_COLUMNS = ["user_id", "member_id", "name", "email", "role", "status", "updated_at"]
 GROUP_COLUMNS = ["group_id", "name", "description", "batch", "member_count", "member_ids", "created_at"]

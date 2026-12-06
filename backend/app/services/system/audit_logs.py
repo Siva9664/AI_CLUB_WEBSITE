@@ -11,9 +11,17 @@ SELECT = """SELECT a.id, a.actor_id, a.action, a.entity_type, a.entity_id, a.det
 FROM activity_logs a LEFT JOIN users u ON u.id = a.actor_id"""
 
 
-def build_filters(*, q: str | None = None, actor_id: str | None = None, action: str | None = None, entity_type: str | None = None,
-                  entity_id: str | None = None, status: str | None = None, start: datetime | None = None,
-                  end: datetime | None = None) -> tuple[str, dict]:
+def build_filters(
+    *,
+    q: str | None = None,
+    actor_id: str | None = None,
+    action: str | None = None,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    status: str | None = None,
+    start: datetime | None = None,
+    end: datetime | None = None,
+) -> tuple[str, dict]:
     where, values = [], {}
     if q:
         where.append("(a.action ILIKE :q OR a.entity_id ILIKE :q OR u.name ILIKE :q OR u.member_id ILIKE :q)")
@@ -47,22 +55,33 @@ def build_filters(*, q: str | None = None, actor_id: str | None = None, action: 
 
 
 def dto(row: dict) -> dict:
-    return {"id": row["id"], "actor_id": row["actor_id"], "actor_name": row["actor_name"], "actor_member_id": row["actor_member_id"],
-            "action": row["action"], "entity_type": row["entity_type"], "entity_id": row["entity_id"],
-            "details": from_json(row["details"], {}) or {}, "status": row["status"], "created_at": iso(row["created_at"])}
+    return {
+        "id": row["id"],
+        "actor_id": row["actor_id"],
+        "actor_name": row["actor_name"],
+        "actor_member_id": row["actor_member_id"],
+        "action": row["action"],
+        "entity_type": row["entity_type"],
+        "entity_id": row["entity_id"],
+        "details": from_json(row["details"], {}) or {},
+        "status": row["status"],
+        "created_at": iso(row["created_at"]),
+    }
 
 
-SORTS = {"created_at": "a.created_at", "action": "a.action", "actor": "lower(u.name)", "entity_type": "a.entity_type",
-         "status": "a.status"}
+SORTS = {"created_at": "a.created_at", "action": "a.action", "actor": "lower(u.name)", "entity_type": "a.entity_type", "status": "a.status"}
 
 
 async def search(db: Executor, params: PageParams, filters: dict, sort: str = "created_at", order: str = "desc") -> tuple[list[dict], int]:
     clause, values = build_filters(**filters)
     direction = "ASC" if order == "asc" else "DESC"
     total = await scalar(db, f"SELECT count(*) FROM activity_logs a LEFT JOIN users u ON u.id = a.actor_id{clause}", values)
-    found = await rows(db, f"{SELECT}{clause} ORDER BY {SORTS.get(sort, SORTS['created_at'])} {direction} NULLS LAST, a.created_at DESC, a.id DESC "
-                       "LIMIT :limit OFFSET :offset",
-                       {**values, "limit": params.page_size, "offset": params.offset})
+    found = await rows(
+        db,
+        f"{SELECT}{clause} ORDER BY {SORTS.get(sort, SORTS['created_at'])} {direction} NULLS LAST, a.created_at DESC, a.id DESC "
+        "LIMIT :limit OFFSET :offset",
+        {**values, "limit": params.page_size, "offset": params.offset},
+    )
     return [dto(row) for row in found], int(total or 0)
 
 

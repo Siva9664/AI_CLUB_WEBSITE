@@ -49,8 +49,11 @@ def test_triggers_enqueue_on_insert_update_delete(make_user, sql):
 def test_triggers_ignore_columns_that_are_not_exported(make_user, sql):
     student, _ = make_user("student", member_id="STU-A")
     sql("DELETE FROM sheets_sync_outbox")
-    sql("UPDATE users SET last_login_at = NOW(), failed_login_count = 3, updated_at = NOW(), must_change_password = TRUE, "
-        "password_hash = 'other', preferences = '{\"a\":1}' WHERE id = %s", (student["id"],))
+    sql(
+        "UPDATE users SET last_login_at = NOW(), failed_login_count = 3, updated_at = NOW(), must_change_password = TRUE, "
+        "password_hash = 'other', preferences = '{\"a\":1}' WHERE id = %s",
+        (student["id"],),
+    )
     sql("UPDATE student_profiles SET description = 'hello', github_url = 'https://x.test', team = 'T' WHERE user_id = %s", (student["id"],))
     sql("UPDATE users SET name = name WHERE id = %s", (student["id"],))
     assert _outbox(sql) == []
@@ -119,8 +122,9 @@ async def test_failure_leaves_rows_pending_and_counts_attempts(make_user, sql, g
     google.script = [500] * 10
     run = await _run("incremental")
     assert run["status"] == "failed" and "500" in run["error"]
-    assert sql("SELECT attempts, last_error, processed_at FROM sheets_sync_outbox WHERE user_id = %s AND reason = 'users.update'",
-               (a["id"],), fetch="one") == (1, "Sheets API returned 500", None)
+    assert sql(
+        "SELECT attempts, last_error, processed_at FROM sheets_sync_outbox WHERE user_id = %s AND reason = 'users.update'", (a["id"],), fetch="one"
+    ) == (1, "Sheets API returned 500", None)
     assert (await service.status_report())["pending_changes"] == 1
     assert sql("SELECT COUNT(*) FROM sheets_sync_rows WHERE row_hash <> ''", fetch="one")[0] == 1
 

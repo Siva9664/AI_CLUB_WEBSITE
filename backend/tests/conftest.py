@@ -59,8 +59,7 @@ def _create_and_migrate() -> list[str]:
     config.attributes["database_url"] = TEST_URL
     command.upgrade(config, "head")
     with psycopg.connect(TEST_URL, autocommit=True) as conn:
-        tables = [row[0] for row in conn.execute(
-            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename").fetchall()]
+        tables = [row[0] for row in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename").fetchall()]
         seeded = [t for t in tables if t not in PRESERVED and conn.execute(f'SELECT EXISTS (SELECT 1 FROM "{t}")').fetchone()[0]]
         conn.execute("CREATE SCHEMA pytest_snapshot")
         for table in seeded:
@@ -68,7 +67,8 @@ def _create_and_migrate() -> list[str]:
         # Restore seeded tables parents-first.
         edges = conn.execute(
             """SELECT c.conrelid::regclass::text, c.confrelid::regclass::text FROM pg_constraint c
-               WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace""").fetchall()
+               WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace"""
+        ).fetchall()
     order: list[str] = []
     pending = set(seeded)
     while pending:
@@ -92,8 +92,7 @@ def pytest_sessionfinish(session, exitstatus):
 
 def reset_database() -> None:
     with psycopg.connect(TEST_URL, autocommit=True) as conn:
-        tables = [row[0] for row in conn.execute(
-            "SELECT tablename FROM pg_tables WHERE schemaname = 'public'").fetchall() if row[0] not in PRESERVED]
+        tables = [row[0] for row in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'").fetchall() if row[0] not in PRESERVED]
         if tables:
             conn.execute("TRUNCATE " + ", ".join(f'public."{t}"' for t in tables) + " RESTART IDENTITY CASCADE")
         for table in SEED_ORDER:
@@ -194,11 +193,22 @@ def make_user(sql):
 
     presets = {role["key"]: role for role in SYSTEM_ROLES}
 
-    def create(role_key: str = "student", *, member_id: str | None = None, email: str | None = None,
-               name: str | None = None, password: str = "Correct-Horse-42!", status: str = "active",
-               must_change_password: bool = False, permissions: list[str] | None = None,
-               roll_number: str | None = None, department: str = "AI&DS", academic_year: int = 2,
-               batch: str = "2024-2028", section: str = "A") -> tuple[dict, str]:
+    def create(
+        role_key: str = "student",
+        *,
+        member_id: str | None = None,
+        email: str | None = None,
+        name: str | None = None,
+        password: str = "Correct-Horse-42!",
+        status: str = "active",
+        must_change_password: bool = False,
+        permissions: list[str] | None = None,
+        roll_number: str | None = None,
+        department: str = "AI&DS",
+        academic_year: int = 2,
+        batch: str = "2024-2028",
+        section: str = "A",
+    ) -> tuple[dict, str]:
         import json
 
         preset = presets[role_key]
@@ -210,8 +220,19 @@ def make_user(sql):
             """INSERT INTO users (id, member_id, email, name, password_hash, role, role_key, status, permissions,
                  must_change_password, created_at, updated_at, roll_number)
                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,NOW(),NOW(),%s)""",
-            (user_id, member_id, email, name or f"Test {role_key}", hash_node_scrypt(password, secrets.token_hex(16)),
-             preset["base_role"], role_key, status, json.dumps(perms), must_change_password, roll_number),
+            (
+                user_id,
+                member_id,
+                email,
+                name or f"Test {role_key}",
+                hash_node_scrypt(password, secrets.token_hex(16)),
+                preset["base_role"],
+                role_key,
+                status,
+                json.dumps(perms),
+                must_change_password,
+                roll_number,
+            ),
         )
         if preset["base_role"] == "student":
             sql(

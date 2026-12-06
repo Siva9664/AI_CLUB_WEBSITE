@@ -4,7 +4,6 @@ Synchronisation only runs as a step of an administrator-triggered backup (see sy
 scheduled or stand-alone sync.
 """
 
-
 from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import require_permission

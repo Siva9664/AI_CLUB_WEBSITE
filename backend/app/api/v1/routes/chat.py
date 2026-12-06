@@ -29,8 +29,9 @@ class ChatIn(Strict):
 
 @router.post("/chat")
 async def chat(body: ChatIn, request: Request, response: Response, db=Depends(get_session)) -> dict:
-    await ratelimit.enforce(db, ratelimit.bucket_key("chat", ratelimit.client_ip(request)), 20, 60,
-                            "Too many questions in a short time. Please wait a minute.")
+    await ratelimit.enforce(
+        db, ratelimit.bucket_key("chat", ratelimit.client_ip(request)), 20, 60, "Too many questions in a short time. Please wait a minute."
+    )
     message = plain_text(body.message, 500)
     history = [{"role": turn.role, "content": plain_text(turn.content, 1000)} for turn in body.history]
     response.headers.update(NO_STORE)

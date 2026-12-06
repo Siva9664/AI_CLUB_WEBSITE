@@ -35,21 +35,21 @@ Prepare = Callable[[Executor, dict, dict | None], Awaitable[dict]]
 
 @dataclass(frozen=True)
 class EntitySpec:
-    key: str                       # URL segment under /admin/content
+    key: str  # URL segment under /admin/content
     label: str
-    entity_type: str               # audit / revision entity type
+    entity_type: str  # audit / revision entity type
     table: str
     permission: str
     model: type[BaseModel]
-    columns: dict[str, str]        # API field -> column
+    columns: dict[str, str]  # API field -> column
     public: Callable[[dict], dict]
     json_fields: frozenset[str] = frozenset()
-    file_fields: tuple[str, ...] = ()          # columns referencing files(id)
-    derived: tuple[str, ...] = ()              # extra columns written by ``prepare`` and shown to admins
+    file_fields: tuple[str, ...] = ()  # columns referencing files(id)
+    derived: tuple[str, ...] = ()  # extra columns written by ``prepare`` and shown to admins
     fixed: dict[str, Any] = field(default_factory=dict)
     search: tuple[str, ...] = ("title",)
-    filters: tuple[str, ...] = ()              # equality filters (API field names)
-    status_mode: str = "cms"                   # "cms" | "achievement"
+    filters: tuple[str, ...] = ()  # equality filters (API field names)
+    status_mode: str = "cms"  # "cms" | "achievement"
     has_created_by: bool = True
     order_by: str = "t.sort_order, t.created_at DESC"
     join: str = ""
@@ -103,8 +103,7 @@ async def prepare_event(db: Executor, data: dict, existing: dict | None) -> dict
 async def prepare_album(db: Executor, data: dict, existing: dict | None) -> dict:
     await check_file(db, data.get("cover_file_id"), ("image",), "Cover image")
     slug = data.get("slug") or (existing or {}).get("slug") or f"{slugify(data['name'], 60)}-{new_id()[:6]}"
-    taken = await scalar(db, "SELECT 1 FROM gallery_albums WHERE slug = :slug AND id <> :id",
-                         {"slug": slug, "id": (existing or {}).get("id", "")})
+    taken = await scalar(db, "SELECT 1 FROM gallery_albums WHERE slug = :slug AND id <> :id", {"slug": slug, "id": (existing or {}).get("id", "")})
     if taken:
         raise bad_request("Another album already uses this slug.", "SLUG_TAKEN")
     data["slug"] = slug
@@ -129,8 +128,7 @@ async def prepare_gallery_item(db: Executor, data: dict, existing: dict | None) 
     data["external_url"] = None
     if not data.get("file_id"):
         raise bad_request("Choose an uploaded file from the media library.", "MEDIA_REQUIRED")
-    await check_file(db, data["file_id"], ("image",) if media_type == "photo" else ("video",),
-                     "Photo" if media_type == "photo" else "Video")
+    await check_file(db, data["file_id"], ("image",) if media_type == "photo" else ("video",), "Photo" if media_type == "photo" else "Video")
     return data
 
 
@@ -177,83 +175,210 @@ def _register(spec: EntitySpec) -> None:
     SPECS[spec.key] = spec
 
 
-_register(EntitySpec(
-    key="domains", label="Research domain", entity_type="research_domain", table="cms_research_domains",
-    permission="content:about", model=DomainIn, columns={"title": "title", "summary": "summary", "icon": "icon"},
-    public=serializers.domain, search=("title", "summary"), public_sql=live("t"), student_sql=live("t"),
-))
+_register(
+    EntitySpec(
+        key="domains",
+        label="Research domain",
+        entity_type="research_domain",
+        table="cms_research_domains",
+        permission="content:about",
+        model=DomainIn,
+        columns={"title": "title", "summary": "summary", "icon": "icon"},
+        public=serializers.domain,
+        search=("title", "summary"),
+        public_sql=live("t"),
+        student_sql=live("t"),
+    )
+)
 for _kind, _key, _label in (("team", "team", "Team member"), ("mentor", "mentors", "Faculty mentor")):
-    _register(EntitySpec(
-        key=_key, label=_label, entity_type=f"person_{_kind}", table="cms_people", permission="content:site",
-        model=PersonIn, columns={name: name for name in ("name", "role_title", "department", "bio", "photo_file_id", "links")},
-        public=serializers.person, json_fields=frozenset({"links"}), file_fields=("photo_file_id",), fixed={"kind": _kind},
-        search=("name", "role_title", "department"), filters=("department",), public_sql=live("t"), student_sql=live("t"),
-        prepare=prepare_person,
-    ))
-_register(EntitySpec(
-    key="projects", label="Project", entity_type="project", table="cms_projects", permission="content:projects",
-    model=ProjectIn,
-    columns={name: name for name in ("title", "summary", "body", "tags", "project_status", "image_file_id", "repo_url", "demo_url")},
-    public=serializers.project, json_fields=frozenset({"tags"}), file_fields=("image_file_id",), search=("title", "summary"),
-    filters=("project_status",), public_sql=live("t"), student_sql=live("t"), prepare=prepare_project,
-))
-_register(EntitySpec(
-    key="events", label="Event", entity_type="event", table="cms_events", permission="content:events", model=EventIn,
-    columns={name: name for name in ("title", "summary", "body", "starts_at", "ends_at", "venue", "mode", "registration_url",
-                                      "image_file_id", "album_id")},
-    public=serializers.event, file_fields=("image_file_id",), search=("title", "summary", "venue"), filters=("mode",),
-    order_by="t.starts_at DESC", select_extra="(SELECT slug FROM gallery_albums ga WHERE ga.id = t.album_id) AS album_slug",
-    public_sql=live("t"), student_sql=live("t"), prepare=prepare_event,
-    custom_filters={"period": {"upcoming": "COALESCE(t.ends_at, t.starts_at) >= NOW()",
-                               "past": "COALESCE(t.ends_at, t.starts_at) < NOW()"}},
-))
-_register(EntitySpec(
-    key="faq", label="Chatbot FAQ entry", entity_type="chat_faq", table="cms_faq", permission="content:site", model=FaqIn,
-    columns={"question": "question", "answer": "answer", "keywords": "keywords"}, public=serializers.faq,
-    json_fields=frozenset({"keywords"}), search=("question", "answer"), public_sql=live("t"), student_sql=live("t"),
-))
-_register(EntitySpec(
-    key="albums", label="Album", entity_type="gallery_album", table="gallery_albums", permission="content:gallery",
-    model=AlbumIn,
-    columns={"title": "name", "slug": "slug", "description": "description", "kind": "kind", "event_date": "event_date",
-             "visibility": "visibility", "cover_file_id": "cover_file_id", "expires_at": "expires_at"},
-    public=serializers.album, file_fields=("cover_file_id",), search=("name", "description", "slug"),
-    filters=("kind", "visibility"), select_extra="(SELECT count(*) FROM gallery_items gi WHERE gi.album_id = t.id) AS item_count",
-    public_sql=album_visible("t", "public"), student_sql=album_visible("t", "students"), prepare=prepare_album,
-))
-_register(EntitySpec(
-    key="gallery-items", label="Gallery item", entity_type="gallery_item", table="gallery_items", permission="content:gallery",
-    model=GalleryItemIn,
-    columns={"album_id": "album_id", "title": "title", "caption": "caption", "description": "description", "alt_text": "alt_text",
-             "media_type": "media_type", "file_id": "file_id", "thumbnail_file_id": "thumbnail_file_id",
-             "external_url": "external_url", "event_date": "event_date", "credit": "photographer_credit",
-             "visibility": "visibility", "featured": "featured", "expires_at": "expires_at"},
-    public=serializers.gallery_item, file_fields=("file_id", "thumbnail_file_id"), derived=("embed_url",),
-    search=("title", "caption", "alt_text"), filters=("album_id", "media_type", "visibility"), has_created_by=False,
-    join="LEFT JOIN gallery_albums a ON a.id = t.album_id", select_extra="a.slug AS album_slug, a.event_date AS album_event_date",
-    public_sql=gallery_item_visible("t", "a", "public"), student_sql=gallery_item_visible("t", "a", "students"),
-    prepare=prepare_gallery_item,
-))
-_register(EntitySpec(
-    key="achievements", label="Achievement", entity_type="achievement", table="achievements", permission="awards:verify",
-    model=AchievementIn,
-    columns={"title": "title", "summary": "description", "achievement_type": "achievement_type", "category": "category",
-             "event_name": "event_name", "event_date": "event_date", "award_details": "award_details", "position": "position",
-             "visibility": "visibility", "image_file_id": "file_id", "certificate_file_id": "certificate_file_id"},
-    public=_public_achievement, file_fields=("file_id", "certificate_file_id"), derived=("is_public",),
-    search=("title", "event_name", "category"), filters=("visibility", "category", "achievement_type"), status_mode="achievement",
-    order_by="t.event_date DESC NULLS LAST, t.created_at DESC",
-    select_extra="""(SELECT COALESCE(json_agg(json_build_object('id', u.id, 'name', u.name, 'role', s.role) ORDER BY u.name), '[]')
+    _register(
+        EntitySpec(
+            key=_key,
+            label=_label,
+            entity_type=f"person_{_kind}",
+            table="cms_people",
+            permission="content:site",
+            model=PersonIn,
+            columns={name: name for name in ("name", "role_title", "department", "bio", "photo_file_id", "links")},
+            public=serializers.person,
+            json_fields=frozenset({"links"}),
+            file_fields=("photo_file_id",),
+            fixed={"kind": _kind},
+            search=("name", "role_title", "department"),
+            filters=("department",),
+            public_sql=live("t"),
+            student_sql=live("t"),
+            prepare=prepare_person,
+        )
+    )
+_register(
+    EntitySpec(
+        key="projects",
+        label="Project",
+        entity_type="project",
+        table="cms_projects",
+        permission="content:projects",
+        model=ProjectIn,
+        columns={name: name for name in ("title", "summary", "body", "tags", "project_status", "image_file_id", "repo_url", "demo_url")},
+        public=serializers.project,
+        json_fields=frozenset({"tags"}),
+        file_fields=("image_file_id",),
+        search=("title", "summary"),
+        filters=("project_status",),
+        public_sql=live("t"),
+        student_sql=live("t"),
+        prepare=prepare_project,
+    )
+)
+_register(
+    EntitySpec(
+        key="events",
+        label="Event",
+        entity_type="event",
+        table="cms_events",
+        permission="content:events",
+        model=EventIn,
+        columns={
+            name: name
+            for name in ("title", "summary", "body", "starts_at", "ends_at", "venue", "mode", "registration_url", "image_file_id", "album_id")
+        },
+        public=serializers.event,
+        file_fields=("image_file_id",),
+        search=("title", "summary", "venue"),
+        filters=("mode",),
+        order_by="t.starts_at DESC",
+        select_extra="(SELECT slug FROM gallery_albums ga WHERE ga.id = t.album_id) AS album_slug",
+        public_sql=live("t"),
+        student_sql=live("t"),
+        prepare=prepare_event,
+        custom_filters={"period": {"upcoming": "COALESCE(t.ends_at, t.starts_at) >= NOW()", "past": "COALESCE(t.ends_at, t.starts_at) < NOW()"}},
+    )
+)
+_register(
+    EntitySpec(
+        key="faq",
+        label="Chatbot FAQ entry",
+        entity_type="chat_faq",
+        table="cms_faq",
+        permission="content:site",
+        model=FaqIn,
+        columns={"question": "question", "answer": "answer", "keywords": "keywords"},
+        public=serializers.faq,
+        json_fields=frozenset({"keywords"}),
+        search=("question", "answer"),
+        public_sql=live("t"),
+        student_sql=live("t"),
+    )
+)
+_register(
+    EntitySpec(
+        key="albums",
+        label="Album",
+        entity_type="gallery_album",
+        table="gallery_albums",
+        permission="content:gallery",
+        model=AlbumIn,
+        columns={
+            "title": "name",
+            "slug": "slug",
+            "description": "description",
+            "kind": "kind",
+            "event_date": "event_date",
+            "visibility": "visibility",
+            "cover_file_id": "cover_file_id",
+            "expires_at": "expires_at",
+        },
+        public=serializers.album,
+        file_fields=("cover_file_id",),
+        search=("name", "description", "slug"),
+        filters=("kind", "visibility"),
+        select_extra="(SELECT count(*) FROM gallery_items gi WHERE gi.album_id = t.id) AS item_count",
+        public_sql=album_visible("t", "public"),
+        student_sql=album_visible("t", "students"),
+        prepare=prepare_album,
+    )
+)
+_register(
+    EntitySpec(
+        key="gallery-items",
+        label="Gallery item",
+        entity_type="gallery_item",
+        table="gallery_items",
+        permission="content:gallery",
+        model=GalleryItemIn,
+        columns={
+            "album_id": "album_id",
+            "title": "title",
+            "caption": "caption",
+            "description": "description",
+            "alt_text": "alt_text",
+            "media_type": "media_type",
+            "file_id": "file_id",
+            "thumbnail_file_id": "thumbnail_file_id",
+            "external_url": "external_url",
+            "event_date": "event_date",
+            "credit": "photographer_credit",
+            "visibility": "visibility",
+            "featured": "featured",
+            "expires_at": "expires_at",
+        },
+        public=serializers.gallery_item,
+        file_fields=("file_id", "thumbnail_file_id"),
+        derived=("embed_url",),
+        search=("title", "caption", "alt_text"),
+        filters=("album_id", "media_type", "visibility"),
+        has_created_by=False,
+        join="LEFT JOIN gallery_albums a ON a.id = t.album_id",
+        select_extra="a.slug AS album_slug, a.event_date AS album_event_date",
+        public_sql=gallery_item_visible("t", "a", "public"),
+        student_sql=gallery_item_visible("t", "a", "students"),
+        prepare=prepare_gallery_item,
+    )
+)
+_register(
+    EntitySpec(
+        key="achievements",
+        label="Achievement",
+        entity_type="achievement",
+        table="achievements",
+        permission="awards:verify",
+        model=AchievementIn,
+        columns={
+            "title": "title",
+            "summary": "description",
+            "achievement_type": "achievement_type",
+            "category": "category",
+            "event_name": "event_name",
+            "event_date": "event_date",
+            "award_details": "award_details",
+            "position": "position",
+            "visibility": "visibility",
+            "image_file_id": "file_id",
+            "certificate_file_id": "certificate_file_id",
+        },
+        public=_public_achievement,
+        file_fields=("file_id", "certificate_file_id"),
+        derived=("is_public",),
+        search=("title", "event_name", "category"),
+        filters=("visibility", "category", "achievement_type"),
+        status_mode="achievement",
+        order_by="t.event_date DESC NULLS LAST, t.created_at DESC",
+        select_extra="""(SELECT COALESCE(json_agg(json_build_object('id', u.id, 'name', u.name, 'role', s.role) ORDER BY u.name), '[]')
                      FROM achievement_students s JOIN users u ON u.id = s.student_id WHERE s.achievement_id = t.id) AS students""",
-    public_sql=achievement_public("t"), student_sql=achievement_student("t", "NULL"), prepare=prepare_achievement,
-))
+        public_sql=achievement_public("t"),
+        student_sql=achievement_student("t", "NULL"),
+        prepare=prepare_achievement,
+    )
+)
 
 
 async def load_row(db: Executor, spec: EntitySpec, entity_id: str, *, lock: bool = False) -> dict | None:
     fixed = "".join(f" AND t.{column} = :fixed_{column}" for column in spec.fixed)
     extra = f", {spec.select_extra}" if spec.select_extra else ""
-    sql = (f"SELECT t.*{extra}, {spec.public_sql} AS public_live, {spec.student_sql} AS student_live "
-           f"FROM {spec.table} t {spec.join} WHERE t.id = :id{fixed}")
+    sql = (
+        f"SELECT t.*{extra}, {spec.public_sql} AS public_live, {spec.student_sql} AS student_live "
+        f"FROM {spec.table} t {spec.join} WHERE t.id = :id{fixed}"
+    )
     if lock:
         sql = f"SELECT t.* FROM {spec.table} t WHERE t.id = :id{fixed} FOR UPDATE"
     params = {"id": entity_id, **{f"fixed_{key}": value for key, value in spec.fixed.items()}}

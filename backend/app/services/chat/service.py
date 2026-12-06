@@ -27,8 +27,12 @@ async def answer(db: AsyncSession, message: str, history: list[dict], transport:
     ranked = [doc for _score, coverage, doc in rank(message, corpus) if coverage >= MIN_COVERAGE][:4]
     faq_answer = ranked[0].answer if ranked else providers.FALLBACK_ANSWER
     # Answers produced without a language model are always flagged as the FAQ fallback.
-    faq_result = {"answer": faq_answer, "sources": _sources(ranked[:1]) if ranked else [{"title": "Contact", "url": "/contact"}],
-                  "provider": "faq", "fallback": True}
+    faq_result = {
+        "answer": faq_answer,
+        "sources": _sources(ranked[:1]) if ranked else [{"title": "Contact", "url": "/contact"}],
+        "provider": "faq",
+        "fallback": True,
+    }
     provider = providers.configured_provider()
     if provider == "faq":
         return faq_result

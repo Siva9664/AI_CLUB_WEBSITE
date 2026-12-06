@@ -10,8 +10,9 @@ async def test_custom_role_lifecycle_propagates_permissions(signed_in, sql):
     root, actor, _ = await signed_in("super_admin")
     created = await root.post("/api/v1/admin/roles", json={"key": "news_desk", "name": "News Desk", "permissions": ["content:news"]})
     assert created.status_code == 201, created.text
-    account = await root.post("/api/v1/admin/accounts", json={"member_id": "STAFF-NEWS", "email": "news@example.test",
-                                                              "name": "News Writer", "role_key": "news_desk"})
+    account = await root.post(
+        "/api/v1/admin/accounts", json={"member_id": "STAFF-NEWS", "email": "news@example.test", "name": "News Writer", "role_key": "news_desk"}
+    )
     assert account.status_code == 201, account.text
     staff_id = account.json()["account"]["id"]
     updated = await root.patch("/api/v1/admin/roles/news_desk", json={"permissions": ["content:news", "media:manage"]})

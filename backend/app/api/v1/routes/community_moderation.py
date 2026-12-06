@@ -45,9 +45,14 @@ async def summary(response: Response, _: dict = Depends(moderate), db: AsyncSess
 
 
 @router.get("/reports")
-async def reports(response: Response, status: Literal["open", "resolved", "dismissed", "all"] = "open",
-                  limit: int = Query(20, ge=1, le=50), cursor: str | None = Query(None, max_length=1200),
-                  user: dict = Depends(moderate), db: AsyncSession = Depends(get_session)) -> dict:
+async def reports(
+    response: Response,
+    status: Literal["open", "resolved", "dismissed", "all"] = "open",
+    limit: int = Query(20, ge=1, le=50),
+    cursor: str | None = Query(None, max_length=1200),
+    user: dict = Depends(moderate),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     response.headers.update(NO_STORE)
     return await moderation.reports(db, user, status=status, limit=limit, cursor=cursor)
 
@@ -60,9 +65,14 @@ async def resolve(report_id: str, body: Resolve, user: dict = Depends(moderator)
 
 
 @router.get("/posts")
-async def posts(response: Response, status: Literal["hidden", "removed"] = "hidden", limit: int = Query(20, ge=1, le=50),
-                cursor: str | None = Query(None, max_length=1200), user: dict = Depends(moderate),
-                db: AsyncSession = Depends(get_session)) -> dict:
+async def posts(
+    response: Response,
+    status: Literal["hidden", "removed"] = "hidden",
+    limit: int = Query(20, ge=1, le=50),
+    cursor: str | None = Query(None, max_length=1200),
+    user: dict = Depends(moderate),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     response.headers.update(NO_STORE)
     return await moderation.content(db, user, "post", status=status, limit=limit, cursor=cursor)
 
@@ -74,9 +84,14 @@ async def post_detail(post_id: str, response: Response, user: dict = Depends(mod
 
 
 @router.get("/comments")
-async def comments(response: Response, status: Literal["hidden", "removed"] = "hidden", limit: int = Query(20, ge=1, le=50),
-                   cursor: str | None = Query(None, max_length=1200), user: dict = Depends(moderate),
-                   db: AsyncSession = Depends(get_session)) -> dict:
+async def comments(
+    response: Response,
+    status: Literal["hidden", "removed"] = "hidden",
+    limit: int = Query(20, ge=1, le=50),
+    cursor: str | None = Query(None, max_length=1200),
+    user: dict = Depends(moderate),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     response.headers.update(NO_STORE)
     return await moderation.content(db, user, "comment", status=status, limit=limit, cursor=cursor)
 
@@ -89,8 +104,7 @@ async def moderate_post(post_id: str, body: PostAction, user: dict = Depends(mod
 
 
 @router.post("/comments/{comment_id}/moderate")
-async def moderate_comment(comment_id: str, body: CommentAction, user: dict = Depends(moderator),
-                           db: AsyncSession = Depends(get_session)) -> dict:
+async def moderate_comment(comment_id: str, body: CommentAction, user: dict = Depends(moderator), db: AsyncSession = Depends(get_session)) -> dict:
     result = await moderation.moderate(db, user, "comment", comment_id, body.action, body.reason)
     await db.commit()
     return result

@@ -45,11 +45,15 @@ async def create_super_admin(*, member_id: str, email: str, name: str, password:
     address = users.normalise_email(email)
     async with SessionFactory() as db:
         await execute(db, "SELECT pg_advisory_xact_lock(742919301)")
-        existing = await scalar(db, "SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active' AND permissions @> CAST(:perm AS jsonb)",
-                                {"perm": as_json([SUPER_ADMIN])})
+        existing = await scalar(
+            db,
+            "SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active' AND permissions @> CAST(:perm AS jsonb)",
+            {"perm": as_json([SUPER_ADMIN])},
+        )
         if existing and not additional:
-            raise CommandError("An active super administrator already exists. Create further administrators on the "
-                               "Staff Accounts page, or pass --additional.")
+            raise CommandError(
+                "An active super administrator already exists. Create further administrators on the Staff Accounts page, or pass --additional."
+            )
         conflicts = await users.identity_conflicts(db, member_id=member_id, email=address)
         if conflicts:
             raise CommandError(next(iter(conflicts.values())))
@@ -63,11 +67,23 @@ async def create_super_admin(*, member_id: str, email: str, name: str, password:
                  must_change_password, password_changed_at, created_at, updated_at)
                VALUES (:id, :member_id, :email, :name, :hash, 'admin', 'super_admin', 'active', CAST(:perms AS jsonb),
                  FALSE, NOW(), NOW(), NOW())""",
-            {"id": user_id, "member_id": member_id, "email": address, "name": name,
-             "hash": await hash_password(password), "perms": as_json([SUPER_ADMIN])},
+            {
+                "id": user_id,
+                "member_id": member_id,
+                "email": address,
+                "name": name,
+                "hash": await hash_password(password),
+                "perms": as_json([SUPER_ADMIN]),
+            },
         )
-        await audit(db, None, "staff.bootstrap_created", "staff", user_id,
-                    {"memberId": member_id, "roleKey": "super_admin", "source": "app.cli create-super-admin"})
+        await audit(
+            db,
+            None,
+            "staff.bootstrap_created",
+            "staff",
+            user_id,
+            {"memberId": member_id, "roleKey": "super_admin", "source": "app.cli create-super-admin"},
+        )
         await db.commit()
     return user_id
 
@@ -94,8 +110,7 @@ async def _run(args: argparse.Namespace) -> None:
         if not 2 <= len(name) <= 120:
             raise CommandError("The name must be 2-120 characters.")
         password = read_password(args.password_stdin, [member_id, args.email.split("@")[0], name])
-        await create_super_admin(member_id=member_id, email=args.email.strip(), name=name, password=password,
-                                 additional=args.additional)
+        await create_super_admin(member_id=member_id, email=args.email.strip(), name=name, password=password, additional=args.additional)
         print(f"Created super administrator {member_id}. Sign in at /login.")
     finally:
         await engine.dispose()

@@ -70,8 +70,7 @@ def _manifest(directory: Path) -> dict[str, Any]:
         return {}
 
 
-def _prepare(actor_id: str | None, requested: str, sync_sheets: bool, full_resync: bool,
-             retry_of: str | None) -> tuple[str, psycopg.Connection]:
+def _prepare(actor_id: str | None, requested: str, sync_sheets: bool, full_resync: bool, retry_of: str | None) -> tuple[str, psycopg.Connection]:
     lock_conn = connect()
     try:
         if not lock_conn.execute("SELECT pg_try_advisory_lock(%s) AS ok", (RUN_LOCK,)).fetchone()["ok"]:
@@ -81,9 +80,16 @@ def _prepare(actor_id: str | None, requested: str, sync_sheets: bool, full_resyn
         row = lock_conn.execute(
             """INSERT INTO backup_runs (kind, requested_kind, requested_by, step, note, sync_sheets, full_resync, retry_of)
                VALUES (%s, %s, %s, 'queued', %s, %s, %s, %s) RETURNING id::text AS id""",
-            (kind, requested, actor_id, note, sync_sheets, full_resync, retry_of)).fetchone()
-        audit_sync(lock_conn, actor_id, "backup.started", "backup_run", row["id"],
-                   {"requested": requested, "kind": kind, "sync_sheets": sync_sheets, "retry_of": retry_of})
+            (kind, requested, actor_id, note, sync_sheets, full_resync, retry_of),
+        ).fetchone()
+        audit_sync(
+            lock_conn,
+            actor_id,
+            "backup.started",
+            "backup_run",
+            row["id"],
+            {"requested": requested, "kind": kind, "sync_sheets": sync_sheets, "retry_of": retry_of},
+        )
         return row["id"], lock_conn
     except BaseException:
         lock_conn.close()
@@ -107,8 +113,7 @@ def _backup(run_id: str) -> bool:
         dest = runs_root() / f"aiclub-{stamp}-{run['kind']}-{run_id[:8]}"
         if dest.exists():
             raise engine.BackupError("The backup directory already exists.")
-        job = engine.Job(run_id=run_id, kind=run["kind"], dest=dest, recipient=recipient, fingerprint=fingerprint,
-                         progress=progress)
+        job = engine.Job(run_id=run_id, kind=run["kind"], dest=dest, recipient=recipient, fingerprint=fingerprint, progress=progress)
         if run["kind"] == "incremental":
             parent = conn.execute("SELECT * FROM backup_runs WHERE id = %s", (checkpoint["last_successful_run_id"],)).fetchone()
             job.parent_id = str(parent["id"])
@@ -126,18 +131,36 @@ def _backup(run_id: str) -> bool:
                           file_path = %s, size_bytes = %s, sha256 = %s, encrypted = %s,
                           note = NULLIF(concat_ws(' ', note, %s::text), '')
                     WHERE id = %s AND status = 'running'""",
-                (result.parent_id, result.full_base_id, result.change_from, result.change_to, result.snapshot_xmin,
-                 json.dumps(result.counts), str(dest), result.size_bytes, result.manifest_sha256, result.encrypted,
-                 " ".join(result.warnings) or None, run_id))
+                (
+                    result.parent_id,
+                    result.full_base_id,
+                    result.change_from,
+                    result.change_to,
+                    result.snapshot_xmin,
+                    json.dumps(result.counts),
+                    str(dest),
+                    result.size_bytes,
+                    result.manifest_sha256,
+                    result.encrypted,
+                    " ".join(result.warnings) or None,
+                    run_id,
+                ),
+            )
             conn.execute(
                 """UPDATE backup_checkpoint SET last_successful_run_id = %s, last_change_id = %s,
                           last_snapshot_xmin = %s::xid8, last_success_at = NOW() WHERE id = 1""",
-                (run_id, result.change_to, result.snapshot_xmin))
+                (run_id, result.change_to, result.snapshot_xmin),
+            )
             # Entries at or below the new checkpoint that committed before its snapshot are never read again.
-            conn.execute("DELETE FROM backup_change_log WHERE id <= %s AND txid < %s::xid8",
-                         (result.change_to, result.snapshot_xmin))
-        audit_sync(conn, run["requested_by"], "backup.succeeded", "backup_run", run_id,
-                   {"kind": result.kind, "totals": result.counts.get("totals"), "encrypted": result.encrypted})
+            conn.execute("DELETE FROM backup_change_log WHERE id <= %s AND txid < %s::xid8", (result.change_to, result.snapshot_xmin))
+        audit_sync(
+            conn,
+            run["requested_by"],
+            "backup.succeeded",
+            "backup_run",
+            run_id,
+            {"kind": result.kind, "totals": result.counts.get("totals"), "encrypted": result.encrypted},
+        )
         return True
     except Exception as error:  # noqa: BLE001 - every failure is recorded on the run
         known = (engine.BackupError, crypto.CryptoError, OSError, psycopg.Error)
@@ -147,8 +170,11 @@ def _backup(run_id: str) -> bool:
         if dest is not None:
             shutil.rmtree(dest, ignore_errors=True)
         try:
-            conn.execute("""UPDATE backup_runs SET status = 'failed', finished_at = NOW(), step = NULL, error = %s
-                             WHERE id = %s""", (message, run_id))
+            conn.execute(
+                """UPDATE backup_runs SET status = 'failed', finished_at = NOW(), step = NULL, error = %s
+                             WHERE id = %s""",
+                (message, run_id),
+            )
             audit_sync(conn, None, "backup.failed", "backup_run", run_id, {"error": message}, status="failure")
         except psycopg.Error:
             logger.exception("backup_failure_record_failed")
@@ -165,9 +191,12 @@ async def sheets_step(run_id: str) -> None:
 
     async def record(status: str, error: str | None = None, sheets_run_id: str | None = None) -> None:
         async with SessionFactory() as db:
-            await execute(db, """UPDATE backup_runs SET sheets_status = :s, sheets_error = :e,
+            await execute(
+                db,
+                """UPDATE backup_runs SET sheets_status = :s, sheets_error = :e,
                                         sheets_run_id = COALESCE(:r, sheets_run_id) WHERE id = :id""",
-                          {"s": status, "e": error, "r": sheets_run_id, "id": run_id})
+                {"s": status, "e": error, "r": sheets_run_id, "id": run_id},
+            )
             await db.commit()
 
     try:
@@ -182,8 +211,7 @@ async def sheets_step(run_id: str) -> None:
             return
         await record("running", None, handle.run_id)
         async with SessionFactory() as db:
-            await execute(db, "UPDATE sheets_sync_runs SET backup_run_id = :b WHERE id = :id",
-                          {"b": run_id, "id": handle.run_id})
+            await execute(db, "UPDATE sheets_sync_runs SET backup_run_id = :b WHERE id = :id", {"b": run_id, "id": handle.run_id})
             await db.commit()
         await sheets.execute_run(handle)
         async with SessionFactory() as db:
@@ -212,8 +240,7 @@ def _spawn(coro) -> None:
     task.add_done_callback(_TASKS.discard)
 
 
-async def start(actor_id: str | None, requested: str, sync_sheets: bool = True, full_resync: bool = False,
-                retry_of: str | None = None) -> str:
+async def start(actor_id: str | None, requested: str, sync_sheets: bool = True, full_resync: bool = False, retry_of: str | None = None) -> str:
     """Create a run and start it in the background. Raises Busy when a backup is already running."""
     run_id, lock_conn = await asyncio.to_thread(_prepare, actor_id, requested, sync_sheets, full_resync, retry_of)
     _spawn(_execute(run_id, lock_conn, sync_sheets))

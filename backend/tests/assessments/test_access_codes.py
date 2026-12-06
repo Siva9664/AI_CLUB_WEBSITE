@@ -115,8 +115,10 @@ async def test_rotation_never_affects_started_attempt(manager, signed_in, frozen
     started = (await start(student_api, assessment_id, code)).json()
     frozen.advance(600)  # ten rotations later
     question = started["questions"][0]
-    saved = await student_api.put(f"/api/v1/student/attempts/{started['attempt_id']}/answers/{question['id']}",
-                                  json={"response": {"option_id": question["options"][0]["id"]}, "client_seq": 1})
+    saved = await student_api.put(
+        f"/api/v1/student/attempts/{started['attempt_id']}/answers/{question['id']}",
+        json={"response": {"option_id": question["options"][0]["id"]}, "client_seq": 1},
+    )
     assert saved.status_code == 200 and saved.json()["saved"]
     viewed = await student_api.get(f"/api/v1/student/attempts/{started['attempt_id']}")
     assert viewed.json()["attempt"]["status"] == "in_progress"
@@ -148,8 +150,10 @@ async def test_real_time_rotation_across_a_60_second_boundary(manager, signed_in
     await asyncio.sleep(first["expires_in"] + 11)  # past the boundary and past the 10 s grace
     second = (await manager.get(url)).json()
     second_at = time.time()
-    print(f"\nreal-time rotation: code {first['code']} at {first_at:.1f} (expires_in {first['expires_in']}); "
-          f"code {second['code']} at {second_at:.1f}; elapsed {second_at - first_at:.1f}s")
+    print(
+        f"\nreal-time rotation: code {first['code']} at {first_at:.1f} (expires_in {first['expires_in']}); "
+        f"code {second['code']} at {second_at:.1f}; elapsed {second_at - first_at:.1f}s"
+    )
     assert second["code"] != first["code"]
     stale = await start(student_api, assessment_id, first["code"])
     assert stale.status_code == 403

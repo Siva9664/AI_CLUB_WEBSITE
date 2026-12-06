@@ -59,10 +59,19 @@ AGGREGATED_FIXED = {"body", "source_url"}
 
 
 def _values(item: dict) -> dict:
-    return {"title": item["title"], "summary": item["summary"], "body": item["body"], "category": item["category_label"],
-            "source_url": item["original_url"], "featured": item["featured"], "trending": item["trending"],
-            "trending_boost": item["trending_boost"], "expires_at": item["expires_at"], "auto_archive": item["auto_archive"],
-            "archived": item["archived"]}
+    return {
+        "title": item["title"],
+        "summary": item["summary"],
+        "body": item["body"],
+        "category": item["category_label"],
+        "source_url": item["original_url"],
+        "featured": item["featured"],
+        "trending": item["trending"],
+        "trending_boost": item["trending_boost"],
+        "expires_at": item["expires_at"],
+        "auto_archive": item["auto_archive"],
+        "archived": item["archived"],
+    }
 
 
 async def _get(db: Executor, entry_id: str) -> dict:
@@ -74,8 +83,7 @@ async def _get(db: Executor, entry_id: str) -> dict:
 
 async def _snapshot(db: Executor, entry_id: str, action: str, actor_id: str) -> int:
     item = await _get(db, entry_id)
-    return await record_revision(db, "news", entry_id, action,
-                                 {**_values(item), "status": item["status"], "approval": item["approval"]}, actor_id)
+    return await record_revision(db, "news", entry_id, action, {**_values(item), "status": item["status"], "approval": item["approval"]}, actor_id)
 
 
 def _content_type(category: str) -> str:
@@ -84,23 +92,45 @@ def _content_type(category: str) -> str:
 
 async def _write(db: Executor, entry_id: str, data: NewsIn, actor_id: str, *, aggregated: bool, existing: dict | None) -> None:
     payload = {"category": data.category, "featured": data.featured}
-    await execute(db, """UPDATE content_entries SET title = :title, excerpt = :summary, body = :body,
+    await execute(
+        db,
+        """UPDATE content_entries SET title = :title, excerpt = :summary, body = :body,
                            payload = COALESCE(payload, '{}'::jsonb) || CAST(:payload AS jsonb), updated_by = :actor, updated_at = NOW()
                          WHERE id = :id""",
-                  {"id": entry_id, "title": plain_text(data.title, 220), "summary": plain_text(data.summary, 600),
-                   "body": "" if aggregated else (data.body or ""), "payload": as_json(payload), "actor": actor_id})
-    params = {"id": entry_id, "url": existing["original_url"] if aggregated else data.source_url, "category": data.category,
-              "content_type": (existing or {}).get("content_type") if aggregated else _content_type(data.category),
-              "featured": data.featured, "trending": data.trending, "boost": data.trending_boost, "archived": data.archived,
-              "auto_archive": data.auto_archive, "expires": data.expires_at, "title_key": title_key(data.title)}
-    await execute(db, """INSERT INTO news_details (content_id, canonical_url, category, content_type, approval, featured, trending,
+        {
+            "id": entry_id,
+            "title": plain_text(data.title, 220),
+            "summary": plain_text(data.summary, 600),
+            "body": "" if aggregated else (data.body or ""),
+            "payload": as_json(payload),
+            "actor": actor_id,
+        },
+    )
+    params = {
+        "id": entry_id,
+        "url": existing["original_url"] if aggregated else data.source_url,
+        "category": data.category,
+        "content_type": (existing or {}).get("content_type") if aggregated else _content_type(data.category),
+        "featured": data.featured,
+        "trending": data.trending,
+        "boost": data.trending_boost,
+        "archived": data.archived,
+        "auto_archive": data.auto_archive,
+        "expires": data.expires_at,
+        "title_key": title_key(data.title),
+    }
+    await execute(
+        db,
+        """INSERT INTO news_details (content_id, canonical_url, category, content_type, approval, featured, trending,
                            trending_boost, archived, auto_archive, expires_at, title_key)
                          VALUES (:id, :url, :category, :content_type, 'approved', :featured, :trending, :boost, :archived, :auto_archive,
                                  :expires, :title_key)
                          ON CONFLICT (content_id) DO UPDATE SET canonical_url = EXCLUDED.canonical_url, category = EXCLUDED.category,
                            content_type = EXCLUDED.content_type, featured = EXCLUDED.featured, trending = EXCLUDED.trending,
                            trending_boost = EXCLUDED.trending_boost, archived = EXCLUDED.archived, auto_archive = EXCLUDED.auto_archive,
-                           expires_at = EXCLUDED.expires_at, title_key = EXCLUDED.title_key, updated_at = NOW()""", params)
+                           expires_at = EXCLUDED.expires_at, title_key = EXCLUDED.title_key, updated_at = NOW()""",
+        params,
+    )
 
 
 async def _url_conflict(db: Executor, url: str | None, entry_id: str) -> None:
@@ -112,9 +142,12 @@ async def create(db: Executor, actor: dict, body: dict) -> dict:
     data = validate_model(NewsIn, body, "news entry")
     entry_id = new_id()
     await _url_conflict(db, data.source_url, entry_id)
-    await execute(db, """INSERT INTO content_entries (id, type, page_key, section_key, title, excerpt, body, payload, status, updated_by)
+    await execute(
+        db,
+        """INSERT INTO content_entries (id, type, page_key, section_key, title, excerpt, body, payload, status, updated_by)
                          VALUES (:id, 'news', 'news', :id, :title, '', '', '{}'::jsonb, 'draft', :actor)""",
-                  {"id": entry_id, "title": plain_text(data.title, 220), "actor": actor["id"]})
+        {"id": entry_id, "title": plain_text(data.title, 220), "actor": actor["id"]},
+    )
     await _write(db, entry_id, data, actor["id"], aggregated=False, existing=None)
     await _snapshot(db, entry_id, "create", actor["id"])
     await audit(db, actor["id"], "news.created", "news", entry_id, {"category": data.category})
@@ -138,15 +171,20 @@ async def update(db: Executor, actor: dict, entry_id: str, patch: dict, *, actio
         await _url_conflict(db, data.source_url, entry_id)
     await _write(db, entry_id, data, actor["id"], aggregated=aggregated, existing=item)
     revision = await _snapshot(db, entry_id, action, actor["id"])
-    await audit(db, actor["id"], "news.restored" if action == "restore" else "news.updated", "news", entry_id,
-                {"revision": revision, "fields": sorted(patch)})
+    await audit(
+        db, actor["id"], "news.restored" if action == "restore" else "news.updated", "news", entry_id, {"revision": revision, "fields": sorted(patch)}
+    )
     return await _get(db, entry_id)
 
 
 async def _ensure_details(db: Executor, entry_id: str) -> None:
-    await execute(db, """INSERT INTO news_details (content_id, category, content_type, approval)
+    await execute(
+        db,
+        """INSERT INTO news_details (content_id, category, content_type, approval)
                          SELECT c.id, COALESCE(c.payload->>'category', 'Announcements'), 'manual', 'approved'
-                         FROM content_entries c WHERE c.id = :id ON CONFLICT (content_id) DO NOTHING""", {"id": entry_id})
+                         FROM content_entries c WHERE c.id = :id ON CONFLICT (content_id) DO NOTHING""",
+        {"id": entry_id},
+    )
 
 
 async def _source_publishable(db: Executor, item: dict) -> None:
@@ -181,11 +219,16 @@ async def moderate(db: Executor, actor: dict, entry_id: str, action: str) -> dic
         status, approval = "published", "approved"
     else:
         status = "draft"
-    await execute(db, """UPDATE content_entries SET status = :status, updated_by = :actor, updated_at = NOW(),
+    await execute(
+        db,
+        """UPDATE content_entries SET status = :status, updated_by = :actor, updated_at = NOW(),
                            published_at = CASE WHEN :status = 'published' THEN COALESCE(published_at, NOW()) ELSE published_at END
-                         WHERE id = :id""", {"id": entry_id, "status": status, "actor": actor["id"]})
-    await execute(db, "UPDATE news_details SET approval = :approval, updated_at = NOW() WHERE content_id = :id",
-                  {"id": entry_id, "approval": approval})
+                         WHERE id = :id""",
+        {"id": entry_id, "status": status, "actor": actor["id"]},
+    )
+    await execute(
+        db, "UPDATE news_details SET approval = :approval, updated_at = NOW() WHERE content_id = :id", {"id": entry_id, "approval": approval}
+    )
     await _snapshot(db, entry_id, action, actor["id"])
     await audit(db, actor["id"], f"news.{action}", "news", entry_id, {"status": status, "approval": approval})
     return await _get(db, entry_id)
@@ -244,20 +287,37 @@ class SourceIn(Strict):
 def _custom_view(row: dict) -> dict:
     entry = feeds.source_from_row(row)
     view = catalog.public_view(entry, bool(row["enabled"]))
-    view.update({"custom": True, "verified": True, "attribution": entry["attribution"], "interval_hours": entry["intervalHours"],
-                 "terms_url": None, "license": None, "reason": None})
+    view.update(
+        {
+            "custom": True,
+            "verified": True,
+            "attribution": entry["attribution"],
+            "interval_hours": entry["intervalHours"],
+            "terms_url": None,
+            "license": None,
+            "reason": None,
+        }
+    )
     return view
 
 
 async def sources(db: Executor) -> list[dict]:
     states = {row["id"]: row for row in await rows(db, "SELECT id, enabled, updated_at FROM news_sources")}
-    last = {row["source_id"]: row for row in await rows(db, """
+    last = {
+        row["source_id"]: row
+        for row in await rows(
+            db,
+            """
         SELECT DISTINCT ON (source_id) COALESCE(elem->>'source_id', elem->>'sourceId') AS source_id, r.started_at, elem AS result
         FROM news_ingestion_runs r, jsonb_array_elements(r.results) elem
         WHERE jsonb_typeof(r.results) = 'array' AND COALESCE(elem->>'source_id', elem->>'sourceId') IS NOT NULL
-        ORDER BY source_id, r.started_at DESC""")}
-    counts = {row["source_id"]: int(row["total"]) for row in await rows(
-        db, "SELECT source_id, count(*) AS total FROM news_details WHERE source_id IS NOT NULL GROUP BY source_id")}
+        ORDER BY source_id, r.started_at DESC""",
+        )
+    }
+    counts = {
+        row["source_id"]: int(row["total"])
+        for row in await rows(db, "SELECT source_id, count(*) AS total FROM news_details WHERE source_id IS NOT NULL GROUP BY source_id")
+    }
     items = []
     for entry in catalog.SOURCES:
         view = catalog.public_view(entry, bool((states.get(entry["id"]) or {}).get("enabled")))
@@ -279,9 +339,12 @@ async def set_source(db: Executor, actor: dict, source_id: str, enabled: bool) -
         raise not_found("News source")
     if enabled and not custom and not catalog.approved(source_id):
         raise bad_request("Only independently reviewed allowlisted sources can be enabled.", "SOURCE_UNVERIFIED")
-    await execute(db, """INSERT INTO news_sources (id, enabled, updated_by) VALUES (:id, :enabled, :actor)
+    await execute(
+        db,
+        """INSERT INTO news_sources (id, enabled, updated_by) VALUES (:id, :enabled, :actor)
                          ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, updated_by = EXCLUDED.updated_by, updated_at = NOW()""",
-                  {"id": source_id, "enabled": enabled, "actor": actor["id"]})
+        {"id": source_id, "enabled": enabled, "actor": actor["id"]},
+    )
     await audit(db, actor["id"], "news.source_updated", "news_source", source_id, {"enabled": enabled})
     if custom:
         return _custom_view({**custom, "enabled": enabled})
@@ -289,8 +352,9 @@ async def set_source(db: Executor, actor: dict, source_id: str, enabled: bool) -
 
 
 async def _url_taken(db: Executor, url: str, source_id: str) -> None:
-    if await scalar(db, "SELECT 1 FROM news_sources WHERE is_custom AND url = :url AND id <> :id", {"url": url, "id": source_id}) or \
-            any(item.get("url") == url for item in catalog.SOURCES):
+    if await scalar(db, "SELECT 1 FROM news_sources WHERE is_custom AND url = :url AND id <> :id", {"url": url, "id": source_id}) or any(
+        item.get("url") == url for item in catalog.SOURCES
+    ):
         raise HTTPException(status_code=409, detail="This feed is already registered.", headers={"X-Error-Code": "DUPLICATE_SOURCE"})
 
 
@@ -298,10 +362,22 @@ async def create_source(db: Executor, actor: dict, body: dict) -> dict:
     data = validate_model(SourceIn, body, "news source")
     source_id = "custom-" + new_id()[:10]
     await _url_taken(db, data.url, source_id)
-    await execute(db, """INSERT INTO news_sources (id, enabled, is_custom, name, url, homepage, category, attribution, interval_hours, updated_by)
+    await execute(
+        db,
+        """INSERT INTO news_sources (id, enabled, is_custom, name, url, homepage, category, attribution, interval_hours, updated_by)
                          VALUES (:id, :enabled, TRUE, :name, :url, :homepage, :category, :attribution, :interval, :actor)""",
-                  {"id": source_id, "enabled": data.enabled, "name": data.name, "url": data.url, "homepage": data.homepage,
-                   "category": data.category, "attribution": data.attribution, "interval": data.interval_hours, "actor": actor["id"]})
+        {
+            "id": source_id,
+            "enabled": data.enabled,
+            "name": data.name,
+            "url": data.url,
+            "homepage": data.homepage,
+            "category": data.category,
+            "attribution": data.attribution,
+            "interval": data.interval_hours,
+            "actor": actor["id"],
+        },
+    )
     await audit(db, actor["id"], "news.source_created", "news_source", source_id, {"url": data.url})
     return _custom_view(await one(db, "SELECT * FROM news_sources WHERE id = :id", {"id": source_id}))
 
@@ -313,11 +389,23 @@ async def update_source(db: Executor, actor: dict, source_id: str, patch: dict) 
     current = {key: row[key] for key in ("name", "url", "homepage", "category", "attribution", "interval_hours", "enabled")}
     data = validate_model(SourceIn, {**current, **patch}, "news source")
     await _url_taken(db, data.url, source_id)
-    await execute(db, """UPDATE news_sources SET name = :name, url = :url, homepage = :homepage, category = :category,
+    await execute(
+        db,
+        """UPDATE news_sources SET name = :name, url = :url, homepage = :homepage, category = :category,
                            attribution = :attribution, interval_hours = :interval, enabled = :enabled, updated_by = :actor, updated_at = NOW()
                          WHERE id = :id""",
-                  {"id": source_id, "name": data.name, "url": data.url, "homepage": data.homepage, "category": data.category,
-                   "attribution": data.attribution, "interval": data.interval_hours, "enabled": data.enabled, "actor": actor["id"]})
+        {
+            "id": source_id,
+            "name": data.name,
+            "url": data.url,
+            "homepage": data.homepage,
+            "category": data.category,
+            "attribution": data.attribution,
+            "interval": data.interval_hours,
+            "enabled": data.enabled,
+            "actor": actor["id"],
+        },
+    )
     await execute(db, "DELETE FROM news_ingestion_leases WHERE id = :id", {"id": f"source:{source_id}"})
     await audit(db, actor["id"], "news.source_updated", "news_source", source_id, {"fields": sorted(patch)})
     return _custom_view(await one(db, "SELECT * FROM news_sources WHERE id = :id", {"id": source_id}))
@@ -328,8 +416,11 @@ async def delete_source(db: Executor, actor: dict, source_id: str) -> None:
     if not row:
         raise bad_request("Only sources added by administrators can be deleted.", "SOURCE_READ_ONLY")
     if await scalar(db, "SELECT 1 FROM news_details WHERE source_id = :id LIMIT 1", {"id": source_id}):
-        raise HTTPException(status_code=409, detail="This source has collected articles. Disable it instead, or delete its articles first.",
-                            headers={"X-Error-Code": "SOURCE_IN_USE"})
+        raise HTTPException(
+            status_code=409,
+            detail="This source has collected articles. Disable it instead, or delete its articles first.",
+            headers={"X-Error-Code": "SOURCE_IN_USE"},
+        )
     await execute(db, "DELETE FROM news_ingestion_leases WHERE id = :id", {"id": f"source:{source_id}"})
     await execute(db, "DELETE FROM news_sources WHERE id = :id", {"id": source_id})
     await audit(db, actor["id"], "news.source_deleted", "news_source", source_id, {})
@@ -338,7 +429,11 @@ async def delete_source(db: Executor, actor: dict, source_id: str) -> None:
 async def runs(db: Executor, page: int, page_size: int) -> dict:
     page, page_size, offset = page_params(page, page_size, 100)
     total = await scalar(db, "SELECT count(*) FROM news_ingestion_runs")
-    found = await rows(db, """SELECT r.id, r.trigger_type, r.actor_id, u.name AS actor_name, r.started_at, r.finished_at, r.status, r.results
+    found = await rows(
+        db,
+        """SELECT r.id, r.trigger_type, r.actor_id, u.name AS actor_name, r.started_at, r.finished_at, r.status, r.results
                              FROM news_ingestion_runs r LEFT JOIN users u ON u.id = r.actor_id
-                             ORDER BY r.started_at DESC LIMIT :limit OFFSET :offset""", {"limit": page_size, "offset": offset})
+                             ORDER BY r.started_at DESC LIMIT :limit OFFSET :offset""",
+        {"limit": page_size, "offset": offset},
+    )
     return envelope(found, total, page, page_size)

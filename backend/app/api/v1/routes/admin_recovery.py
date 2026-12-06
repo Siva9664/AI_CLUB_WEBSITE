@@ -32,8 +32,7 @@ class ApplyInput(BaseModel):
 
 
 @router.post("/preview")
-async def preview(request: Request, response: Response, actor: dict = Depends(manage),
-                  db: AsyncSession = Depends(get_session)) -> dict:
+async def preview(request: Request, response: Response, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
     response.headers.update(NO_STORE)
     if request.headers.get("content-type", "").startswith("multipart/"):
         form = await request.form()
@@ -65,8 +64,7 @@ async def preview(request: Request, response: Response, actor: dict = Depends(ma
 
 
 @router.post("/apply")
-async def apply(body: ApplyInput, response: Response, actor: dict = Depends(manage),
-                db: AsyncSession = Depends(get_session)) -> dict:
+async def apply(body: ApplyInput, response: Response, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
     response.headers.update(NO_STORE)
     if body.confirm is not True:
         raise fail(400, "Confirmation is required to apply a recovery.", "CONFIRMATION_REQUIRED")
@@ -78,8 +76,7 @@ async def apply(body: ApplyInput, response: Response, actor: dict = Depends(mana
         await db.rollback()
         status = exc.status_code if isinstance(exc, HTTPException) else 500
         async with SessionFactory() as audit_db:
-            await audit(audit_db, actor["id"], "recovery.apply_failed", "user_recovery", body.preview_id,
-                        {"status": status}, status="failure")
+            await audit(audit_db, actor["id"], "recovery.apply_failed", "user_recovery", body.preview_id, {"status": status}, status="failure")
             await audit_db.commit()
         raise
     return result

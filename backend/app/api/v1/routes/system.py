@@ -11,8 +11,9 @@ router = APIRouter()
 
 
 @router.get("/health")
-async def system_health(request: Request, response: Response, _: dict = Depends(require_permission("system:health")),
-                        db: AsyncSession = Depends(get_session)) -> dict:
+async def system_health(
+    request: Request, response: Response, _: dict = Depends(require_permission("system:health")), db: AsyncSession = Depends(get_session)
+) -> dict:
     response.headers.update(NO_STORE)
     return await health.report(db, request.app.version)
 

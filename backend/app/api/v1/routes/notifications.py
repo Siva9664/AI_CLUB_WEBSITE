@@ -32,8 +32,12 @@ class NotificationInput(BaseModel):
 
 
 @router.get("")
-async def list_notifications(params: PageParams = Depends(page_params), kind: Literal["direct", "announcement"] | None = None,
-                             _: dict = Depends(send), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_notifications(
+    params: PageParams = Depends(page_params),
+    kind: Literal["direct", "announcement"] | None = None,
+    _: dict = Depends(send),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     items, total = await dispatch.list_dispatches(db, kind=kind, limit=params.page_size, offset=params.offset)
     return paged(items, total, params)
 
@@ -45,13 +49,18 @@ async def audience_preview(body: Audience, actor: dict = Depends(send), db: Asyn
 
 @router.post("", status_code=201)
 async def send_notification(body: NotificationInput, actor: dict = Depends(send), db: AsyncSession = Depends(get_session)) -> dict:
-    await ratelimit.enforce(db, ratelimit.bucket_key("notifications-send", actor["id"]), 30, 3600,
-                            "Too many notifications sent. Try again later.")
-    result = await dispatch.fan_out(db, kind="direct", title=body.title, body=body.body, link=body.link, audience=body.audience,
-                                    actor_id=actor["id"], send_email=body.send_email)
-    await audit(db, actor["id"], "notification.sent", "notification", result["dispatch_id"],
-                {"title": body.title, "audience": body.audience.describe(), "recipients": result["recipient_count"],
-                 "emailsQueued": result["email_count"]})
+    await ratelimit.enforce(db, ratelimit.bucket_key("notifications-send", actor["id"]), 30, 3600, "Too many notifications sent. Try again later.")
+    result = await dispatch.fan_out(
+        db, kind="direct", title=body.title, body=body.body, link=body.link, audience=body.audience, actor_id=actor["id"], send_email=body.send_email
+    )
+    await audit(
+        db,
+        actor["id"],
+        "notification.sent",
+        "notification",
+        result["dispatch_id"],
+        {"title": body.title, "audience": body.audience.describe(), "recipients": result["recipient_count"], "emailsQueued": result["email_count"]},
+    )
     await db.commit()
     return result
 

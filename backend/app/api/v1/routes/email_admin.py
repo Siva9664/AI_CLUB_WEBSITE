@@ -71,9 +71,15 @@ def _dates(date_from: date | None = Query(None, alias="from"), date_to: date | N
 
 
 @router.get("/outbox")
-async def list_outbox(params: PageParams = Depends(page_params), status: OutboxStatus | None = None,
-                      template_key: str | None = Query(None, max_length=60), q: str | None = Query(None, max_length=100),
-                      dates=Depends(_dates), _: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_outbox(
+    params: PageParams = Depends(page_params),
+    status: OutboxStatus | None = None,
+    template_key: str | None = Query(None, max_length=60),
+    q: str | None = Query(None, max_length=100),
+    dates=Depends(_dates),
+    _: dict = Depends(manage),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     items, total = await email_admin.list_outbox(db, params, status=status, template_key=template_key, q=q, start=dates[0], end=dates[1])
     return paged(items, total, params)
 
@@ -129,9 +135,14 @@ async def cancel_message(message_id: str, actor: dict = Depends(manage), db: Asy
 
 
 @router.get("/delivery-logs")
-async def delivery_logs(params: PageParams = Depends(page_params), outbox_id: str | None = Query(None, max_length=64),
-                        to_status: OutboxStatus | None = None, dates=Depends(_dates), _: dict = Depends(manage),
-                        db: AsyncSession = Depends(get_session)) -> dict:
+async def delivery_logs(
+    params: PageParams = Depends(page_params),
+    outbox_id: str | None = Query(None, max_length=64),
+    to_status: OutboxStatus | None = None,
+    dates=Depends(_dates),
+    _: dict = Depends(manage),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     items, total = await email_admin.delivery_log(db, params, outbox_id=outbox_id, to_status=to_status, start=dates[0], end=dates[1])
     return paged(items, total, params)
 

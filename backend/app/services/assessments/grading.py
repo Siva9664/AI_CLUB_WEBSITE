@@ -36,7 +36,7 @@ def validate_response(snapshot: dict, response: Any) -> dict | None:
     option_ids = {option["id"] for option in snapshot.get("options", [])}
     if qtype in ("mcq_single", "true_false"):
         if set(response) - {"option_id"}:
-            raise problem(422, "Single-choice responses look like {\"option_id\": ...}.", "INVALID_RESPONSE")
+            raise problem(422, 'Single-choice responses look like {"option_id": ...}.', "INVALID_RESPONSE")
         value = response.get("option_id")
         if value is None or value == "":
             return None
@@ -45,7 +45,7 @@ def validate_response(snapshot: dict, response: Any) -> dict | None:
         return {"option_id": value}
     if qtype == "mcq_multi":
         if set(response) - {"option_ids"}:
-            raise problem(422, "Multiple-choice responses look like {\"option_ids\": [...]}.", "INVALID_RESPONSE")
+            raise problem(422, 'Multiple-choice responses look like {"option_ids": [...]}.', "INVALID_RESPONSE")
         values = response.get("option_ids") or []
         if not isinstance(values, list) or any(not isinstance(v, str) for v in values):
             raise problem(422, "option_ids must be a list of option ids.", "INVALID_RESPONSE")
@@ -54,7 +54,7 @@ def validate_response(snapshot: dict, response: Any) -> dict | None:
         return {"option_ids": values} if values else None
     if qtype in TEXT_LIMITS:
         if set(response) - {"text"}:
-            raise problem(422, "Text responses look like {\"text\": ...}.", "INVALID_RESPONSE")
+            raise problem(422, 'Text responses look like {"text": ...}.', "INVALID_RESPONSE")
         text = response.get("text")
         if text is None:
             return None
@@ -63,7 +63,7 @@ def validate_response(snapshot: dict, response: Any) -> dict | None:
         return {"text": text}
     # coding
     if set(response) - {"code", "language"}:
-        raise problem(422, "Coding responses look like {\"code\": ..., \"language\": ...}.", "INVALID_RESPONSE")
+        raise problem(422, 'Coding responses look like {"code": ..., "language": ...}.', "INVALID_RESPONSE")
     code, language = response.get("code"), response.get("language", "")
     if code is None:
         return None
@@ -111,9 +111,15 @@ async def grade_attempt(db: AsyncSession, attempt_id: str) -> None:
     for item in served:
         snapshot = from_json(item["snapshot_json"], {})
         result = auto_grade(snapshot, from_json(item["response"], None))
-        payload.append({"id": item["id"], "answered": result["answered"], "status": result["status"],
-                        "is_correct": result["is_correct"],
-                        "awarded": None if result["awarded"] is None else str(result["awarded"])})
+        payload.append(
+            {
+                "id": item["id"],
+                "answered": result["answered"],
+                "status": result["status"],
+                "is_correct": result["is_correct"],
+                "awarded": None if result["awarded"] is None else str(result["awarded"]),
+            }
+        )
     now = clock.now()
     await execute(
         db,
@@ -157,18 +163,29 @@ async def recompute(db: AsyncSession, attempt_id: str) -> None:
     )
 
 
-async def grade_manually(db: AsyncSession, attempt_id: str, question_id: str, value: Decimal, feedback: str, reason: str,
-                         actor_id: str, expected_version: int | None = None) -> dict:
+async def grade_manually(
+    db: AsyncSession,
+    attempt_id: str,
+    question_id: str,
+    value: Decimal,
+    feedback: str,
+    reason: str,
+    actor_id: str,
+    expected_version: int | None = None,
+) -> dict:
     attempt = await one(db, "SELECT * FROM assessment_attempts WHERE id = :id FOR UPDATE", {"id": attempt_id})
     if not attempt or attempt.get("engine_version") != 2:
         raise problem(404, "Attempt not found.", "NOT_FOUND")
     if attempt["status"] != "submitted":
         raise problem(409, "Only submitted attempts can be evaluated.", "NOT_SUBMITTED")
     if expected_version is not None and expected_version != attempt["evaluation_version"]:
-        raise problem(409, "This attempt was evaluated by someone else in the meantime. Reload and try again.",
-                      "EVALUATION_CONFLICT", current_version=attempt["evaluation_version"])
-    item = await one(db, "SELECT * FROM assessment_attempt_questions WHERE attempt_id = :a AND question_id = :q",
-                     {"a": attempt_id, "q": question_id})
+        raise problem(
+            409,
+            "This attempt was evaluated by someone else in the meantime. Reload and try again.",
+            "EVALUATION_CONFLICT",
+            current_version=attempt["evaluation_version"],
+        )
+    item = await one(db, "SELECT * FROM assessment_attempt_questions WHERE attempt_id = :a AND question_id = :q", {"a": attempt_id, "q": question_id})
     if not item:
         raise problem(404, "Question not found in this attempt.", "NOT_FOUND")
     value = dec(value)
@@ -180,30 +197,56 @@ async def grade_manually(db: AsyncSession, attempt_id: str, question_id: str, va
     correction = item["grade_status"] != "pending"
     if correction and not reason.strip():
         raise problem(422, "A reason is required to change an existing grade.", "VALIDATION_ERROR")
-    before = {"question_id": question_id, "awarded_marks": num(item["awarded_marks"]), "grade_status": item["grade_status"],
-              "feedback": item["grader_feedback"], "attempt_obtained": num(attempt["obtained_marks"])}
+    before = {
+        "question_id": question_id,
+        "awarded_marks": num(item["awarded_marks"]),
+        "grade_status": item["grade_status"],
+        "feedback": item["grader_feedback"],
+        "attempt_obtained": num(attempt["obtained_marks"]),
+    }
     now = clock.now()
     await execute(
         db,
         """UPDATE assessment_attempt_questions SET awarded_marks = :value, grade_status = 'manual', is_correct = :correct,
              graded_by = :actor, graded_at = :at, grader_feedback = :feedback WHERE id = :id""",
-        {"value": marks(value), "correct": marks(value) == full, "actor": actor_id, "at": now, "feedback": feedback.strip(),
-         "id": item["id"]},
+        {"value": marks(value), "correct": marks(value) == full, "actor": actor_id, "at": now, "feedback": feedback.strip(), "id": item["id"]},
     )
     version = int(attempt["evaluation_version"]) + 1
     await execute(db, "UPDATE assessment_attempts SET evaluation_version = :v WHERE id = :id", {"v": version, "id": attempt_id})
     await recompute(db, attempt_id)
     updated = await one(db, "SELECT obtained_marks, evaluation_completed_at FROM assessment_attempts WHERE id = :id", {"id": attempt_id})
-    after = {"question_id": question_id, "awarded_marks": num(marks(value)), "grade_status": "manual",
-             "feedback": feedback.strip(), "attempt_obtained": num(updated["obtained_marks"])}
+    after = {
+        "question_id": question_id,
+        "awarded_marks": num(marks(value)),
+        "grade_status": "manual",
+        "feedback": feedback.strip(),
+        "attempt_obtained": num(updated["obtained_marks"]),
+    }
     await execute(
         db,
         """INSERT INTO assessment_evaluation_history (attempt_id, actor_id, action, version, reason, before_json, after_json, created_at)
            VALUES (:a, :actor, :action, :v, :reason, CAST(:before AS jsonb), CAST(:after AS jsonb), :at)""",
-        {"a": attempt_id, "actor": actor_id, "action": "question_corrected" if correction else "question_graded", "v": version,
-         "reason": reason.strip(), "before": as_json(before), "after": as_json(after), "at": now},
+        {
+            "a": attempt_id,
+            "actor": actor_id,
+            "action": "question_corrected" if correction else "question_graded",
+            "v": version,
+            "reason": reason.strip(),
+            "before": as_json(before),
+            "after": as_json(after),
+            "at": now,
+        },
     )
-    await audit(db, actor_id, "assessment.question_graded" if not correction else "assessment.grade_corrected",
-                "assessment-attempt", attempt_id, {"question_id": question_id, "version": version, "reason": reason.strip()})
-    return {"evaluation_version": version, "obtained": after["attempt_obtained"],
-            "evaluation_complete": updated["evaluation_completed_at"] is not None}
+    await audit(
+        db,
+        actor_id,
+        "assessment.question_graded" if not correction else "assessment.grade_corrected",
+        "assessment-attempt",
+        attempt_id,
+        {"question_id": question_id, "version": version, "reason": reason.strip()},
+    )
+    return {
+        "evaluation_version": version,
+        "obtained": after["attempt_obtained"],
+        "evaluation_complete": updated["evaluation_completed_at"] is not None,
+    }

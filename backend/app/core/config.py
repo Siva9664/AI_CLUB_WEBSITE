@@ -23,8 +23,19 @@ def _is_private_host(origin: str) -> bool:
     return address.is_private or address.is_loopback or address.is_link_local
 
 
-PLACEHOLDER_MARKERS = ("changeme", "replaceme", "replacewith", "placeholder", "example", "yoursecret", "secretkey",
-                       "notused", "insecure", "default", "longrandomsecret")
+PLACEHOLDER_MARKERS = (
+    "changeme",
+    "replaceme",
+    "replacewith",
+    "placeholder",
+    "example",
+    "yoursecret",
+    "secretkey",
+    "notused",
+    "insecure",
+    "default",
+    "longrandomsecret",
+)
 
 
 def is_placeholder_secret(value: str) -> bool:
@@ -144,8 +155,9 @@ class Settings(BaseSettings):
     def production_guardrails(self) -> "Settings":
         if self.app_env == "production":
             if is_placeholder_secret(self.session_secret):
-                raise ValueError("SESSION_SECRET must be replaced with a long random value before production startup "
-                                 "(for example: openssl rand -hex 32)")
+                raise ValueError(
+                    "SESSION_SECRET must be replaced with a long random value before production startup (for example: openssl rand -hex 32)"
+                )
             insecure = [origin for origin in self.allowed_origins if origin.startswith("http://")]
             if insecure and not self.allow_insecure_http:
                 raise ValueError("Production ALLOWED_ORIGINS must use HTTPS (set ALLOW_INSECURE_HTTP=true only for a LAN-only install)")

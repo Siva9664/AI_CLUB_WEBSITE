@@ -25,8 +25,13 @@ MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_ROWS = export.MAX_ROWS
 STATUSES = ("active", "inactive", "suspended")
 USER_FIELDS = ("member_id", "email", "name", "status")
-PROFILE_FIELDS = {"department": "department", "academic_year": "academic_year", "batch": "batch", "section": "section",
-                  "register_number": "academic_roll_number"}
+PROFILE_FIELDS = {
+    "department": "department",
+    "academic_year": "academic_year",
+    "batch": "batch",
+    "section": "section",
+    "register_number": "academic_roll_number",
+}
 COMPARED = ("member_id", "register_number", "name", "email", "status", "department", "academic_year", "batch", "section")
 STUDENT_ONLY = {"register_number", "department", "academic_year", "batch", "section"}
 ACTIONS = ("create", "update", "unchanged", "conflict", "invalid")
@@ -70,8 +75,7 @@ def table_to_records(table: list[list[str]]) -> list[tuple[int, dict[str, str]]]
 async def _roles(db: Executor) -> dict[str, str]:
     """Roles recovery may assign: key -> base role. Anything that carries super-admin power is excluded."""
     found = await rows(db, "SELECT key, base_role, permissions FROM roles")
-    return {r["key"]: r["base_role"] for r in found
-            if r["key"] != "super_admin" and SUPER_ADMIN not in (from_json(r["permissions"], []) or [])}
+    return {r["key"]: r["base_role"] for r in found if r["key"] != "super_admin" and SUPER_ADMIN not in (from_json(r["permissions"], []) or [])}
 
 
 def _year(value: str) -> str | None:
@@ -104,8 +108,7 @@ def validate(raw: dict[str, str], roles: dict[str, str]) -> tuple[dict[str, str]
         problems.append("role is not an allowed role")
     elif roles[role] == "admin":
         # Administrator privileges are never restored automatically: the row is shown for reference only.
-        problems.append("administrator accounts are not recovered automatically; the super administrator re-creates "
-                        "them on the Staff Accounts page")
+        problems.append("administrator accounts are not recovered automatically; the super administrator re-creates them on the Staff Accounts page")
     if data["status"] not in STATUSES:
         problems.append("status must be active, inactive or suspended")
     if data["register_number"] and not REGISTER_NUMBER_RE.match(data["register_number"]):
@@ -134,12 +137,15 @@ async def _database_state(db: Executor, items: list[dict]) -> tuple[dict[str, di
         current_by_id.setdefault(uid, {}).update(record)
     idents = sorted({x for i in items for x in _identifiers(i["data"])})
     emails = sorted({i["data"]["email"].lower() for i in items if i["data"]["email"]})
-    others = await rows(db, """SELECT u.id, lower(u.member_id) AS member_id, lower(u.email) AS email,
+    others = await rows(
+        db,
+        """SELECT u.id, lower(u.member_id) AS member_id, lower(u.email) AS email,
                                       lower(u.roll_number) AS roll, lower(p.academic_roll_number) AS register
                                  FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id
                                 WHERE lower(u.member_id) = ANY(:idents) OR lower(u.roll_number) = ANY(:idents)
                                    OR lower(p.academic_roll_number) = ANY(:idents) OR lower(u.email) = ANY(:emails)""",
-                        {"idents": idents, "emails": emails})
+        {"idents": idents, "emails": emails},
+    )
     return current_by_id, others
 
 
@@ -220,8 +226,15 @@ def summarize(items: list[dict]) -> dict[str, int]:
 
 def public_row(item: dict) -> dict:
     data = item["data"]
-    return {"row": item["row"], "user_id": data["user_id"], "member_id": data["member_id"], "name": data["name"],
-            "action": item["action"], "changes": item["changes"], "problems": item["problems"]}
+    return {
+        "row": item["row"],
+        "user_id": data["user_id"],
+        "member_id": data["member_id"],
+        "name": data["name"],
+        "action": item["action"],
+        "changes": item["changes"],
+        "problems": item["problems"],
+    }
 
 
 async def build_preview(db: Executor, actor_id: str, source: str, records: list[tuple[int, dict[str, str]]]) -> dict:
@@ -229,8 +242,7 @@ async def build_preview(db: Executor, actor_id: str, source: str, records: list[
     items: list[dict] = []
     for number, raw in records:
         data, problems = validate(raw, roles)
-        items.append({"row": number, "data": data, "problems": problems, "changes": {},
-                      "action": "invalid" if problems else "pending"})
+        items.append({"row": number, "data": data, "problems": problems, "changes": {}, "action": "invalid" if problems else "pending"})
     valid = [i for i in items if i["action"] != "invalid"]
     if valid:
         current_by_id, others = await _database_state(db, valid)
@@ -239,17 +251,23 @@ async def build_preview(db: Executor, actor_id: str, source: str, records: list[
     preview_id = str(uuid.uuid4())
     expires = datetime.now(UTC) + PREVIEW_TTL
     await execute(db, "DELETE FROM user_recovery_previews WHERE expires_at < NOW() - INTERVAL '1 day'")
-    await execute(db, """INSERT INTO user_recovery_previews (id, created_by, created_at, expires_at, source, rows, summary)
+    await execute(
+        db,
+        """INSERT INTO user_recovery_previews (id, created_by, created_at, expires_at, source, rows, summary)
                          VALUES (:id, :by, NOW(), :exp, :src, CAST(:rows AS jsonb), CAST(:summary AS jsonb))""",
-                  {"id": preview_id, "by": actor_id, "exp": expires, "src": source, "rows": as_json(items), "summary": as_json(summary)})
+        {"id": preview_id, "by": actor_id, "exp": expires, "src": source, "rows": as_json(items), "summary": as_json(summary)},
+    )
     await audit(db, actor_id, "recovery.preview", "user_recovery", preview_id, {"source": source, **summary})
-    return {"preview_id": preview_id, "expires_at": expires.isoformat(), "summary": summary,
-            "rows": [public_row(i) for i in items]}
+    return {"preview_id": preview_id, "expires_at": expires.isoformat(), "summary": summary, "rows": [public_row(i) for i in items]}
 
 
 async def load_preview(db: Executor, preview_id: str, actor_id: str) -> dict:
-    found = await one(db, """SELECT id, created_by, expires_at, source, rows FROM user_recovery_previews
-                             WHERE id = :id AND created_by = :by FOR UPDATE""", {"id": preview_id, "by": actor_id})
+    found = await one(
+        db,
+        """SELECT id, created_by, expires_at, source, rows FROM user_recovery_previews
+                             WHERE id = :id AND created_by = :by FOR UPDATE""",
+        {"id": preview_id, "by": actor_id},
+    )
     if not found:
         raise fail(404, "Preview not found.", "NOT_FOUND")
     if found["expires_at"] <= datetime.now(UTC):
@@ -275,8 +293,16 @@ async def apply_selected(db: Executor, actor_id: str, preview: dict, selected_id
     fresh: list[dict] = []
     for item in chosen:
         data, problems = validate(item["data"], roles)
-        fresh.append({"row": item["row"], "data": data, "problems": problems, "changes": {},
-                      "action": "invalid" if problems else "pending", "previewed": item["action"]})
+        fresh.append(
+            {
+                "row": item["row"],
+                "data": data,
+                "problems": problems,
+                "changes": {},
+                "action": "invalid" if problems else "pending",
+                "previewed": item["action"],
+            }
+        )
     valid = [i for i in fresh if i["action"] != "invalid"]
     if valid:
         current_by_id, others = await _database_state(db, valid)
@@ -297,39 +323,73 @@ async def apply_selected(db: Executor, actor_id: str, preview: dict, selected_id
         else:
             await _update(db, actor_id, item)
             updated += 1
-    await audit(db, actor_id, "recovery.applied", "user_recovery", preview["id"],
-                {"created": created, "updated": updated, "skipped": len(skipped), "userIds": list(dict.fromkeys(selected_ids))})
+    await audit(
+        db,
+        actor_id,
+        "recovery.applied",
+        "user_recovery",
+        preview["id"],
+        {"created": created, "updated": updated, "skipped": len(skipped), "userIds": list(dict.fromkeys(selected_ids))},
+    )
     return {"created": created, "updated": updated, "skipped": skipped, "credentials": credentials}
 
 
 async def _create(db: Executor, actor_id: str, data: dict[str, str], base_role: str, password_hash: str) -> None:
     perms = (await one(db, "SELECT permissions FROM roles WHERE key = :k", {"k": data["role"]}))["permissions"]
     try:
-        await execute(db, """INSERT INTO users (id, member_id, email, name, password_hash, role, role_key, status, permissions,
+        await execute(
+            db,
+            """INSERT INTO users (id, member_id, email, name, password_hash, role, role_key, status, permissions,
                                must_change_password, created_at, updated_at)
                              VALUES (:id, :member_id, :email, :name, :hash, :base, :role_key, :status, CAST(:perms AS jsonb),
                                TRUE, NOW(), NOW())""",
-                      {"id": data["user_id"], "member_id": data["member_id"], "email": data["email"] or None, "name": data["name"],
-                       "hash": password_hash, "base": base_role, "role_key": data["role"], "status": data["status"],
-                       "perms": as_json(from_json(perms, []))})
+            {
+                "id": data["user_id"],
+                "member_id": data["member_id"],
+                "email": data["email"] or None,
+                "name": data["name"],
+                "hash": password_hash,
+                "base": base_role,
+                "role_key": data["role"],
+                "status": data["status"],
+                "perms": as_json(from_json(perms, [])),
+            },
+        )
         if base_role == "student":
-            await execute(db, """INSERT INTO student_profiles (user_id, department, academic_year, batch, section, team,
+            await execute(
+                db,
+                """INSERT INTO student_profiles (user_id, department, academic_year, batch, section, team,
                                    academic_roll_number, description, created_at, updated_at)
                                  VALUES (:id, :department, :year, :batch, :section, '', :register, '', NOW(), NOW())""",
-                          {"id": data["user_id"], "department": data["department"],
-                           "year": int(data["academic_year"]) if data["academic_year"] else None, "batch": data["batch"],
-                           "section": data["section"], "register": data["register_number"]})
+                {
+                    "id": data["user_id"],
+                    "department": data["department"],
+                    "year": int(data["academic_year"]) if data["academic_year"] else None,
+                    "batch": data["batch"],
+                    "section": data["section"],
+                    "register": data["register_number"],
+                },
+            )
     except IntegrityError:
         raise fail(409, "The member ID, email or register number is already in use.", "DUPLICATE_IDENTITY") from None
-    await audit(db, actor_id, "recovery.user_created", "user", data["user_id"],
-                {"memberId": data["member_id"], "role": data["role"], "mustChangePassword": True})
+    await audit(
+        db,
+        actor_id,
+        "recovery.user_created",
+        "user",
+        data["user_id"],
+        {"memberId": data["member_id"], "role": data["role"], "mustChangePassword": True},
+    )
 
 
 async def _update(db: Executor, actor_id: str, item: dict) -> None:
     data, changes = item["data"], item["changes"]
     user_fields = {f: data[f] or None if f == "email" else data[f] for f in USER_FIELDS if f in changes}
-    profile_fields = {PROFILE_FIELDS[f]: (int(data[f]) if f == "academic_year" and data[f] else None if f == "academic_year" else data[f])
-                      for f in PROFILE_FIELDS if f in changes}
+    profile_fields = {
+        PROFILE_FIELDS[f]: (int(data[f]) if f == "academic_year" and data[f] else None if f == "academic_year" else data[f])
+        for f in PROFILE_FIELDS
+        if f in changes
+    }
     try:
         if user_fields:
             assignments = ", ".join(f"{k} = :{k}" for k in user_fields)
@@ -337,14 +397,14 @@ async def _update(db: Executor, actor_id: str, item: dict) -> None:
         if profile_fields:
             await execute(db, "INSERT INTO student_profiles (user_id) VALUES (:id) ON CONFLICT (user_id) DO NOTHING", {"id": data["user_id"]})
             assignments = ", ".join(f"{k} = :{k}" for k in profile_fields)
-            await execute(db, f"UPDATE student_profiles SET {assignments}, updated_at = NOW() WHERE user_id = :id",
-                          {**profile_fields, "id": data["user_id"]})
+            await execute(
+                db, f"UPDATE student_profiles SET {assignments}, updated_at = NOW() WHERE user_id = :id", {**profile_fields, "id": data["user_id"]}
+            )
     except IntegrityError:
         raise fail(409, "The member ID, email or register number is already in use.", "DUPLICATE_IDENTITY") from None
     if "status" in changes and data["status"] != "active":
         await account_users.revoke_sessions(db, data["user_id"])
-    await audit(db, actor_id, "recovery.user_updated", "user", data["user_id"],
-                {"memberId": data["member_id"], "changes": changes})
+    await audit(db, actor_id, "recovery.user_updated", "user", data["user_id"], {"memberId": data["member_id"], "changes": changes})
 
 
 __all__ = ["apply_selected", "build_preview", "load_preview", "parse_table", "table_to_records"]

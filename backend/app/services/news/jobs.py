@@ -14,5 +14,4 @@ from app.workers.scheduler import daily_ist
 @daily_ist("news.collect", 6, 0)
 async def collect_news(db: AsyncSession) -> dict:
     result = await service.collect(db, trigger="scheduler")
-    return {"run_id": result["id"], "status": result["status"],
-            "inserted": sum(item.get("inserted", 0) for item in result.get("results", []))}
+    return {"run_id": result["id"], "status": result["status"], "inserted": sum(item.get("inserted", 0) for item in result.get("results", []))}

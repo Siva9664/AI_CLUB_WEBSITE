@@ -91,8 +91,12 @@ async def test_video_range_requests(client, editor, new_client):
     response = await upload(client, "clip.mp4", data, "video/mp4")
     assert response.status_code == 201, response.text
     file_id = response.json()["id"]
-    item = (await client.post(f"{BASE}/gallery-items", json={"title": "Synthetic video", "alt_text": "Synthetic video",
-                                                              "media_type": "video", "file_id": file_id, "visibility": "PUBLIC"})).json()
+    item = (
+        await client.post(
+            f"{BASE}/gallery-items",
+            json={"title": "Synthetic video", "alt_text": "Synthetic video", "media_type": "video", "file_id": file_id, "visibility": "PUBLIC"},
+        )
+    ).json()
     await client.post(f"{BASE}/gallery-items/{item['id']}/publish", json={})
     anonymous = await new_client()
     partial = await anonymous.get(f"/api/v1/media/{file_id}", headers={"Range": "bytes=0-99"})
@@ -106,8 +110,11 @@ async def test_video_range_requests(client, editor, new_client):
 
 async def test_student_can_read_students_only_media(client, editor, make_user, new_client):
     file_id = await uploaded_image(client)
-    item = (await client.post(f"{BASE}/gallery-items", json={"title": "Synthetic portal photo", "alt_text": "x", "file_id": file_id,
-                                                             "visibility": "STUDENTS_ONLY"})).json()
+    item = (
+        await client.post(
+            f"{BASE}/gallery-items", json={"title": "Synthetic portal photo", "alt_text": "x", "file_id": file_id, "visibility": "STUDENTS_ONLY"}
+        )
+    ).json()
     await client.post(f"{BASE}/gallery-items/{item['id']}/publish", json={})
     anonymous = await new_client()
     assert (await anonymous.get(f"/api/v1/media/{file_id}")).status_code == 404

@@ -46,11 +46,18 @@ def safe_news_url(value: str | None) -> str | None:
     host = (parts.hostname or "").lower()
     if parts.scheme != "https" or parts.username or parts.password or (port not in (None, 443)):
         return None
-    if (not host or host.endswith(".") or "." not in host or re.fullmatch(r"[\d.]+", host) or ":" in host
-            or re.search(r"(^|\.)(localhost|local|internal|test|invalid)$", host)):
+    if (
+        not host
+        or host.endswith(".")
+        or "." not in host
+        or re.fullmatch(r"[\d.]+", host)
+        or ":" in host
+        or re.search(r"(^|\.)(localhost|local|internal|test|invalid)$", host)
+    ):
         return None
-    query = sorted((key, val) for key, val in parse_qsl(parts.query, keep_blank_values=True)
-                   if not re.match(r"^(utm_|fbclid$|gclid$)", key, re.IGNORECASE))
+    query = sorted(
+        (key, val) for key, val in parse_qsl(parts.query, keep_blank_values=True) if not re.match(r"^(utm_|fbclid$|gclid$)", key, re.IGNORECASE)
+    )
     path = parts.path or "/"
     return urlunsplit(("https", host, path, urlencode(query), ""))
 

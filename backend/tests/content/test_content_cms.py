@@ -8,8 +8,10 @@ BASE = "/api/v1/admin/content"
 
 
 async def test_project_publish_flow(client, editor):
-    created = await client.post(f"{BASE}/projects", json={"title": "Synthetic Vision Lab", "summary": "Test-only project.",
-                                                          "tags": ["cv", "CV", "edge"], "repo_url": "https://example.org/repo"})
+    created = await client.post(
+        f"{BASE}/projects",
+        json={"title": "Synthetic Vision Lab", "summary": "Test-only project.", "tags": ["cv", "CV", "edge"], "repo_url": "https://example.org/repo"},
+    )
     assert created.status_code == 201, created.text
     project = created.json()
     assert project["status"] == "draft" and project["tags"] == ["cv", "edge"] and project["public_live"] is False
@@ -24,9 +26,16 @@ async def test_project_publish_flow(client, editor):
     assert published.status_code == 200 and published.json()["public_live"] is True
     home = (await client.get("/api/v1/public/home")).json()
     assert [item["title"] for item in home["projects"]] == ["Synthetic Vision Lab"]
-    assert home["projects"][0] == {"id": project["id"], "title": "Synthetic Vision Lab", "summary": "Test-only project.",
-                                   "tags": ["cv", "edge"], "status": "active", "image_url": None,
-                                   "repo_url": "https://example.org/repo", "demo_url": None}
+    assert home["projects"][0] == {
+        "id": project["id"],
+        "title": "Synthetic Vision Lab",
+        "summary": "Test-only project.",
+        "tags": ["cv", "edge"],
+        "status": "active",
+        "image_url": None,
+        "repo_url": "https://example.org/repo",
+        "demo_url": None,
+    }
     assert {"key": "projects", "label": "Projects", "value": 1, "source": "Published projects"} in home["stats"]
     assert (await client.get("/api/v1/public/site")).json()["sections"]["projects"] is True
 
@@ -35,8 +44,9 @@ async def test_project_publish_flow(client, editor):
 
 
 async def test_scheduled_publish_becomes_visible_when_due(client, editor, sql):
-    event = (await client.post(f"{BASE}/events", json={"title": "Synthetic Workshop", "starts_at": "2030-01-10T10:00:00+05:30",
-                                                       "mode": "online"})).json()
+    event = (
+        await client.post(f"{BASE}/events", json={"title": "Synthetic Workshop", "starts_at": "2030-01-10T10:00:00+05:30", "mode": "online"})
+    ).json()
     future = (datetime.now(UTC) + timedelta(days=2)).isoformat()
     scheduled = (await client.post(f"{BASE}/events/{event['id']}/publish", json={"publish_at": future})).json()
     assert scheduled["status"] == "scheduled" and scheduled["public_live"] is False
@@ -109,10 +119,16 @@ async def test_permissions(client, make_user, new_client):
 
 
 async def test_site_profile_draft_publish_and_about_permission(client, editor, make_user, new_client):
-    patched = await client.patch(f"{BASE}/site", json={"tagline": "Synthetic tagline", "vision": "Synthetic vision",
-                                                       "contact": {"email": "club@example.test"},
-                                                       "socials": [{"platform": "github", "url": "https://github.com/example"}],
-                                                       "sections": {"team": False}})
+    patched = await client.patch(
+        f"{BASE}/site",
+        json={
+            "tagline": "Synthetic tagline",
+            "vision": "Synthetic vision",
+            "contact": {"email": "club@example.test"},
+            "socials": [{"platform": "github", "url": "https://github.com/example"}],
+            "sections": {"team": False},
+        },
+    )
     assert patched.status_code == 200, patched.text
     assert patched.json()["has_unpublished_changes"] is True
     assert (await client.get("/api/v1/public/site")).json()["tagline"] is None
@@ -147,8 +163,16 @@ async def test_site_profile_draft_publish_and_about_permission(client, editor, m
 
 
 async def test_team_and_mentors_are_separate(client, editor):
-    member = (await client.post(f"{BASE}/team", json={"name": "Synthetic Member", "role_title": "Coordinator",
-                                                      "links": [{"platform": "linkedin", "url": "https://www.linkedin.com/in/example"}]})).json()
+    member = (
+        await client.post(
+            f"{BASE}/team",
+            json={
+                "name": "Synthetic Member",
+                "role_title": "Coordinator",
+                "links": [{"platform": "linkedin", "url": "https://www.linkedin.com/in/example"}],
+            },
+        )
+    ).json()
     mentor = (await client.post(f"{BASE}/mentors", json={"name": "Synthetic Mentor", "department": "AI&DS"})).json()
     for key, item in (("team", member), ("mentors", mentor)):
         await client.post(f"{BASE}/{key}/{item['id']}/publish", json={})
@@ -173,21 +197,45 @@ async def test_reorder_and_bulk(client, editor):
 
 
 async def test_gallery_album_and_external_video(client, editor):
-    album = (await client.post(f"{BASE}/albums", json={"title": "Synthetic Hack Night", "kind": "event",
-                                                       "event_date": "2026-03-01", "visibility": "PUBLIC"})).json()
+    album = (
+        await client.post(
+            f"{BASE}/albums", json={"title": "Synthetic Hack Night", "kind": "event", "event_date": "2026-03-01", "visibility": "PUBLIC"}
+        )
+    ).json()
     assert album["slug"].startswith("synthetic-hack-night-")
-    bad = await client.post(f"{BASE}/gallery-items", json={"album_id": album["id"], "title": "Clip", "alt_text": "Clip",
-                                                           "media_type": "external_video", "external_url": "https://evil.example.com/v"})
+    bad = await client.post(
+        f"{BASE}/gallery-items",
+        json={
+            "album_id": album["id"],
+            "title": "Clip",
+            "alt_text": "Clip",
+            "media_type": "external_video",
+            "external_url": "https://evil.example.com/v",
+        },
+    )
     assert bad.status_code == 400 and bad.json()["code"] == "INVALID_VIDEO_URL"
-    video = (await client.post(f"{BASE}/gallery-items", json={
-        "album_id": album["id"], "title": "Synthetic clip", "alt_text": "Synthetic clip", "media_type": "external_video",
-        "external_url": "https://youtu.be/dQw4w9WgXcQ?t=3", "visibility": "PUBLIC"})).json()
+    video = (
+        await client.post(
+            f"{BASE}/gallery-items",
+            json={
+                "album_id": album["id"],
+                "title": "Synthetic clip",
+                "alt_text": "Synthetic clip",
+                "media_type": "external_video",
+                "external_url": "https://youtu.be/dQw4w9WgXcQ?t=3",
+                "visibility": "PUBLIC",
+            },
+        )
+    ).json()
     assert video["external_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
     assert video["embed_url"] == "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
     photo_file = await uploaded_image(client)
-    photo = (await client.post(f"{BASE}/gallery-items", json={"album_id": album["id"], "title": "Synthetic photo",
-                                                              "alt_text": "A test photo", "file_id": photo_file,
-                                                              "visibility": "PUBLIC"})).json()
+    photo = (
+        await client.post(
+            f"{BASE}/gallery-items",
+            json={"album_id": album["id"], "title": "Synthetic photo", "alt_text": "A test photo", "file_id": photo_file, "visibility": "PUBLIC"},
+        )
+    ).json()
     for item in (video, photo):
         await client.post(f"{BASE}/gallery-items/{item['id']}/publish", json={})
     # Items are hidden while the album itself is a draft.
@@ -208,8 +256,12 @@ async def test_gallery_album_and_external_video(client, editor):
 async def test_achievement_visibility_for_students(client, editor, make_user, new_client):
     linked, password = make_user("student", name="Synthetic Linked Student")
     other, other_password = make_user("student", name="Synthetic Other Student")
-    private = (await client.post(f"{BASE}/achievements", json={
-        "title": "Synthetic Private Award", "visibility": "PRIVATE", "students": [{"id": linked["id"], "role": "lead"}]})).json()
+    private = (
+        await client.post(
+            f"{BASE}/achievements",
+            json={"title": "Synthetic Private Award", "visibility": "PRIVATE", "students": [{"id": linked["id"], "role": "lead"}]},
+        )
+    ).json()
     public = (await client.post(f"{BASE}/achievements", json={"title": "Synthetic Public Award", "visibility": "BOTH"})).json()
     invalid = await client.post(f"{BASE}/achievements", json={"title": "Bad", "students": [{"id": "missing"}]})
     assert invalid.status_code == 400
@@ -235,8 +287,11 @@ async def test_student_gallery_honours_visibility(client, editor, make_user, new
     file_id = await uploaded_image(client)
     ids = {}
     for visibility in ("PUBLIC", "BOTH", "STUDENTS_ONLY", "PRIVATE"):
-        item = (await client.post(f"{BASE}/gallery-items", json={"title": f"Synthetic {visibility}", "alt_text": "x",
-                                                                 "file_id": file_id, "visibility": visibility})).json()
+        item = (
+            await client.post(
+                f"{BASE}/gallery-items", json={"title": f"Synthetic {visibility}", "alt_text": "x", "file_id": file_id, "visibility": visibility}
+            )
+        ).json()
         await client.post(f"{BASE}/gallery-items/{item['id']}/publish", json={})
         ids[visibility] = item["id"]
     public_titles = {item["title"] for item in (await client.get("/api/v1/public/gallery/items")).json()["items"]}

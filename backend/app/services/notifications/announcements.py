@@ -67,11 +67,23 @@ def dto(row: dict) -> dict:
     except ValueError:
         label = "Unknown audience"
     return {
-        "id": row["id"], "title": row["title"], "body": row["body"], "link": row["link"], "audience": audience,
-        "audience_label": label, "send_email": bool(row["send_email"]), "status": row["status"],
-        "publish_at": iso(row["publish_at"]), "published_at": iso(row["published_at"]), "unpublished_at": iso(row["unpublished_at"]),
-        "recipient_count": row["recipient_count"], "email_count": row["email_count"], "created_by": row["created_by"],
-        "created_by_name": row.get("created_by_name"), "created_at": iso(row["created_at"]), "updated_at": iso(row["updated_at"]),
+        "id": row["id"],
+        "title": row["title"],
+        "body": row["body"],
+        "link": row["link"],
+        "audience": audience,
+        "audience_label": label,
+        "send_email": bool(row["send_email"]),
+        "status": row["status"],
+        "publish_at": iso(row["publish_at"]),
+        "published_at": iso(row["published_at"]),
+        "unpublished_at": iso(row["unpublished_at"]),
+        "recipient_count": row["recipient_count"],
+        "email_count": row["email_count"],
+        "created_by": row["created_by"],
+        "created_by_name": row.get("created_by_name"),
+        "created_at": iso(row["created_at"]),
+        "updated_at": iso(row["updated_at"]),
     }
 
 
@@ -82,12 +94,19 @@ async def get(db: Executor, announcement_id: str, *, lock: bool = False) -> dict
     return row
 
 
-SORTS = {"created_at": "a.created_at", "updated_at": "a.updated_at", "publish_at": "a.publish_at", "published_at": "a.published_at",
-         "title": "lower(a.title)", "status": "a.status"}
+SORTS = {
+    "created_at": "a.created_at",
+    "updated_at": "a.updated_at",
+    "publish_at": "a.publish_at",
+    "published_at": "a.published_at",
+    "title": "lower(a.title)",
+    "status": "a.status",
+}
 
 
-async def list_announcements(db: Executor, params: PageParams, status: str | None, q: str | None,
-                             sort: str = "created_at", order: str = "desc") -> tuple[list[dict], int]:
+async def list_announcements(
+    db: Executor, params: PageParams, status: str | None, q: str | None, sort: str = "created_at", order: str = "desc"
+) -> tuple[list[dict], int]:
     where, values = [], {}
     if status:
         where.append("a.status = :status")
@@ -97,9 +116,12 @@ async def list_announcements(db: Executor, params: PageParams, status: str | Non
         values["q"] = like_pattern(q)
     clause = (" WHERE " + " AND ".join(where)) if where else ""
     total = await scalar(db, f"SELECT count(*) FROM announcements a{clause}", values)
-    found = await rows(db, f"{SELECT}{clause} ORDER BY {SORTS.get(sort, SORTS['created_at'])} {'ASC' if order == 'asc' else 'DESC'} NULLS LAST, "
-                       "a.created_at DESC, a.id DESC LIMIT :limit OFFSET :offset",
-                       {**values, "limit": params.page_size, "offset": params.offset})
+    found = await rows(
+        db,
+        f"{SELECT}{clause} ORDER BY {SORTS.get(sort, SORTS['created_at'])} {'ASC' if order == 'asc' else 'DESC'} NULLS LAST, "
+        "a.created_at DESC, a.id DESC LIMIT :limit OFFSET :offset",
+        {**values, "limit": params.page_size, "offset": params.offset},
+    )
     return [dto(row) for row in found], int(total or 0)
 
 
@@ -114,11 +136,26 @@ async def create(db: Executor, actor: dict, data: AnnouncementInput) -> dict:
         db,
         """INSERT INTO announcements (id, title, body, link, audience, send_email, status, publish_at, created_by, updated_by)
            VALUES (:id, :title, :body, :link, CAST(:audience AS jsonb), :send_email, :status, :publish_at, :actor, :actor)""",
-        {"id": announcement_id, "title": data.title, "body": data.body, "link": data.link, "audience": as_json(data.audience.model_dump()),
-         "send_email": data.send_email, "status": status, "publish_at": data.publish_at, "actor": actor["id"]},
+        {
+            "id": announcement_id,
+            "title": data.title,
+            "body": data.body,
+            "link": data.link,
+            "audience": as_json(data.audience.model_dump()),
+            "send_email": data.send_email,
+            "status": status,
+            "publish_at": data.publish_at,
+            "actor": actor["id"],
+        },
     )
-    await audit(db, actor["id"], "announcement.created", "announcement", announcement_id,
-                {"title": data.title, "status": status, "audience": data.audience.describe(), "sendEmail": data.send_email})
+    await audit(
+        db,
+        actor["id"],
+        "announcement.created",
+        "announcement",
+        announcement_id,
+        {"title": data.title, "status": status, "audience": data.audience.describe(), "sendEmail": data.send_email},
+    )
     if data.publish_now:
         return await publish(db, actor["id"], announcement_id)
     return dto(await get(db, announcement_id))
@@ -140,8 +177,11 @@ async def update(db: Executor, actor: dict, announcement_id: str, data: Announce
         values["status"] = "scheduled" if changes["publish_at"] else ("draft" if current["status"] == "scheduled" else current["status"])
     if values:
         assignments = ", ".join(f"{key} = CAST(:{key} AS jsonb)" if key == "audience" else f"{key} = :{key}" for key in values)
-        await execute(db, f"UPDATE announcements SET {assignments}, updated_by = :actor, updated_at = NOW() WHERE id = :id",
-                      {**values, "actor": actor["id"], "id": announcement_id})
+        await execute(
+            db,
+            f"UPDATE announcements SET {assignments}, updated_by = :actor, updated_at = NOW() WHERE id = :id",
+            {**values, "actor": actor["id"], "id": announcement_id},
+        )
         await audit(db, actor["id"], "announcement.updated", "announcement", announcement_id, {"fields": sorted(changes)})
     return dto(await get(db, announcement_id))
 
@@ -152,16 +192,31 @@ async def publish(db: Executor, actor_id: str | None, announcement_id: str) -> d
         raise fail(409, "The announcement is already published.", "ANNOUNCEMENT_PUBLISHED")
     audience = Audience.model_validate(from_json(row["audience"], {}))
     sender = actor_id or row["created_by"]
-    result = await dispatch.fan_out(db, kind="announcement", title=row["title"], body=row["body"], link=row["link"], audience=audience,
-                                    actor_id=sender, announcement_id=announcement_id, send_email=row["send_email"])
+    result = await dispatch.fan_out(
+        db,
+        kind="announcement",
+        title=row["title"],
+        body=row["body"],
+        link=row["link"],
+        audience=audience,
+        actor_id=sender,
+        announcement_id=announcement_id,
+        send_email=row["send_email"],
+    )
     await execute(
         db,
         """UPDATE announcements SET status = 'published', published_at = NOW(), unpublished_at = NULL,
              recipient_count = :n, email_count = email_count + :e, updated_at = NOW() WHERE id = :id""",
         {"n": result["recipient_count"], "e": result["email_count"], "id": announcement_id},
     )
-    await audit(db, actor_id, "announcement.published", "announcement", announcement_id,
-                {"recipients": result["recipient_count"], "emailsQueued": result["email_count"], "scheduled": actor_id is None})
+    await audit(
+        db,
+        actor_id,
+        "announcement.published",
+        "announcement",
+        announcement_id,
+        {"recipients": result["recipient_count"], "emailsQueued": result["email_count"], "scheduled": actor_id is None},
+    )
     return dto(await get(db, announcement_id))
 
 
@@ -169,11 +224,15 @@ async def unpublish(db: Executor, actor: dict, announcement_id: str) -> dict:
     row = await get(db, announcement_id, lock=True)
     if row["status"] != "published":
         raise fail(409, "Only published announcements can be unpublished.", "ANNOUNCEMENT_NOT_PUBLISHED")
-    removed = await execute(db, "DELETE FROM notification_events WHERE dispatch_id IN "
-                                "(SELECT id FROM notification_dispatches WHERE announcement_id = :id)", {"id": announcement_id})
+    removed = await execute(
+        db,
+        "DELETE FROM notification_events WHERE dispatch_id IN (SELECT id FROM notification_dispatches WHERE announcement_id = :id)",
+        {"id": announcement_id},
+    )
     await execute(db, "DELETE FROM notification_dispatches WHERE announcement_id = :id", {"id": announcement_id})
-    await execute(db, "UPDATE announcements SET status = 'unpublished', unpublished_at = NOW(), updated_at = NOW() WHERE id = :id",
-                  {"id": announcement_id})
+    await execute(
+        db, "UPDATE announcements SET status = 'unpublished', unpublished_at = NOW(), updated_at = NOW() WHERE id = :id", {"id": announcement_id}
+    )
     await audit(db, actor["id"], "announcement.unpublished", "announcement", announcement_id, {"inboxEntriesRemoved": removed})
     return dto(await get(db, announcement_id))
 

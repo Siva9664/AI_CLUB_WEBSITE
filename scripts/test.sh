@@ -24,6 +24,7 @@ gate() {
 gate "Frontend lint" npm --prefix frontend run lint
 gate "API parity gate (retired Express routes)" uv --directory backend run python ../scripts/dev/parity-check.py
 gate "Backend lint (ruff)" uv --directory backend run ruff check app tests alembic
+gate "Backend formatting (ruff format)" uv --directory backend run ruff format --check app tests alembic
 pytest_args=(-q); ((slow)) || pytest_args+=(-m "not slow")
 gate "Backend tests (pytest, native PostgreSQL)" uv --directory backend run pytest "${pytest_args[@]}"
 gate "Frontend unit tests (vitest)" npm --prefix frontend test

@@ -73,8 +73,7 @@ async def create_role(db: Executor, actor: dict, *, key: str, name: str, descrip
     return role_dto(await get_role(db, key))
 
 
-async def update_role(db: Executor, actor: dict, key: str, *, name: str | None, description: str | None,
-                      permissions: list[str] | None) -> dict:
+async def update_role(db: Executor, actor: dict, key: str, *, name: str | None, description: str | None, permissions: list[str] | None) -> dict:
     role = await get_role(db, key, lock=True)
     current = sorted(from_json(role["permissions"], []) or [])
     changes: dict = {}
@@ -86,16 +85,21 @@ async def update_role(db: Executor, actor: dict, key: str, *, name: str | None, 
                 raise fail(409, "The Super Administrator role's permissions are fixed.", "FIXED_ROLE")
             # Changing who holds a permission requires holding it (both granted and revoked ones).
             policy.require_can_grant(actor, sorted(set(cleaned) | set(current)))
-            await execute(db, "UPDATE roles SET permissions = CAST(:p AS jsonb), updated_at = NOW() WHERE key = :key",
-                          {"p": as_json(cleaned), "key": key})
+            await execute(
+                db, "UPDATE roles SET permissions = CAST(:p AS jsonb), updated_at = NOW() WHERE key = :key", {"p": as_json(cleaned), "key": key}
+            )
             affected = await execute(
                 db,
                 """UPDATE users SET permissions = CAST(:p AS jsonb), role = :base, updated_at = NOW()
                    WHERE role_key = :key""",
                 {"p": as_json(cleaned), "base": role["base_role"], "key": key},
             )
-            changes["permissions"] = {"from": current, "to": cleaned, "added": sorted(set(cleaned) - set(current)),
-                                      "removed": sorted(set(current) - set(cleaned))}
+            changes["permissions"] = {
+                "from": current,
+                "to": cleaned,
+                "added": sorted(set(cleaned) - set(current)),
+                "removed": sorted(set(current) - set(cleaned)),
+            }
     if role["is_system"] and key == FIXED_ROLE and (name is not None or description is not None):
         policy.require_can_grant(actor, [SUPER_ADMIN])
     for field, value in (("name", name), ("description", description)):

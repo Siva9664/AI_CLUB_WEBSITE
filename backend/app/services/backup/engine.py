@@ -89,8 +89,11 @@ def _open_snapshot() -> psycopg.Connection:
 
 
 def _snapshot_head(snap: psycopg.Connection, default: int = 0) -> tuple[int, str]:
-    row = snap.execute("""SELECT COALESCE(max(id), %s) AS change_to, pg_snapshot_xmin(pg_current_snapshot())::text AS xmin
-                            FROM backup_change_log""", (default,)).fetchone()
+    row = snap.execute(
+        """SELECT COALESCE(max(id), %s) AS change_to, pg_snapshot_xmin(pg_current_snapshot())::text AS xmin
+                            FROM backup_change_log""",
+        (default,),
+    ).fetchone()
     return int(row["change_to"]), row["xmin"]
 
 
@@ -126,9 +129,18 @@ def _seal(job: Job, artifacts: list[Path], manifest: dict[str, Any]) -> tuple[st
 
 
 def _base_manifest(job: Job, change_from: int, change_to: int, xmin: str, alembic: str | None, counts: dict[str, int]) -> dict[str, Any]:
-    return {"format": FORMAT, "kind": job.kind, "run_id": job.run_id, "parent_id": job.parent_id, "full_base_id": job.full_base_id,
-            "change_from": change_from, "change_to": change_to, "snapshot_xmin": xmin, "alembic_version": alembic,
-            "table_counts": counts}
+    return {
+        "format": FORMAT,
+        "kind": job.kind,
+        "run_id": job.run_id,
+        "parent_id": job.parent_id,
+        "full_base_id": job.full_base_id,
+        "change_from": change_from,
+        "change_to": change_to,
+        "snapshot_xmin": xmin,
+        "alembic_version": alembic,
+        "table_counts": counts,
+    }
 
 
 def take_full(job: Job) -> Result:
@@ -145,8 +157,11 @@ def take_full(job: Job) -> Result:
         _hook("after_snapshot")
         job.progress("dumping database")
         dump = job.dest / "db.dump"
-        _run_tool([find_tool("pg_dump"), "--format=custom", "--compress=6", "--no-owner", "--no-privileges",
-                   f"--snapshot={snapshot_id}", f"--file={dump}"], settings.libpq_database_url, "pg_dump")
+        _run_tool(
+            [find_tool("pg_dump"), "--format=custom", "--compress=6", "--no-owner", "--no-privileges", f"--snapshot={snapshot_id}", f"--file={dump}"],
+            settings.libpq_database_url,
+            "pg_dump",
+        )
         listing = subprocess.run([find_tool("pg_restore"), "--list", str(dump)], capture_output=True, text=True, check=False)  # noqa: S603
         if listing.returncode != 0 or "TABLE DATA" not in listing.stdout:
             raise BackupError("The database dump could not be read back.")
@@ -165,10 +180,23 @@ def take_full(job: Job) -> Result:
     sha, size, encrypted = _seal(job, [dump, archive], manifest)
     warnings = [f"{len(missing)} file record(s) have no bytes under the storage directory."] if missing else []
     total = sum(counts.values())
-    return Result("full", None, job.run_id, 0, change_to, xmin,
-                  {"tables": {t: {"new": n, "modified": 0, "deleted": 0} for t, n in counts.items() if n},
-                   "totals": {"new": total, "modified": 0, "deleted": 0}, "media": {"files": len(entries), "missing": len(missing)}},
-                  sha, size, encrypted, warnings)
+    return Result(
+        "full",
+        None,
+        job.run_id,
+        0,
+        change_to,
+        xmin,
+        {
+            "tables": {t: {"new": n, "modified": 0, "deleted": 0} for t, n in counts.items() if n},
+            "totals": {"new": total, "modified": 0, "deleted": 0},
+            "media": {"files": len(entries), "missing": len(missing)},
+        },
+        sha,
+        size,
+        encrypted,
+        warnings,
+    )
 
 
 def _line(op: str, key: dict | None = None, row_json: str | None = None) -> str:
@@ -187,8 +215,10 @@ def _canonical(key: dict) -> str:
 def _fetch_rows(snap: psycopg.Connection, table: str, pk: list[str], keys: list[dict]) -> dict[str, str]:
     """canonical key -> row JSON text, for the keys that still exist in this snapshot."""
     columns = ", ".join(quote(c) for c in pk)
-    sql = (f"SELECT to_jsonb(t)::text AS row FROM public.{quote(table)} t WHERE ({columns}) IN "
-           f"(SELECT {columns} FROM jsonb_populate_recordset(NULL::public.{quote(table)}, %s::jsonb))")
+    sql = (
+        f"SELECT to_jsonb(t)::text AS row FROM public.{quote(table)} t WHERE ({columns}) IN "
+        f"(SELECT {columns} FROM jsonb_populate_recordset(NULL::public.{quote(table)}, %s::jsonb))"
+    )
     found: dict[str, str] = {}
     for row in snap.execute(sql, (json.dumps(keys),)).fetchall():
         parsed = json.loads(row["row"])
@@ -215,7 +245,8 @@ def take_incremental(job: Job) -> Result:
         changed = snap.execute(
             f"""SELECT table_name, record_key, (array_agg(op ORDER BY id))[1] AS first_op, bool_or(op = 'T') AS truncated
                   FROM backup_change_log WHERE {AFTER_CHECKPOINT} GROUP BY table_name, record_key""",
-            {"last_id": job.last_change_id, "last_xmin": job.last_xmin}).fetchall()
+            {"last_id": job.last_change_id, "last_xmin": job.last_xmin},
+        ).fetchall()
         by_table: dict[str, list[dict]] = {}
         for item in changed:
             by_table.setdefault(item["table_name"], []).append(item)
@@ -241,7 +272,7 @@ def take_incremental(job: Job) -> Result:
                 else:
                     keys = [i for i in by_table[table] if i["record_key"]]
                     for start in range(0, len(keys), CHUNK):
-                        chunk = keys[start:start + CHUNK]
+                        chunk = keys[start : start + CHUNK]
                         found = _fetch_rows(snap, table, pk, [i["record_key"] for i in chunk])
                         for item in chunk:
                             canonical = _canonical(item["record_key"])
@@ -279,6 +310,16 @@ def take_incremental(job: Job) -> Result:
     sha, size, encrypted = _seal(job, artifacts, manifest)
     totals = {k: sum(t[k] for t in table_counts_out.values()) for k in ("new", "modified", "deleted")}
     warnings = [f"{len(missing_media)} changed file record(s) have no bytes in storage."] if missing_media else []
-    return Result("incremental", job.parent_id, job.full_base_id or "", job.last_change_id, change_to, xmin,
-                  {"tables": table_counts_out, "totals": totals, "media": {"files": len(resolved), "missing": len(missing_media)}},
-                  sha, size, encrypted, warnings)
+    return Result(
+        "incremental",
+        job.parent_id,
+        job.full_base_id or "",
+        job.last_change_id,
+        change_to,
+        xmin,
+        {"tables": table_counts_out, "totals": totals, "media": {"files": len(resolved), "missing": len(missing_media)}},
+        sha,
+        size,
+        encrypted,
+        warnings,
+    )

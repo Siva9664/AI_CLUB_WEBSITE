@@ -134,8 +134,7 @@ def download(content: bytes, filename: str, media_type: str) -> Response:
     )
 
 
-def table_download(fmt: str, stem: str, sheet: str, headers: list[str], rows: list[list[Any]],
-                   text_columns: set[str] | None = None) -> Response:
+def table_download(fmt: str, stem: str, sheet: str, headers: list[str], rows: list[list[Any]], text_columns: set[str] | None = None) -> Response:
     if fmt == "xlsx":
         return download(xlsx_bytes(sheet, headers, rows, text_columns), f"{stem}.xlsx", XLSX_MEDIA_TYPE)
     return download(csv_bytes(headers, rows), f"{stem}.csv", "text/csv; charset=utf-8")

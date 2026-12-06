@@ -63,12 +63,18 @@ async def test_preview_rejects_bad_files(signed_in):
 
 async def test_xlsx_preview_rejects_formulas_and_accepts_numbers(signed_in):
     admin, _, _ = await signed_in("administrator")
-    data = _xlsx([["Student Name", "Register Number", "Email ID", "Academic Year"],
-                  ["Gita", 714024104010, "gita@example.test", 2],
-                  ["Hari", "=1+1", "hari@example.test", 2],
-                  ["Indu", 7140.5, "indu@example.test", 1]])
-    response = await admin.post("/api/v1/admin/students/import/preview",
-                                files={"file": ("students.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    data = _xlsx(
+        [
+            ["Student Name", "Register Number", "Email ID", "Academic Year"],
+            ["Gita", 714024104010, "gita@example.test", 2],
+            ["Hari", "=1+1", "hari@example.test", 2],
+            ["Indu", 7140.5, "indu@example.test", 1],
+        ]
+    )
+    response = await admin.post(
+        "/api/v1/admin/students/import/preview",
+        files={"file": ("students.xlsx", data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
     assert response.status_code == 200, response.text
     rows = {row["row"]: row for row in response.json()["rows"]}
     assert rows[2]["errors"] == [] and rows[2]["member_id"] == "714024104010" and rows[2]["academic_roll_number"] == "714024104010"
@@ -78,14 +84,17 @@ async def test_xlsx_preview_rejects_formulas_and_accepts_numbers(signed_in):
 
 async def test_commit_is_atomic_and_returns_credentials_once(signed_in, sql, client):
     admin, actor, _ = await signed_in("administrator")
-    data = _csv("Arun Kumar,AIC-200,REG-200,arun@example.test,CSE,2,2024-2028,A,Vision",
-                "Bala Murugan,AIC-201,REG-201,bala@example.test,ECE,3,2023-2027,B,")
+    data = _csv(
+        "Arun Kumar,AIC-200,REG-200,arun@example.test,CSE,2,2024-2028,A,Vision", "Bala Murugan,AIC-201,REG-201,bala@example.test,ECE,3,2023-2027,B,"
+    )
     digest = hashlib.sha256(data).hexdigest()
-    mismatch = await admin.post("/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")},
-                                data={"expected_sha256": "0" * 64})
+    mismatch = await admin.post(
+        "/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")}, data={"expected_sha256": "0" * 64}
+    )
     assert mismatch.status_code == 409
-    response = await admin.post("/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")},
-                                data={"expected_sha256": digest, "send_email": "true"})
+    response = await admin.post(
+        "/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")}, data={"expected_sha256": digest, "send_email": "true"}
+    )
     assert response.status_code == 201, response.text
     assert response.headers["cache-control"] == "private, no-store"
     body = response.json()
@@ -121,8 +130,7 @@ async def test_commit_with_any_invalid_row_creates_nothing(signed_in, sql):
 async def test_commit_csv_download(signed_in):
     admin, _, _ = await signed_in("administrator")
     data = _csv("Arun Kumar,AIC-400,REG-400,arun@example.test,CSE,2,,,")
-    response = await admin.post("/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")},
-                                data={"response_format": "csv"})
+    response = await admin.post("/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")}, data={"response_format": "csv"})
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
     records = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
     assert records[1][0] == "AIC-400" and len(records[1][4]) >= 12
@@ -133,6 +141,5 @@ async def test_template_download_and_import_rate_limit(signed_in):
     template = await admin.get("/api/v1/admin/students/import/template", params={"format": "csv"})
     assert template.content.decode("utf-8-sig").startswith("Student Name,Member ID,Register Number,Email ID")
     data = _csv("Arun Kumar,AIC-500,REG-500,bad,CSE,2,,,")
-    codes = [(await admin.post("/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")})).status_code
-             for _ in range(11)]
+    codes = [(await admin.post("/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")})).status_code for _ in range(11)]
     assert codes[:10] == [422] * 10 and codes[10] == 429

@@ -33,15 +33,42 @@ from app.services.assessments.questions import (
 LETTERS = string.ascii_uppercase[:10]
 OPTION_COLUMNS = [f"option_{letter.lower()}" for letter in LETTERS]
 SAMPLE_COLUMNS = [f"sample_{kind}_{n}" for n in (1, 2, 3) for kind in ("input", "output")]
-COLUMNS = (["type", "difficulty", "prompt", *OPTION_COLUMNS, "correct", "accepted_answers", "explanation", "tags",
-            "default_marks", "subject", "topic", "input_format", "output_format", "constraints", *SAMPLE_COLUMNS,
-            "language", "rubric"])
+COLUMNS = [
+    "type",
+    "difficulty",
+    "prompt",
+    *OPTION_COLUMNS,
+    "correct",
+    "accepted_answers",
+    "explanation",
+    "tags",
+    "default_marks",
+    "subject",
+    "topic",
+    "input_format",
+    "output_format",
+    "constraints",
+    *SAMPLE_COLUMNS,
+    "language",
+    "rubric",
+]
 EXPORT_ONLY = ["id", "status", "version"]
 REQUIRED = {"type", "difficulty", "prompt"}
-TYPE_ALIASES = {"mcq": "mcq_single", "single": "mcq_single", "mcq_single": "mcq_single", "multiple_select": "mcq_multi",
-                "mcq_multi": "mcq_multi", "multi": "mcq_multi", "true_false": "true_false", "truefalse": "true_false",
-                "tf": "true_false", "short_answer": "short_answer", "short": "short_answer", "descriptive": "descriptive",
-                "coding": "coding"}
+TYPE_ALIASES = {
+    "mcq": "mcq_single",
+    "single": "mcq_single",
+    "mcq_single": "mcq_single",
+    "multiple_select": "mcq_multi",
+    "mcq_multi": "mcq_multi",
+    "multi": "mcq_multi",
+    "true_false": "true_false",
+    "truefalse": "true_false",
+    "tf": "true_false",
+    "short_answer": "short_answer",
+    "short": "short_answer",
+    "descriptive": "descriptive",
+    "coding": "coding",
+}
 MAX_ROWS = 2000
 MAX_BYTES = 5 * 1024 * 1024
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -107,8 +134,7 @@ def read_table(filename: str, content: bytes) -> list[tuple[int, dict[str, str]]
         raise problem(422, "The header row repeats a column.", "IMPORT_INVALID")
     records = []
     for index, record in enumerate(table[1:], start=2):
-        values = {column: (str(record[i]) if i < len(record) and record[i] is not None else "").strip()
-                  for i, column in enumerate(header) if column}
+        values = {column: (str(record[i]) if i < len(record) and record[i] is not None else "").strip() for i, column in enumerate(header) if column}
         if not any(values.values()):
             continue
         records.append((index, values))
@@ -131,8 +157,7 @@ def row_payload(values: dict[str, str]) -> tuple[dict, list[str]]:
     raw_type = values.get("type", "").strip().lower().replace(" ", "_").replace("/", "_")
     qtype = TYPE_ALIASES.get(raw_type)
     if not qtype:
-        errors.append(f"Unknown type '{values.get('type', '')}'. Use one of: mcq_single, mcq_multi, true_false, "
-                      "short_answer, descriptive, coding.")
+        errors.append(f"Unknown type '{values.get('type', '')}'. Use one of: mcq_single, mcq_multi, true_false, short_answer, descriptive, coding.")
     options = [values.get(column, "") for column in OPTION_COLUMNS]
     while options and not options[-1]:
         options.pop()
@@ -177,9 +202,13 @@ def row_payload(values: dict[str, str]) -> tuple[dict, list[str]]:
             sample_in, sample_out = values.get(f"sample_input_{n}", ""), values.get(f"sample_output_{n}", "")
             if sample_in or sample_out:
                 samples.append({"input": sample_in, "output": sample_out})
-        payload["coding"] = {"input_format": values.get("input_format", ""), "output_format": values.get("output_format", ""),
-                             "constraints": values.get("constraints", ""), "samples": samples,
-                             "language": values.get("language", "")}
+        payload["coding"] = {
+            "input_format": values.get("input_format", ""),
+            "output_format": values.get("output_format", ""),
+            "constraints": values.get("constraints", ""),
+            "samples": samples,
+            "language": values.get("language", ""),
+        }
     elif any(values.get(column) for column in ("input_format", "output_format", "constraints", *SAMPLE_COLUMNS)):
         errors.append("Coding columns (formats, constraints, samples) apply only to coding questions.")
     return payload, errors
@@ -207,15 +236,17 @@ async def analyse(db: AsyncSession, bank_id: str, records: list[tuple[int, dict[
                 errors.append("Duplicate of a question already in this bank.")
             else:
                 seen[key] = row_number
-        results.append({
-            "row": row_number,
-            "valid": not errors,
-            "errors": errors,
-            "duplicate_of": duplicate_of,
-            "type": payload["type"] if question else values.get("type", ""),
-            "difficulty": payload["difficulty"],
-            "prompt": payload["prompt"][:200],
-        })
+        results.append(
+            {
+                "row": row_number,
+                "valid": not errors,
+                "errors": errors,
+                "duplicate_of": duplicate_of,
+                "type": payload["type"] if question else values.get("type", ""),
+                "difficulty": payload["difficulty"],
+                "prompt": payload["prompt"][:200],
+            }
+        )
         if not errors and question is not None:
             valid.append((row_number, question))
     return results, valid
@@ -232,26 +263,44 @@ def summary(results: list[dict]) -> dict:
 
 # ------------------------------------------------------------------ export
 
+
 def export_record(row: dict) -> dict[str, str]:
     content = content_from_row(row)
     record = {column: "" for column in EXPORT_ONLY + COLUMNS}
-    record.update({"id": row["id"], "status": row["review_status"], "version": str(row["version"]),
-                   "type": content["type"], "difficulty": content["difficulty"], "prompt": content["prompt"],
-                   "explanation": content["explanation"], "tags": "|".join(content["tags"]),
-                   "default_marks": str(content["default_marks"]), "subject": content["subject"],
-                   "topic": content["topic"], "rubric": content["rubric"],
-                   "accepted_answers": "|".join(content["accepted_answers"])})
+    record.update(
+        {
+            "id": row["id"],
+            "status": row["review_status"],
+            "version": str(row["version"]),
+            "type": content["type"],
+            "difficulty": content["difficulty"],
+            "prompt": content["prompt"],
+            "explanation": content["explanation"],
+            "tags": "|".join(content["tags"]),
+            "default_marks": str(content["default_marks"]),
+            "subject": content["subject"],
+            "topic": content["topic"],
+            "rubric": content["rubric"],
+            "accepted_answers": "|".join(content["accepted_answers"]),
+        }
+    )
     ids = [option["id"] for option in content["options"]]
     if content["type"] == "true_false":
         record["correct"] = "true" if content["correct_option_ids"] == ids[:1] else "false"
     else:
-        for index, option in enumerate(content["options"][:len(LETTERS)]):
+        for index, option in enumerate(content["options"][: len(LETTERS)]):
             record[OPTION_COLUMNS[index]] = option["text"]
         record["correct"] = ",".join(LETTERS[ids.index(option_id)] for option_id in content["correct_option_ids"])
     if content["coding"]:
         coding = content["coding"]
-        record.update({"input_format": coding.get("input_format", ""), "output_format": coding.get("output_format", ""),
-                       "constraints": coding.get("constraints", ""), "language": coding.get("language", "")})
+        record.update(
+            {
+                "input_format": coding.get("input_format", ""),
+                "output_format": coding.get("output_format", ""),
+                "constraints": coding.get("constraints", ""),
+                "language": coding.get("language", ""),
+            }
+        )
         for n, sample in enumerate(coding.get("samples", [])[:3], start=1):
             record[f"sample_input_{n}"] = sample.get("input", "")
             record[f"sample_output_{n}"] = sample.get("output", "")

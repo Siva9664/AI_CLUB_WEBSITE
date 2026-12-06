@@ -14,8 +14,10 @@ async def test_profile_read_and_editable_fields(signed_in, sql):
     profile = (await api.get("/api/v1/me/profile")).json()["profile"]
     assert profile["identity"]["member_id"] == "AIC-P1" and profile["identity"]["academic_roll_number"] == "REG-P1"
     assert "member_id" in profile["protected_fields"] and "bio" in profile["editable_fields"]
-    updated = await api.patch("/api/v1/me/profile", json={"bio": "I build vision models.", "github_url": "https://github.com/kavya",
-                                                           "skills": ["Python", "python", "PyTorch"]})
+    updated = await api.patch(
+        "/api/v1/me/profile",
+        json={"bio": "I build vision models.", "github_url": "https://github.com/kavya", "skills": ["Python", "python", "PyTorch"]},
+    )
     assert updated.status_code == 200, updated.text
     editable = updated.json()["profile"]["editable"]
     assert editable["bio"] == "I build vision models." and editable["github_url"] == "https://github.com/kavya"
@@ -24,22 +26,37 @@ async def test_profile_read_and_editable_fields(signed_in, sql):
 
 async def test_protected_fields_are_rejected_and_audited(signed_in, sql):
     api, user, _ = await signed_in("student", member_id="AIC-P2", department="CSE")
-    for payload in ({"name": "Someone Else"}, {"member_id": "AIC-HACK"}, {"bio": "ok", "department": "ECE"}, {"role": "admin"},
-                    {"permissions": ["platform:super-admin"]}, {"academicRollNumber": "X1"}):
+    for payload in (
+        {"name": "Someone Else"},
+        {"member_id": "AIC-HACK"},
+        {"bio": "ok", "department": "ECE"},
+        {"role": "admin"},
+        {"permissions": ["platform:super-admin"]},
+        {"academicRollNumber": "X1"},
+    ):
         response = await api.patch("/api/v1/me/profile", json=payload)
         assert response.status_code == 403 and response.json()["code"] == "PROTECTED_FIELD", payload
     assert sql("SELECT name, member_id, role FROM users WHERE id = %s", (user["id"],), fetch="one")[1:] == ("AIC-P2", "student")
     assert sql("SELECT department FROM student_profiles WHERE user_id = %s", (user["id"],), fetch="one")[0] == "CSE"
-    blocked = sql("""SELECT count(*) FROM activity_logs WHERE actor_id = %s AND action = 'profile.protected_field_rejected'
-                     AND status = 'blocked'""", (user["id"],), fetch="one")[0]
+    blocked = sql(
+        """SELECT count(*) FROM activity_logs WHERE actor_id = %s AND action = 'profile.protected_field_rejected'
+                     AND status = 'blocked'""",
+        (user["id"],),
+        fetch="one",
+    )[0]
     assert blocked == 6
 
 
 async def test_profile_url_and_shape_validation(signed_in):
     api, _, _ = await signed_in("student")
-    for payload in ({"github_url": "http://github.com/x"}, {"github_url": "https://evil.example/x"},
-                    {"linkedin_url": "https://user:pw@linkedin.com/in/x"}, {"hackerrank_url": "javascript:alert(1)"},
-                    {"skills": [f"skill-{i}" for i in range(21)]}, {"unknown": 1}):
+    for payload in (
+        {"github_url": "http://github.com/x"},
+        {"github_url": "https://evil.example/x"},
+        {"linkedin_url": "https://user:pw@linkedin.com/in/x"},
+        {"hackerrank_url": "javascript:alert(1)"},
+        {"skills": [f"skill-{i}" for i in range(21)]},
+        {"unknown": 1},
+    ):
         assert (await api.patch("/api/v1/me/profile", json=payload)).status_code == 422, payload
     assert (await api.patch("/api/v1/me/profile", content=b"[1,2]", headers={"content-type": "application/json"})).status_code == 422
 
@@ -91,8 +108,11 @@ async def test_avatar_upload_read_replace_delete_and_access(signed_in, private_s
 
 async def test_avatar_rejects_non_images(signed_in, private_storage):
     api, _, _ = await signed_in("student")
-    for name, data in (("x.png", b"not an image at all"), ("x.svg", b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
-                       ("x.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)):
+    for name, data in (
+        ("x.png", b"not an image at all"),
+        ("x.svg", b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
+        ("x.png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64),
+    ):
         response = await api.put("/api/v1/me/avatar", files={"file": (name, data, "image/png")})
         assert response.status_code in (415, 422), (name, response.text)
     assert not [path for path in private_storage.rglob("*") if path.is_file()]

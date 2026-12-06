@@ -17,12 +17,15 @@ manage = require_permission("announcements:manage")
 
 
 @router.get("")
-async def list_announcements(params: PageParams = Depends(page_params),
-                             status: Literal["draft", "scheduled", "published", "unpublished"] | None = None,
-                             q: str | None = Query(None, max_length=100),
-                             sort: Literal["created_at", "updated_at", "publish_at", "published_at", "title", "status"] = "created_at",
-                             order: Literal["asc", "desc"] = "desc", _: dict = Depends(manage),
-                             db: AsyncSession = Depends(get_session)) -> dict:
+async def list_announcements(
+    params: PageParams = Depends(page_params),
+    status: Literal["draft", "scheduled", "published", "unpublished"] | None = None,
+    q: str | None = Query(None, max_length=100),
+    sort: Literal["created_at", "updated_at", "publish_at", "published_at", "title", "status"] = "created_at",
+    order: Literal["asc", "desc"] = "desc",
+    _: dict = Depends(manage),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     items, total = await announcements.list_announcements(db, params, status, q, sort, order)
     return paged(items, total, params)
 
@@ -30,8 +33,9 @@ async def list_announcements(params: PageParams = Depends(page_params),
 @router.post("", status_code=201)
 async def create_announcement(body: AnnouncementInput, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
     if body.publish_now:
-        await ratelimit.enforce(db, ratelimit.bucket_key("announcement-publish", actor["id"]), 30, 3600,
-                                "Too many announcements published. Try again later.")
+        await ratelimit.enforce(
+            db, ratelimit.bucket_key("announcement-publish", actor["id"]), 30, 3600, "Too many announcements published. Try again later."
+        )
     item = await announcements.create(db, actor, body)
     await db.commit()
     return {"announcement": item}
@@ -43,8 +47,9 @@ async def get_announcement(announcement_id: str, _: dict = Depends(manage), db: 
 
 
 @router.patch("/{announcement_id}")
-async def update_announcement(announcement_id: str, body: AnnouncementUpdate, actor: dict = Depends(manage),
-                              db: AsyncSession = Depends(get_session)) -> dict:
+async def update_announcement(
+    announcement_id: str, body: AnnouncementUpdate, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)
+) -> dict:
     item = await announcements.update(db, actor, announcement_id, body)
     await db.commit()
     return {"announcement": item}
@@ -52,8 +57,9 @@ async def update_announcement(announcement_id: str, body: AnnouncementUpdate, ac
 
 @router.post("/{announcement_id}/publish")
 async def publish_announcement(announcement_id: str, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
-    await ratelimit.enforce(db, ratelimit.bucket_key("announcement-publish", actor["id"]), 30, 3600,
-                            "Too many announcements published. Try again later.")
+    await ratelimit.enforce(
+        db, ratelimit.bucket_key("announcement-publish", actor["id"]), 30, 3600, "Too many announcements published. Try again later."
+    )
     item = await announcements.publish(db, actor["id"], announcement_id)
     await db.commit()
     return {"announcement": item}

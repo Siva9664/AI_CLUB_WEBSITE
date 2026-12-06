@@ -73,8 +73,7 @@ async def resolve(db: AsyncSession, rules: EligibilityConfig) -> tuple[list[str]
     if rules.is_empty():
         return [], ["Choose who may take this assessment (students, IDs, groups or filters)."]
     if rules.student_ids:
-        found = {row["id"] for row in await rows(db, "SELECT u.id " + ACTIVE_STUDENTS + " AND u.id = ANY(:ids)",
-                                                 {"ids": rules.student_ids})}
+        found = {row["id"] for row in await rows(db, "SELECT u.id " + ACTIVE_STUDENTS + " AND u.id = ANY(:ids)", {"ids": rules.student_ids})}
         unknown = [sid for sid in rules.student_ids if sid not in found]
         if unknown:
             issues.append(f"{len(unknown)} selected student(s) are unknown or inactive: {', '.join(unknown[:20])}.")
@@ -83,8 +82,9 @@ async def resolve(db: AsyncSession, rules: EligibilityConfig) -> tuple[list[str]
         matched = await rows(
             db,
             """SELECT lower(u.member_id) AS member_id, lower(coalesce(p.academic_roll_number, '')) AS roll,
-                      lower(coalesce(u.roll_number, '')) AS user_roll """ + ACTIVE_STUDENTS +
-            """ AND (lower(u.member_id) = ANY(:ids) OR lower(coalesce(p.academic_roll_number, '')) = ANY(:ids)
+                      lower(coalesce(u.roll_number, '')) AS user_roll """
+            + ACTIVE_STUDENTS
+            + """ AND (lower(u.member_id) = ANY(:ids) OR lower(coalesce(p.academic_roll_number, '')) = ANY(:ids)
                      OR lower(coalesce(u.roll_number, '')) = ANY(:ids))""",
             {"ids": lowered},
         )
@@ -95,8 +95,7 @@ async def resolve(db: AsyncSession, rules: EligibilityConfig) -> tuple[list[str]
         if unknown:
             issues.append(f"{len(unknown)} member ID / register number(s) match no active student: {', '.join(unknown[:20])}.")
     if rules.group_ids:
-        found = {row["id"] for row in await rows(db, "SELECT id FROM assessment_student_groups WHERE id = ANY(:ids)",
-                                                 {"ids": rules.group_ids})}
+        found = {row["id"] for row in await rows(db, "SELECT id FROM assessment_student_groups WHERE id = ANY(:ids)", {"ids": rules.group_ids})}
         unknown = [gid for gid in rules.group_ids if gid not in found]
         if unknown:
             issues.append(f"Unknown student group(s): {', '.join(unknown)}.")
@@ -136,8 +135,11 @@ async def resolve(db: AsyncSession, rules: EligibilityConfig) -> tuple[list[str]
 
 
 async def materialise(db: AsyncSession, assessment_id: str, student_ids: list[str]) -> None:
-    await execute(db, "DELETE FROM assessment_assigned_students WHERE assessment_id = :id AND NOT (student_id = ANY(:ids))",
-                  {"id": assessment_id, "ids": student_ids})
+    await execute(
+        db,
+        "DELETE FROM assessment_assigned_students WHERE assessment_id = :id AND NOT (student_id = ANY(:ids))",
+        {"id": assessment_id, "ids": student_ids},
+    )
     await execute(
         db,
         """INSERT INTO assessment_assigned_students (assessment_id, student_id)
@@ -154,12 +156,16 @@ ELIGIBLE_SQL = """
 
 
 async def is_eligible(db: AsyncSession, assessment: dict, student_id: str) -> bool:
-    return bool(await scalar(
-        db,
-        "SELECT " + ELIGIBLE_SQL + """ FROM assessments a, users u LEFT JOIN student_profiles p ON p.user_id = u.id
+    return bool(
+        await scalar(
+            db,
+            "SELECT "
+            + ELIGIBLE_SQL
+            + """ FROM assessments a, users u LEFT JOIN student_profiles p ON p.user_id = u.id
            WHERE a.id = :a AND u.id = :s AND u.role = 'student' AND u.status = 'active'""",
-        {"a": assessment["id"], "s": student_id},
-    ))
+            {"a": assessment["id"], "s": student_id},
+        )
+    )
 
 
 def roster_sql(extra_columns: str = "") -> str:
@@ -176,6 +182,7 @@ WHERE a.id = :assessment_id AND {ELIGIBLE_SQL}
 
 
 # ------------------------------------------------------------------ groups
+
 
 class GroupIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -242,8 +249,10 @@ def read_identifiers(filename: str, content: bytes) -> list[str]:
 
         try:
             workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
-            table = [["" if cell is None else str(cell) for cell in record]
-                     for record in workbook.worksheets[0].iter_rows(max_row=MAX_IDENTIFIERS + 2, values_only=True)]
+            table = [
+                ["" if cell is None else str(cell) for cell in record]
+                for record in workbook.worksheets[0].iter_rows(max_row=MAX_IDENTIFIERS + 2, values_only=True)
+            ]
             workbook.close()
         except Exception as error:  # noqa: BLE001 - any parser failure means an unreadable workbook
             raise problem(422, "The XLSX file could not be read.", "IMPORT_INVALID") from error
@@ -269,8 +278,9 @@ async def match_identifiers(db: AsyncSession, identifiers: list[str]) -> dict:
     found = await rows(
         db,
         """SELECT u.id, lower(u.member_id) AS member_id, lower(coalesce(p.academic_roll_number, '')) AS roll,
-                  lower(coalesce(u.roll_number, '')) AS user_roll, lower(coalesce(u.email, '')) AS email """ + ACTIVE_STUDENTS +
-        """ AND (lower(u.member_id) = ANY(:ids) OR lower(coalesce(p.academic_roll_number, '')) = ANY(:ids)
+                  lower(coalesce(u.roll_number, '')) AS user_roll, lower(coalesce(u.email, '')) AS email """
+        + ACTIVE_STUDENTS
+        + """ AND (lower(u.member_id) = ANY(:ids) OR lower(coalesce(p.academic_roll_number, '')) = ANY(:ids)
                  OR lower(coalesce(u.roll_number, '')) = ANY(:ids) OR lower(coalesce(u.email, '')) = ANY(:ids))""",
         {"ids": [identifier.lower() for identifier in identifiers]},
     )

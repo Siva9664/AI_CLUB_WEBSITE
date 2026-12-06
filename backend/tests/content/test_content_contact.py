@@ -1,12 +1,21 @@
 """Contact form validation, honeypot, rate limit and the admin inbox."""
 
-VALID = {"name": "Synthetic Visitor", "email": "visitor@example.test", "subject": "Synthetic question",
-         "message": "This is a synthetic test enquiry message."}
+VALID = {
+    "name": "Synthetic Visitor",
+    "email": "visitor@example.test",
+    "subject": "Synthetic question",
+    "message": "This is a synthetic test enquiry message.",
+}
 
 
 async def test_contact_validation_and_storage(client, sql):
-    for broken in ({**VALID, "email": "nope"}, {**VALID, "message": "short"}, {**VALID, "name": "X"},
-                   {**VALID, "phone": "call me maybe"}, {**VALID, "unexpected": "field"}):
+    for broken in (
+        {**VALID, "email": "nope"},
+        {**VALID, "message": "short"},
+        {**VALID, "name": "X"},
+        {**VALID, "phone": "call me maybe"},
+        {**VALID, "unexpected": "field"},
+    ):
         response = await client.post("/api/v1/public/contact", json=broken)
         assert response.status_code == 422, broken
     created = await client.post("/api/v1/public/contact", json={**VALID, "phone": "+91 98765 43210", "website": ""})
@@ -47,8 +56,10 @@ async def test_network_flood_guard_still_applies(client, monkeypatch):
 
 async def test_admin_inbox(client, make_user, new_client, sql):
     for index in range(3):
-        await client.post("/api/v1/public/contact", json={**VALID, "subject": f"Synthetic subject {index}",
-                                                         "message": "=HYPERLINK(\"https://x.example\") synthetic message"})
+        await client.post(
+            "/api/v1/public/contact",
+            json={**VALID, "subject": f"Synthetic subject {index}", "message": '=HYPERLINK("https://x.example") synthetic message'},
+        )
     admin = await new_client()
     user, password = make_user("content_editor")
     await admin.login(user["member_id"], password)

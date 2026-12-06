@@ -19,8 +19,7 @@ from app.services.assessments import access_codes, attempts, clock, jobs
 async def _setup(manager, frozen, counts=None, bank_rows=None, **overrides):
     bank = await create_bank(manager)
     await import_approved(manager, bank, bank_rows or (mcq_rows(12, "easy") + mcq_rows(12, "medium") + mcq_rows(12, "hard")))
-    assessment_id = await create_assessment(manager, [bank], frozen.now, counts=counts or {"easy": 3, "medium": 2, "hard": 1},
-                                            **overrides)
+    assessment_id = await create_assessment(manager, [bank], frozen.now, counts=counts or {"easy": 3, "medium": 2, "hard": 1}, **overrides)
     await publish(manager, assessment_id)
     return bank, assessment_id
 
@@ -32,13 +31,15 @@ async def _begin(manager, student_api, assessment_id):
 
 
 def _key(sql, attempt_id, question_id):
-    snapshot = sql("SELECT snapshot_json FROM assessment_attempt_questions WHERE attempt_id = %s AND question_id = %s",
-                   (attempt_id, question_id), fetch="one")[0]
+    snapshot = sql(
+        "SELECT snapshot_json FROM assessment_attempt_questions WHERE attempt_id = %s AND question_id = %s", (attempt_id, question_id), fetch="one"
+    )[0]
     wrong = next(o["id"] for o in snapshot["options"] if o["id"] not in snapshot["correct_option_ids"])
     return snapshot["correct_option_ids"][0], wrong
 
 
 # ------------------------------------------------------------- eligibility
+
 
 async def test_ineligible_student_rejected_and_not_listed(manager, signed_in, frozen):
     eligible_api, _ = await signed_in("student", department="CSE")
@@ -58,18 +59,19 @@ async def test_eligibility_by_identifier_group_year_batch_section(manager, signe
     d_api, d = await signed_in("student", academic_year=4)
     group = await manager.post("/api/v1/admin/student-groups", json={"name": "Hackathon team", "identifiers": [c["member_id"]]})
     assert group.status_code == 201, group.text
-    _, assessment_id = await _setup(manager, frozen, eligibility={
-        "identifiers": ["21ad001"], "group_ids": [group.json()["id"]], "academic_years": [2], "batches": ["2024-2028"]})
+    _, assessment_id = await _setup(
+        manager, frozen, eligibility={"identifiers": ["21ad001"], "group_ids": [group.json()["id"]], "academic_years": [2], "batches": ["2024-2028"]}
+    )
     roster = {row[0] for row in sql("SELECT student_id FROM assessment_assigned_students WHERE assessment_id = %s", (assessment_id,))}
     assert roster == {a["id"], b["id"], c["id"]}
-    unknown = await manager.post("/api/v1/admin/assessments", json={
-        "title": "x", "eligibility": {"identifiers": ["NOPE-1"]}, "bank_ids": []})
+    unknown = await manager.post("/api/v1/admin/assessments", json={"title": "x", "eligibility": {"identifiers": ["NOPE-1"]}, "bank_ids": []})
     unknown_id = unknown.json()["id"]
     check = (await manager.post(f"/api/v1/admin/assessments/{unknown_id}/pool-check")).json()
     assert any("NOPE-1" in issue for issue in check["issues"])
 
 
 # ------------------------------------------------------------ attempt limits
+
 
 async def test_second_attempt_rejected_resume_returns_same_attempt(manager, signed_in, frozen, sql):
     student_api, student = await signed_in("student")
@@ -99,9 +101,11 @@ async def test_database_forbids_two_active_attempts(manager, signed_in, frozen, 
     _, assessment_id = await _setup(manager, frozen)
     await _begin(manager, student_api, assessment_id)
     with psycopg.connect(db_url, autocommit=True) as conn, pytest.raises(psycopg.errors.UniqueViolation):
-        conn.execute("""INSERT INTO assessment_attempts (id, assessment_id, student_id, attempt_number, started_at, expires_at,
+        conn.execute(
+            """INSERT INTO assessment_attempts (id, assessment_id, student_id, attempt_number, started_at, expires_at,
                           status, engine_version) VALUES (%s, %s, %s, 2, NOW(), NOW() + INTERVAL '1 hour', 'in_progress', 2)""",
-                     (str(uuid.uuid4()), assessment_id, student["id"]))
+            (str(uuid.uuid4()), assessment_id, student["id"]),
+        )
 
 
 async def test_concurrent_starts_create_one_attempt(manager, signed_in, frozen, sql):
@@ -116,14 +120,16 @@ async def test_concurrent_starts_create_one_attempt(manager, signed_in, frozen, 
 
 # ------------------------------------------------------------------ pools
 
+
 @pytest.mark.parametrize("level", ["easy", "medium", "hard"])
 async def test_insufficient_pool_rejected_per_difficulty(manager, signed_in, frozen, level):
     await signed_in("student")
     bank = await create_bank(manager)
     await import_approved(manager, bank, mcq_rows(5, "easy") + mcq_rows(5, "medium") + mcq_rows(5, "hard"))
     # Unapproved questions never count towards the pool.
-    draft = await manager.post(f"/api/v1/admin/question-banks/{bank}/import/commit",
-                               files={"file": ("d.csv", _csv(mcq_rows(4, level, "Draft")), "text/csv")}, data={})
+    draft = await manager.post(
+        f"/api/v1/admin/question-banks/{bank}/import/commit", files={"file": ("d.csv", _csv(mcq_rows(4, level, "Draft")), "text/csv")}, data={}
+    )
     assert draft.status_code == 201
     counts = {"easy": 1, "medium": 1, "hard": 1, level: 6}
     assessment_id = await create_assessment(manager, [bank], frozen.now, counts=counts)
@@ -160,8 +166,7 @@ async def test_all_eight_difficulty_combinations_serve_exact_counts(manager, sig
     assessment_id = await create_assessment(manager, [bank], frozen.now, **overrides)
     await publish(manager, assessment_id)
     attempt = await _begin(manager, student_api, assessment_id)
-    served = Counter(row[0] for row in sql("SELECT difficulty FROM assessment_attempt_questions WHERE attempt_id = %s",
-                                           (attempt["attempt_id"],)))
+    served = Counter(row[0] for row in sql("SELECT difficulty FROM assessment_attempt_questions WHERE attempt_id = %s", (attempt["attempt_id"],)))
     if expected is None:
         assert sum(served.values()) == 7
     else:
@@ -175,12 +180,16 @@ async def test_no_duplicates_across_100_randomized_attempts_and_two_banks(manage
     students = []
     for n in range(100):
         student_id = str(uuid.uuid4())
-        sql("""INSERT INTO users (id, member_id, name, password_hash, role, role_key, status, created_at, updated_at)
-               VALUES (%s, %s, %s, 'x', 'student', 'student', 'active', NOW(), NOW())""", (student_id, f"RND-{n:03d}", f"R {n}"))
+        sql(
+            """INSERT INTO users (id, member_id, name, password_hash, role, role_key, status, created_at, updated_at)
+               VALUES (%s, %s, %s, 'x', 'student', 'student', 'active', NOW(), NOW())""",
+            (student_id, f"RND-{n:03d}", f"R {n}"),
+        )
         sql("INSERT INTO student_profiles (user_id, department, academic_year) VALUES (%s, 'AI&DS', 2)", (student_id,))
         students.append({"id": student_id})
-    assessment_id = await create_assessment(manager, [bank_a, bank_b], frozen.now, counts={"easy": 10, "medium": 10, "hard": 10},
-                                            randomize_questions=True, randomize_options=True)
+    assessment_id = await create_assessment(
+        manager, [bank_a, bank_b], frozen.now, counts={"easy": 10, "medium": 10, "hard": 10}, randomize_questions=True, randomize_options=True
+    )
     await publish(manager, assessment_id)
     secret = sql("SELECT access_code_secret FROM assessments WHERE id = %s", (assessment_id,), fetch="one")[0]
     code = access_codes.current(secret, clock.now())["code"]
@@ -205,8 +214,9 @@ async def test_no_duplicates_across_100_randomized_attempts_and_two_banks(manage
 async def test_fixed_mode_same_set_with_shuffled_options_and_consistent_keys(manager, signed_in, frozen, sql):
     one_api, _ = await signed_in("student")
     two_api, _ = await signed_in("student")
-    _, assessment_id = await _setup(manager, frozen, selection_mode="fixed", randomize_options=True, randomize_questions=True,
-                                    counts={"easy": 6, "medium": 6, "hard": 6})
+    _, assessment_id = await _setup(
+        manager, frozen, selection_mode="fixed", randomize_options=True, randomize_questions=True, counts={"easy": 6, "medium": 6, "hard": 6}
+    )
     first = await _begin(manager, one_api, assessment_id)
     second = await _begin(manager, two_api, assessment_id)
     assert {q["id"] for q in first["questions"]} == {q["id"] for q in second["questions"]}
@@ -222,11 +232,13 @@ async def test_fixed_mode_same_set_with_shuffled_options_and_consistent_keys(man
 
 # ---------------------------------------------------------------- deadlines
 
+
 async def test_deadline_is_min_of_duration_and_closing_time(manager, signed_in, frozen):
     student_api, _ = await signed_in("student")
     now = frozen.now
-    _, assessment_id = await _setup(manager, frozen, duration_minutes=30, opens_at=(now - timedelta(minutes=5)).isoformat(),
-                                    closes_at=(now + timedelta(minutes=10)).isoformat())
+    _, assessment_id = await _setup(
+        manager, frozen, duration_minutes=30, opens_at=(now - timedelta(minutes=5)).isoformat(), closes_at=(now + timedelta(minutes=10)).isoformat()
+    )
     detail = (await student_api.get(f"/api/v1/student/assessments/{assessment_id}")).json()
     assert detail["deadline_if_started_now"] == (now + timedelta(minutes=10)).isoformat()
     attempt = await _begin(manager, student_api, assessment_id)
@@ -237,8 +249,9 @@ async def test_deadline_is_min_of_duration_and_closing_time(manager, signed_in, 
 async def test_not_open_yet_and_closed(manager, signed_in, frozen):
     student_api, _ = await signed_in("student")
     now = frozen.now
-    _, assessment_id = await _setup(manager, frozen, opens_at=(now + timedelta(minutes=5)).isoformat(),
-                                    closes_at=(now + timedelta(minutes=50)).isoformat())
+    _, assessment_id = await _setup(
+        manager, frozen, opens_at=(now + timedelta(minutes=5)).isoformat(), closes_at=(now + timedelta(minutes=50)).isoformat()
+    )
     early = await start(student_api, assessment_id, await code_of(manager, assessment_id))
     assert early.status_code == 409 and early.json()["code"] == "NOT_OPEN"
     frozen.advance(3600)
@@ -254,21 +267,20 @@ async def test_autosave_after_deadline_rejected_and_saved_answers_graded(manager
     attempt_id = attempt["attempt_id"]
     q1, q2 = (q["id"] for q in attempt["questions"])
     right, _ = _key(sql, attempt_id, q1)
-    saved = await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{q1}",
-                                  json={"response": {"option_id": right}, "client_seq": 1})
+    saved = await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{q1}", json={"response": {"option_id": right}, "client_seq": 1})
     assert saved.status_code == 200 and saved.json()["seq"] == 1 and saved.json()["saved_at"]
     frozen.advance(10 * 60)  # exactly at the deadline
     right2, _ = _key(sql, attempt_id, q2)
-    late = await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{q2}",
-                                 json={"response": {"option_id": right2}, "client_seq": 2})
+    late = await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{q2}", json={"response": {"option_id": right2}, "client_seq": 2})
     assert late.status_code == 409 and late.json()["code"] == "DEADLINE_PASSED"
     status, reason, obtained, submitted_at, expires_at = sql(
         "SELECT status, submission_reason, obtained_marks, submitted_at, expires_at FROM assessment_attempts WHERE id = %s",
-        (attempt_id,), fetch="one")
+        (attempt_id,),
+        fetch="one",
+    )
     assert (status, reason, obtained) == ("submitted", "expired", 1) and submitted_at == expires_at
     assert sql("SELECT count(*) FROM assessment_answers WHERE attempt_id = %s", (attempt_id,), fetch="one")[0] == 1
-    after = await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{q2}",
-                                  json={"response": {"option_id": right2}, "client_seq": 3})
+    after = await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{q2}", json={"response": {"option_id": right2}, "client_seq": 3})
     assert after.status_code == 409 and after.json()["code"] == "ATTEMPT_SUBMITTED"
 
 
@@ -281,8 +293,9 @@ async def test_expiry_job_finalizes_with_saved_answers(manager, signed_in, froze
     right0, _ = _key(sql, attempt_id, questions[0])
     _, wrong1 = _key(sql, attempt_id, questions[1])
     for seq, (question_id, option) in enumerate([(questions[0], right0), (questions[1], wrong1)], start=1):
-        await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{question_id}",
-                              json={"response": {"option_id": option}, "client_seq": seq})
+        await student_api.put(
+            f"/api/v1/student/attempts/{attempt_id}/answers/{question_id}", json={"response": {"option_id": option}, "client_seq": seq}
+        )
     async with SessionFactory() as db:
         assert await jobs.expire_attempts(db) == {"finalized": 0}  # not due yet
     frozen.advance(5 * 60 + 1)
@@ -291,7 +304,10 @@ async def test_expiry_job_finalizes_with_saved_answers(manager, signed_in, froze
         await db.commit()
     status, reason, obtained, maximum, completed = sql(
         """SELECT status, submission_reason, obtained_marks, max_marks, evaluation_completed_at IS NOT NULL
-           FROM assessment_attempts WHERE id = %s""", (attempt_id,), fetch="one")
+           FROM assessment_attempts WHERE id = %s""",
+        (attempt_id,),
+        fetch="one",
+    )
     assert (status, reason, obtained, maximum, completed) == ("submitted", "expired", 1, 3, True)
     graded = dict(sql("SELECT question_id, is_correct FROM assessment_attempt_questions WHERE attempt_id = %s", (attempt_id,)))
     assert graded == {questions[0]: True, questions[1]: False, questions[2]: False}
@@ -310,6 +326,7 @@ async def test_lazy_finalization_on_access(manager, signed_in, frozen, sql):
 
 # --------------------------------------------------------------- submitting
 
+
 async def test_concurrent_duplicate_submits_produce_one_final_result(manager, signed_in, frozen, sql):
     student_api, _ = await signed_in("student")
     _, assessment_id = await _setup(manager, frozen)
@@ -317,18 +334,22 @@ async def test_concurrent_duplicate_submits_produce_one_final_result(manager, si
     attempt_id = attempt["attempt_id"]
     question = attempt["questions"][0]
     right, _ = _key(sql, attempt_id, question["id"])
-    await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{question['id']}",
-                          json={"response": {"option_id": right}, "client_seq": 1})
-    responses = await asyncio.gather(*[
-        student_api.post(f"/api/v1/student/attempts/{attempt_id}/submit", headers={"Idempotency-Key": f"k-{n % 2}"})
-        for n in range(6)])
+    await student_api.put(f"/api/v1/student/attempts/{attempt_id}/answers/{question['id']}", json={"response": {"option_id": right}, "client_seq": 1})
+    responses = await asyncio.gather(
+        *[student_api.post(f"/api/v1/student/attempts/{attempt_id}/submit", headers={"Idempotency-Key": f"k-{n % 2}"}) for n in range(6)]
+    )
     assert all(r.status_code == 200 for r in responses), [r.text for r in responses]
     bodies = [r.json() for r in responses]
     assert all(body == bodies[0] for body in bodies) and bodies[0]["status"] == "submitted"
-    assert sql("SELECT count(*) FROM activity_logs WHERE action = 'assessment.attempt_submitted' AND entity_id = %s",
-               (attempt_id,), fetch="one")[0] == 1
-    obtained, history = sql("""SELECT obtained_marks, (SELECT count(*) FROM assessment_evaluation_history WHERE attempt_id = t.id)
-                               FROM assessment_attempts t WHERE id = %s""", (attempt_id,), fetch="one")
+    assert (
+        sql("SELECT count(*) FROM activity_logs WHERE action = 'assessment.attempt_submitted' AND entity_id = %s", (attempt_id,), fetch="one")[0] == 1
+    )
+    obtained, history = sql(
+        """SELECT obtained_marks, (SELECT count(*) FROM assessment_evaluation_history WHERE attempt_id = t.id)
+                               FROM assessment_attempts t WHERE id = %s""",
+        (attempt_id,),
+        fetch="one",
+    )
     assert obtained == 1 and history == 0
     again = await student_api.post(f"/api/v1/student/attempts/{attempt_id}/submit")
     assert again.json() == bodies[0]
@@ -346,17 +367,20 @@ async def test_stale_client_seq_ignored_and_retry_acknowledged(manager, signed_i
     assert stale.status_code == 200 and stale.json()["stale"] is True and stale.json()["saved"] is False
     retry = await student_api.put(url, json={"response": {"option_id": question["options"][1]["id"]}, "client_seq": 5})
     assert retry.json() == {**newer.json(), "saved": True, "stale": False}
-    stored = sql("SELECT response, client_seq, server_seq, flagged_for_review FROM assessment_answers WHERE attempt_id = %s",
-                 (attempt_id,), fetch="one")
+    stored = sql(
+        "SELECT response, client_seq, server_seq, flagged_for_review FROM assessment_answers WHERE attempt_id = %s", (attempt_id,), fetch="one"
+    )
     assert stored == ({"option_id": question["options"][1]["id"]}, 5, 1, 1)
     # Concurrent saves: the highest client_seq always wins, server seq strictly increases.
     other = attempt["questions"][1]
     other_url = f"/api/v1/student/attempts/{attempt_id}/answers/{other['id']}"
-    results = await asyncio.gather(*[student_api.put(other_url, json={"response": {"option_id": other["options"][n % 4]["id"]},
-                                                                      "client_seq": 10 + n}) for n in range(8)])
+    results = await asyncio.gather(
+        *[student_api.put(other_url, json={"response": {"option_id": other["options"][n % 4]["id"]}, "client_seq": 10 + n}) for n in range(8)]
+    )
     assert all(r.status_code == 200 for r in results)
-    final = sql("SELECT response, client_seq FROM assessment_answers WHERE attempt_id = %s AND question_id = %s",
-                (attempt_id, other["id"]), fetch="one")
+    final = sql(
+        "SELECT response, client_seq FROM assessment_answers WHERE attempt_id = %s AND question_id = %s", (attempt_id, other["id"]), fetch="one"
+    )
     assert final == ({"option_id": other["options"][7 % 4]["id"]}, 17)
     view = (await student_api.get(f"/api/v1/student/attempts/{attempt_id}")).json()
     assert view["answers"][question["id"]]["flagged"] is True
@@ -370,8 +394,7 @@ async def test_invalid_responses_rejected(manager, signed_in, frozen):
     bad = await student_api.put(url, json={"response": {"option_id": "not-an-option"}, "client_seq": 1})
     assert bad.status_code == 422 and bad.json()["code"] == "INVALID_RESPONSE"
     assert (await student_api.put(url, json={"response": {"text": "x"}, "client_seq": 1})).status_code == 422
-    missing = await student_api.put(f"/api/v1/student/attempts/{attempt['attempt_id']}/answers/nope",
-                                    json={"response": None, "client_seq": 1})
+    missing = await student_api.put(f"/api/v1/student/attempts/{attempt['attempt_id']}/answers/nope", json={"response": None, "client_seq": 1})
     assert missing.status_code == 404
     other_api, _ = await signed_in("student")
     assert (await other_api.get(f"/api/v1/student/attempts/{attempt['attempt_id']}")).status_code == 404
@@ -380,22 +403,28 @@ async def test_invalid_responses_rejected(manager, signed_in, frozen):
 
 # ----------------------------------------------------------------- snapshots
 
+
 async def test_snapshot_unchanged_after_bank_edit(manager, signed_in, frozen, sql, db_url):
     student_api, _ = await signed_in("student")
-    bank, assessment_id = await _setup(manager, frozen, selection_mode="fixed", counts={"easy": 1, "medium": 0, "hard": 0},
-                                       bank_rows=mcq_rows(1, "easy"))
+    bank, assessment_id = await _setup(
+        manager, frozen, selection_mode="fixed", counts={"easy": 1, "medium": 0, "hard": 0}, bank_rows=mcq_rows(1, "easy")
+    )
     attempt = await _begin(manager, student_api, assessment_id)
     attempt_id = attempt["attempt_id"]
-    before, version_id, bank_question_id = sql("""SELECT snapshot_json, version_id, bank_question_id
-                                                  FROM assessment_attempt_questions WHERE attempt_id = %s""", (attempt_id,), fetch="one")
-    edited = await manager.put(f"/api/v1/admin/question-banks/{bank}/questions/{bank_question_id}", json={
-        "type": "mcq_single", "difficulty": "easy", "prompt": "Completely rewritten?", "options": ["w", "x", "y", "z"],
-        "correct_options": [3]})
+    before, version_id, bank_question_id = sql(
+        """SELECT snapshot_json, version_id, bank_question_id
+                                                  FROM assessment_attempt_questions WHERE attempt_id = %s""",
+        (attempt_id,),
+        fetch="one",
+    )
+    edited = await manager.put(
+        f"/api/v1/admin/question-banks/{bank}/questions/{bank_question_id}",
+        json={"type": "mcq_single", "difficulty": "easy", "prompt": "Completely rewritten?", "options": ["w", "x", "y", "z"], "correct_options": [3]},
+    )
     assert edited.status_code == 200 and edited.json()["version"] == 2 and edited.json()["status"] == "draft"
     after = sql("SELECT snapshot_json FROM assessment_attempt_questions WHERE attempt_id = %s", (attempt_id,), fetch="one")[0]
     assert after == before and after["prompt"] != "Completely rewritten?"
-    versions = sql("SELECT id, version, snapshot FROM assessment_question_versions WHERE question_id = %s ORDER BY version",
-                   (bank_question_id,))
+    versions = sql("SELECT id, version, snapshot FROM assessment_question_versions WHERE question_id = %s ORDER BY version", (bank_question_id,))
     assert [v[1] for v in versions] == [1, 2] and versions[0][0] == version_id
     assert versions[0][2]["prompt"] == before["prompt"]
     view = (await student_api.get(f"/api/v1/student/attempts/{attempt_id}")).json()
@@ -416,14 +445,24 @@ async def test_student_payload_never_contains_keys_for_any_type(manager, signed_
     student_api, _ = await signed_in("student")
     bank = await create_bank(manager)
     questions = [
-        {"type": "mcq_multi", "difficulty": "easy", "prompt": "Pick primes", "options": ["2", "3", "4", "6"], "correct_options": [0, 1],
-         "explanation": "SECRET-EXPLANATION"},
+        {
+            "type": "mcq_multi",
+            "difficulty": "easy",
+            "prompt": "Pick primes",
+            "options": ["2", "3", "4", "6"],
+            "correct_options": [0, 1],
+            "explanation": "SECRET-EXPLANATION",
+        },
         {"type": "true_false", "difficulty": "easy", "prompt": "Sky is blue", "correct_options": [0], "explanation": "SECRET-EXPLANATION"},
         {"type": "short_answer", "difficulty": "easy", "prompt": "Capital of France", "accepted_answers": ["SECRET-PARIS"]},
         {"type": "descriptive", "difficulty": "easy", "prompt": "Explain overfitting", "rubric": "SECRET-RUBRIC"},
-        {"type": "coding", "difficulty": "easy", "prompt": "Reverse a string", "rubric": "SECRET-RUBRIC",
-         "coding": {"input_format": "s", "output_format": "reversed", "constraints": "|s| <= 100",
-                    "samples": [{"input": "abc", "output": "cba"}]}},
+        {
+            "type": "coding",
+            "difficulty": "easy",
+            "prompt": "Reverse a string",
+            "rubric": "SECRET-RUBRIC",
+            "coding": {"input_format": "s", "output_format": "reversed", "constraints": "|s| <= 100", "samples": [{"input": "abc", "output": "cba"}]},
+        },
     ]
     ids = []
     for body in questions:
@@ -435,8 +474,7 @@ async def test_student_payload_never_contains_keys_for_any_type(manager, signed_
     await publish(manager, assessment_id)
     attempt = await _begin(manager, student_api, assessment_id)
     text = json.dumps(attempt)
-    for secret in ("SECRET-EXPLANATION", "SECRET-PARIS", "SECRET-RUBRIC", "correct_option_ids", "accepted_answers", "rubric",
-                   "explanation", "marks"):
+    for secret in ("SECRET-EXPLANATION", "SECRET-PARIS", "SECRET-RUBRIC", "correct_option_ids", "accepted_answers", "rubric", "explanation", "marks"):
         assert secret not in text
     coding = next(q for q in attempt["questions"] if q["type"] == "coding")
     assert coding["coding"]["samples"] == [{"input": "abc", "output": "cba"}]
@@ -444,14 +482,16 @@ async def test_student_payload_never_contains_keys_for_any_type(manager, signed_
 
 # ----------------------------------------------------------- integrity events
 
+
 async def test_integrity_events_logged_rate_limited_and_never_submit(manager, signed_in, frozen, sql, monkeypatch):
     monkeypatch.setattr(attempts, "EVENT_LIMIT", 5)
     student_api, _ = await signed_in("student")
     _, assessment_id = await _setup(manager, frozen)
     attempt = await _begin(manager, student_api, assessment_id)
     url = f"/api/v1/student/attempts/{attempt['attempt_id']}/events"
-    recorded = await student_api.post(url, json={"events": [{"type": "tab_switch"}, {"type": "fullscreen_exit"},
-                                                            {"type": "tab_switch", "detail": {"hidden_ms": 1200}}]})
+    recorded = await student_api.post(
+        url, json={"events": [{"type": "tab_switch"}, {"type": "fullscreen_exit"}, {"type": "tab_switch", "detail": {"hidden_ms": 1200}}]}
+    )
     assert recorded.json() == {"recorded": 3, "attempt_status": "in_progress"}
     assert (await student_api.post(url, json={"events": [{"type": "launch_missiles"}]})).status_code == 422
     for _ in range(4):
@@ -473,15 +513,16 @@ async def test_live_monitoring_statuses(manager, signed_in, frozen):
     active = await _begin(manager, active_api, assessment_id)
     done = await _begin(manager, done_api, assessment_id)
     question = active["questions"][0]
-    await active_api.put(f"/api/v1/student/attempts/{active['attempt_id']}/answers/{question['id']}",
-                         json={"response": {"option_id": question["options"][0]["id"]}, "client_seq": 1})
+    await active_api.put(
+        f"/api/v1/student/attempts/{active['attempt_id']}/answers/{question['id']}",
+        json={"response": {"option_id": question["options"][0]["id"]}, "client_seq": 1},
+    )
     await done_api.post(f"/api/v1/student/attempts/{done['attempt_id']}/submit")
     frozen.advance(60)
     monitor = (await manager.get(f"/api/v1/admin/assessments/{assessment_id}/monitor")).json()
     statuses = {row["student"]["name"]: (row["status"], row["answered"]) for row in monitor["students"]}
     assert statuses == {"A idle": ("not_started", 0), "B active": ("in_progress", 1), "C done": ("submitted", 0)}
-    assert monitor["summary"] == {"not_started": 1, "in_progress": 1, "submitted": 1, "expired": 0, "eligible": 3, "started": 2,
-                                  "active": 1}
+    assert monitor["summary"] == {"not_started": 1, "in_progress": 1, "submitted": 1, "expired": 0, "eligible": 3, "started": 2, "active": 1}
     by_name = {row["student"]["name"]: row for row in monitor["students"]}
     assert by_name["B active"]["time_remaining_seconds"] == 29 * 60 and by_name["B active"]["last_save_at"]
     assert idle["id"] in {row["student"]["id"] for row in monitor["students"]}
@@ -495,8 +536,10 @@ async def test_close_finalizes_in_progress_attempts(manager, signed_in, frozen, 
     attempt = await _begin(manager, student_api, assessment_id)
     closed = await manager.post(f"/api/v1/admin/assessments/{assessment_id}/close")
     assert closed.status_code == 200 and closed.json()["finalized_attempts"] == 1
-    assert sql("SELECT status, submission_reason FROM assessment_attempts WHERE id = %s", (attempt["attempt_id"],),
-               fetch="one") == ("submitted", "closed_by_admin")
+    assert sql("SELECT status, submission_reason FROM assessment_attempts WHERE id = %s", (attempt["attempt_id"],), fetch="one") == (
+        "submitted",
+        "closed_by_admin",
+    )
     assert (await start(student_api, assessment_id, secrets.token_hex(3))).status_code in (404, 409)
 
 
@@ -509,21 +552,23 @@ async def test_monitor_counts_autosave_time_and_recent_events(manager, signed_in
     late = await _begin(manager, late_api, assessment_id)
     frozen.advance(30)
     question = busy["questions"][0]
-    saved = await busy_api.put(f"/api/v1/student/attempts/{busy['attempt_id']}/answers/{question['id']}",
-                               json={"response": {"option_id": question["options"][0]["id"]}, "client_seq": 1})
+    saved = await busy_api.put(
+        f"/api/v1/student/attempts/{busy['attempt_id']}/answers/{question['id']}",
+        json={"response": {"option_id": question["options"][0]["id"]}, "client_seq": 1},
+    )
     acknowledged_at = saved.json()["saved_at"]
     for kind in ("tab_switch", "fullscreen_exit", "copy", "paste", "window_blur", "window_focus", "tab_switch"):
         frozen.advance(1)
-        posted = await busy_api.post(f"/api/v1/student/attempts/{busy['attempt_id']}/events",
-                                     json={"events": [{"type": kind}]})
+        posted = await busy_api.post(f"/api/v1/student/attempts/{busy['attempt_id']}/events", json={"events": [{"type": kind}]})
         assert posted.status_code == 200, posted.text
-    stale = await busy_api.put(f"/api/v1/student/attempts/{busy['attempt_id']}/answers/{question['id']}",
-                               json={"response": {"option_id": question["options"][1]["id"]}, "client_seq": 1})
+    stale = await busy_api.put(
+        f"/api/v1/student/attempts/{busy['attempt_id']}/answers/{question['id']}",
+        json={"response": {"option_id": question["options"][1]["id"]}, "client_seq": 1},
+    )
     assert stale.json()["saved"] is True and stale.json()["saved_at"] == acknowledged_at
     frozen.advance(11 * 60)
     monitor = (await manager.get(f"/api/v1/admin/assessments/{assessment_id}/monitor")).json()
-    assert monitor["summary"] == {"not_started": 1, "in_progress": 0, "submitted": 0, "expired": 2, "eligible": 3, "started": 2,
-                                  "active": 0}
+    assert monitor["summary"] == {"not_started": 1, "in_progress": 0, "submitted": 0, "expired": 2, "eligible": 3, "started": 2, "active": 0}
     by_name = {row["student"]["name"]: row for row in monitor["students"]}
     assert by_name["A idle"]["status"] == "not_started" and by_name["A idle"]["recent_events"] == []
     assert by_name["A idle"]["last_autosave_at"] is None

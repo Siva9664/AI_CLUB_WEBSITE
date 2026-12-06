@@ -15,8 +15,19 @@ PREFIX = "/student/attempts"
 TAGS = ["assessments-student"]
 router = APIRouter()
 
-EventType = Literal["tab_switch", "fullscreen_exit", "visibility_hidden", "visibility_visible", "window_blur", "window_focus",
-                    "copy", "paste", "context_menu", "network_offline", "network_online"]
+EventType = Literal[
+    "tab_switch",
+    "fullscreen_exit",
+    "visibility_hidden",
+    "visibility_visible",
+    "window_blur",
+    "window_focus",
+    "copy",
+    "paste",
+    "context_menu",
+    "network_offline",
+    "network_online",
+]
 
 
 class AnswerIn(BaseModel):
@@ -51,20 +62,24 @@ async def get_attempt(attempt_id: str, user: dict = Depends(require_student), db
 
 
 @router.put("/{attempt_id}/answers/{question_id}")
-async def save_answer(attempt_id: str, question_id: str, body: AnswerIn, user: dict = Depends(require_student),
-                      db: AsyncSession = Depends(get_session)) -> dict:
+async def save_answer(
+    attempt_id: str, question_id: str, body: AnswerIn, user: dict = Depends(require_student), db: AsyncSession = Depends(get_session)
+) -> dict:
     return await attempts.save_answer(db, attempt_id, user["id"], question_id, body.response, body.flagged, body.client_seq)
 
 
 @router.post("/{attempt_id}/events")
-async def record_events(attempt_id: str, body: EventsIn, user: dict = Depends(require_student),
-                        db: AsyncSession = Depends(get_session)) -> dict:
+async def record_events(attempt_id: str, body: EventsIn, user: dict = Depends(require_student), db: AsyncSession = Depends(get_session)) -> dict:
     return await attempts.record_events(db, attempt_id, user["id"], [event.model_dump() for event in body.events])
 
 
 @router.post("/{attempt_id}/submit")
-async def submit(attempt_id: str, user: dict = Depends(require_student), db: AsyncSession = Depends(get_session),
-                 idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=200)) -> dict:
+async def submit(
+    attempt_id: str,
+    user: dict = Depends(require_student),
+    db: AsyncSession = Depends(get_session),
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=200),
+) -> dict:
     return await attempts.submit(db, attempt_id, user["id"], idempotency_key)
 
 

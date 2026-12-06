@@ -33,9 +33,7 @@ async def review(attempt_id: str, _user: dict = Depends(review_perm), db: AsyncS
 
 
 @router.patch("/{attempt_id}/questions/{question_id}/grade")
-async def grade(attempt_id: str, question_id: str, body: GradeIn, user: dict = Depends(grade_perm),
-                db: AsyncSession = Depends(get_session)) -> dict:
-    outcome = await grading.grade_manually(db, attempt_id, question_id, body.marks, body.feedback, body.reason, user["id"],
-                                           body.expected_version)
+async def grade(attempt_id: str, question_id: str, body: GradeIn, user: dict = Depends(grade_perm), db: AsyncSession = Depends(get_session)) -> dict:
+    outcome = await grading.grade_manually(db, attempt_id, question_id, body.marks, body.feedback, body.reason, user["id"], body.expected_version)
     await db.commit()
     return outcome

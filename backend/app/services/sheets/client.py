@@ -37,8 +37,7 @@ def service_account_token_provider(key_file: str, transport: httpx.AsyncBaseTran
         encoded = jwt.encode(signer, claims)
         assertion = encoded.decode() if isinstance(encoded, bytes) else encoded
         async with httpx.AsyncClient(timeout=TIMEOUT, transport=transport) as http:
-            response = await http.post(info["token_uri"], data={
-                "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion})
+            response = await http.post(info["token_uri"], data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": assertion})
         if response.status_code != 200:
             raise SheetsError(f"Google token endpoint returned {response.status_code}")
         body = response.json()
@@ -53,8 +52,13 @@ def a1(worksheet: str, cells: str) -> str:
 
 
 class SheetsClient:
-    def __init__(self, spreadsheet_id: str, token: TokenProvider, transport: httpx.AsyncBaseTransport | None = None,
-                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
+    def __init__(
+        self,
+        spreadsheet_id: str,
+        token: TokenProvider,
+        transport: httpx.AsyncBaseTransport | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ):
         self.spreadsheet_id = spreadsheet_id
         self._token = token
         self._transport = transport
@@ -80,7 +84,7 @@ class SheetsClient:
             except httpx.TransportError as error:
                 last = f"Sheets API unreachable ({type(error).__name__})"
             if attempt < MAX_ATTEMPTS - 1:
-                await self._sleep(2 ** attempt)
+                await self._sleep(2**attempt)
         raise SheetsError(last)
 
     async def clear(self, worksheet: str) -> None:
@@ -88,8 +92,7 @@ class SheetsClient:
 
     async def write(self, worksheet: str, start_row: int, values: list[list[str]]) -> None:
         end = start_row + len(values) - 1
-        body = {"valueInputOption": "RAW",
-                "data": [{"range": a1(worksheet, f"A{start_row}:Z{end}"), "majorDimension": "ROWS", "values": values}]}
+        body = {"valueInputOption": "RAW", "data": [{"range": a1(worksheet, f"A{start_row}:Z{end}"), "majorDimension": "ROWS", "values": values}]}
         await self._call("POST", "/values:batchUpdate", json=body)
 
     async def write_rows(self, worksheet: str, rows: list[tuple[int, list[str]]]) -> None:
@@ -97,6 +100,7 @@ class SheetsClient:
         await self._call("POST", "/values:batchUpdate", json={"valueInputOption": "RAW", "data": data})
 
     async def read(self, worksheet: str) -> list[list[str]]:
-        body = await self._call("GET", f"/values/{quote(a1(worksheet, 'A:Z'), safe='')}",
-                                params={"majorDimension": "ROWS", "valueRenderOption": "UNFORMATTED_VALUE"})
+        body = await self._call(
+            "GET", f"/values/{quote(a1(worksheet, 'A:Z'), safe='')}", params={"majorDimension": "ROWS", "valueRenderOption": "UNFORMATTED_VALUE"}
+        )
         return [[str(cell) for cell in row] for row in body.get("values", [])]

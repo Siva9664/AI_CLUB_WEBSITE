@@ -110,15 +110,17 @@ def bad_request(message: str, code: str = "INVALID_REQUEST") -> HTTPException:
 
 # --- visibility SQL fragments -------------------------------------------------
 
+
 def live(alias: str) -> str:
     """Published (or scheduled and due) rows of the CMS tables."""
-    return (f"({alias}.status IN ('published','scheduled') AND {alias}.published_at IS NOT NULL "
-            f"AND {alias}.published_at <= NOW())")
+    return f"({alias}.status IN ('published','scheduled') AND {alias}.published_at IS NOT NULL AND {alias}.published_at <= NOW())"
 
 
 def _gallery_window(alias: str) -> str:
-    return (f"{alias}.status IN ('published','scheduled') AND ({alias}.published_at IS NULL OR {alias}.published_at <= NOW()) "
-            f"AND ({alias}.expires_at IS NULL OR {alias}.expires_at > NOW())")
+    return (
+        f"{alias}.status IN ('published','scheduled') AND ({alias}.published_at IS NULL OR {alias}.published_at <= NOW()) "
+        f"AND ({alias}.expires_at IS NULL OR {alias}.expires_at > NOW())"
+    )
 
 
 def album_visible(alias: str, audience: str) -> str:
@@ -129,8 +131,7 @@ def album_visible(alias: str, audience: str) -> str:
 def gallery_item_visible(item: str, album: str, audience: str) -> str:
     """Legacy-compatible gallery visibility: the item and (if any) its album must both be visible."""
     vis = "('PUBLIC','BOTH')" if audience == "public" else "('BOTH','STUDENTS_ONLY')"
-    return (f"({_gallery_window(item)} AND {item}.visibility IN {vis} "
-            f"AND ({album}.id IS NULL OR {album_visible(album, audience)}))")
+    return f"({_gallery_window(item)} AND {item}.visibility IN {vis} AND ({album}.id IS NULL OR {album_visible(album, audience)}))"
 
 
 def achievement_public(alias: str) -> str:
@@ -140,5 +141,7 @@ def achievement_public(alias: str) -> str:
 
 def achievement_student(alias: str, user_param: str = ":user_id") -> str:
     linked = f"EXISTS (SELECT 1 FROM achievement_students own WHERE own.achievement_id = {alias}.id AND own.student_id = {user_param})"
-    return (f"({alias}.status = 'published' AND ({alias}.visibility = 'STUDENTS_ONLY' "
-            f"OR ({alias}.visibility IN ('PUBLIC','BOTH') AND {alias}.is_public = TRUE) OR {linked}))")
+    return (
+        f"({alias}.status = 'published' AND ({alias}.visibility = 'STUDENTS_ONLY' "
+        f"OR ({alias}.visibility IN ('PUBLIC','BOTH') AND {alias}.is_public = TRUE) OR {linked}))"
+    )

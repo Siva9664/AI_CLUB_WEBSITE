@@ -10,10 +10,14 @@ PASSWORD = "Strong-Bootstrap-2026"
 
 
 async def test_creates_the_first_super_admin_who_can_sign_in(client, sql):
-    user_id = await cli.create_super_admin(member_id="ADMIN-01", email="Club.Admin@Example.test", name="Club Administrator",
-                                           password=PASSWORD, additional=False)
-    row = sql("SELECT member_id, email, role, role_key, status, permissions, must_change_password, password_hash FROM users WHERE id = %s",
-              (user_id,), fetch="one")
+    user_id = await cli.create_super_admin(
+        member_id="ADMIN-01", email="Club.Admin@Example.test", name="Club Administrator", password=PASSWORD, additional=False
+    )
+    row = sql(
+        "SELECT member_id, email, role, role_key, status, permissions, must_change_password, password_hash FROM users WHERE id = %s",
+        (user_id,),
+        fetch="one",
+    )
     member_id, email, role, role_key, status, permissions, must_change, password_hash = row
     assert member_id == "ADMIN-01" and email == "club.admin@example.test"
     assert (role, role_key, status) == ("admin", "super_admin", "active")

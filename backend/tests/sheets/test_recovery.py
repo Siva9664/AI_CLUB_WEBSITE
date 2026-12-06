@@ -15,13 +15,23 @@ HEADER = export.COLUMNS
 
 
 def _current(sql) -> list[dict[str, str]]:
-    return [{k: export._cell(v) for k, v in zip(HEADER, row[:len(HEADER)], strict=True)} for row in sql(export.EXPORT_SQL)]
+    return [{k: export._cell(v) for k, v in zip(HEADER, row[: len(HEADER)], strict=True)} for row in sql(export.EXPORT_SQL)]
 
 
 def _row(**fields) -> dict[str, str]:
     base = {c: "" for c in HEADER}
-    base.update({"user_id": str(uuid.uuid4()), "role": "student", "status": "active", "department": "AI&DS",
-                 "academic_year": "2", "batch": "2024-2028", "section": "A"}, **fields)
+    base.update(
+        {
+            "user_id": str(uuid.uuid4()),
+            "role": "student",
+            "status": "active",
+            "department": "AI&DS",
+            "academic_year": "2",
+            "batch": "2024-2028",
+            "section": "A",
+        },
+        **fields,
+    )
     return base
 
 
@@ -50,22 +60,22 @@ async def test_preview_classifies_every_action(signed_in, make_user, sql):
     existing = {r["member_id"]: r for r in _current(sql)}
     dup = str(uuid.uuid4())
     rows = [
-        _row(member_id="STU-NEW", name="New Person", email="new@example.test"),                       # 2 create
-        {**existing["STU-A"], "name": "Asha Renamed", "batch": "2025-2029"},                          # 3 update
-        existing["STU-B"],                                                                            # 4 unchanged
-        _row(member_id="STU-X1", name="Mail clash", email="B@Example.test"),                          # 5 email used by another user
-        _row(member_id="STU-DUP", name="Dup one", email="d1@example.test"),                           # 6 in-file duplicate
-        _row(member_id="stu-dup", name="Dup two", email="d2@example.test"),                           # 7 in-file duplicate
-        _row(member_id="STU-A", name="Steals member id"),                                             # 8 member id of another user
-        _row(user_id="not-a-uuid", member_id="STU-BAD1", name="x"),                                   # 9 invalid
-        _row(member_id="STU-BAD2", name="Super", role="super_admin", email="s@example.test"),         # 10 invalid
-        _row(member_id="STU-BAD3", name="Bad status", status="deleted"),                              # 11 invalid
-        _row(member_id="STU-BAD4", name="Bad email", email="nope"),                                   # 12 invalid
-        _row(member_id="STU-BAD5", name=""),                                                          # 13 invalid
-        _row(user_id=dup, member_id="STU-SAME", name="Same id twice"),                                # 14 conflict (user_id twice)
-        _row(user_id=dup, member_id="STU-SAME2", name="Same id twice"),                               # 15 conflict
-        _row(member_id="STU-REG", name="Reg clash", register_number="REG-1234"),                      # 16 create
-        _row(member_id="STU-REG2", name="Reg clash 2", register_number="reg-1234"),                   # 17 register duplicate in file
+        _row(member_id="STU-NEW", name="New Person", email="new@example.test"),  # 2 create
+        {**existing["STU-A"], "name": "Asha Renamed", "batch": "2025-2029"},  # 3 update
+        existing["STU-B"],  # 4 unchanged
+        _row(member_id="STU-X1", name="Mail clash", email="B@Example.test"),  # 5 email used by another user
+        _row(member_id="STU-DUP", name="Dup one", email="d1@example.test"),  # 6 in-file duplicate
+        _row(member_id="stu-dup", name="Dup two", email="d2@example.test"),  # 7 in-file duplicate
+        _row(member_id="STU-A", name="Steals member id"),  # 8 member id of another user
+        _row(user_id="not-a-uuid", member_id="STU-BAD1", name="x"),  # 9 invalid
+        _row(member_id="STU-BAD2", name="Super", role="super_admin", email="s@example.test"),  # 10 invalid
+        _row(member_id="STU-BAD3", name="Bad status", status="deleted"),  # 11 invalid
+        _row(member_id="STU-BAD4", name="Bad email", email="nope"),  # 12 invalid
+        _row(member_id="STU-BAD5", name=""),  # 13 invalid
+        _row(user_id=dup, member_id="STU-SAME", name="Same id twice"),  # 14 conflict (user_id twice)
+        _row(user_id=dup, member_id="STU-SAME2", name="Same id twice"),  # 15 conflict
+        _row(member_id="STU-REG", name="Reg clash", register_number="REG-1234"),  # 16 create
+        _row(member_id="STU-REG2", name="Reg clash 2", register_number="reg-1234"),  # 17 register duplicate in file
     ]
     response = await _preview(root, rows)
     assert response.status_code == 200, response.text
@@ -84,8 +94,11 @@ async def test_preview_classifies_every_action(signed_in, make_user, sql):
     assert by[16]["action"] == "conflict" and by[17]["action"] == "conflict"  # same register number twice
     assert body["summary"] == {"total": 16, "create": 1, "update": 1, "unchanged": 1, "conflict": 8, "invalid": 5}
     assert set(by[2]) == {"row", "user_id", "member_id", "name", "action", "changes", "problems"}
-    stored = sql("SELECT created_by, source, expires_at > NOW() + INTERVAL '29 minutes' FROM user_recovery_previews WHERE id = %s",
-                 (body["preview_id"],), fetch="one")
+    stored = sql(
+        "SELECT created_by, source, expires_at > NOW() + INTERVAL '29 minutes' FROM user_recovery_previews WHERE id = %s",
+        (body["preview_id"],),
+        fetch="one",
+    )
     assert stored[1] == "file" and stored[2] is True
     assert sql("SELECT COUNT(*) FROM activity_logs WHERE action = 'recovery.preview'", fetch="one")[0] == 1
 
@@ -185,8 +198,7 @@ async def test_apply_revalidates_rows_that_became_conflicts(signed_in, make_user
     a, _ = make_user("student", member_id="STU-A", name="Asha", email="a@example.test")
     existing = {r["member_id"]: r for r in _current(sql)}
     new_id = str(uuid.uuid4())
-    rows = [_row(user_id=new_id, member_id="STU-REC", name="Recovered", email="rec@example.test"),
-            {**existing["STU-A"], "name": "Asha Changed"}]
+    rows = [_row(user_id=new_id, member_id="STU-REC", name="Recovered", email="rec@example.test"), {**existing["STU-A"], "name": "Asha Changed"}]
     preview = (await _preview(root, rows)).json()
     make_user("student", member_id="STU-OTHER", email="REC@example.test")  # takes the email after the preview
     body = (await root.post(f"{BASE}/apply", json={"preview_id": preview["preview_id"], "user_ids": [new_id, a["id"]], "confirm": True})).json()
@@ -200,8 +212,7 @@ async def test_apply_is_one_transaction(signed_in, make_user, sql, monkeypatch):
     a, _ = make_user("student", member_id="STU-A", name="Asha", email="a@example.test")
     existing = {r["member_id"]: r for r in _current(sql)}
     new_id = str(uuid.uuid4())
-    rows = [_row(user_id=new_id, member_id="STU-REC", name="Recovered", email="rec@example.test"),
-            {**existing["STU-A"], "name": "Asha Changed"}]
+    rows = [_row(user_id=new_id, member_id="STU-REC", name="Recovered", email="rec@example.test"), {**existing["STU-A"], "name": "Asha Changed"}]
     preview = (await _preview(root, rows)).json()
 
     async def broken(*_args, **_kwargs):
@@ -222,10 +233,12 @@ async def test_super_admin_is_never_created_or_changed(signed_in, make_user, sql
     student, _ = make_user("student", member_id="STU-A", name="Asha", email="a@example.test")
     existing = {r["member_id"]: r for r in _current(sql)}
     new_id = str(uuid.uuid4())
-    rows = [_row(user_id=new_id, member_id="ADM-EVIL", name="Evil", email="e@example.test", role="super_admin"),
-            {**existing["STU-A"], "role": "super_admin"},
-            {**existing["STU-A"], "user_id": student["id"], "role": "administrator", "email": "a@example.test"},
-            {**next(r for r in _current(sql) if r["user_id"] == actor["id"])}]
+    rows = [
+        _row(user_id=new_id, member_id="ADM-EVIL", name="Evil", email="e@example.test", role="super_admin"),
+        {**existing["STU-A"], "role": "super_admin"},
+        {**existing["STU-A"], "user_id": student["id"], "role": "administrator", "email": "a@example.test"},
+        {**next(r for r in _current(sql) if r["user_id"] == actor["id"])},
+    ]
     preview = (await _preview(root, rows)).json()
     assert [r["action"] for r in preview["rows"]] == ["invalid", "invalid", "invalid", "invalid"]
     ids = [new_id, student["id"], actor["id"]]

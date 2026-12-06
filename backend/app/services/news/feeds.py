@@ -73,8 +73,18 @@ def extractive_summary(description: str | None, limit: int = SUMMARY_LIMIT) -> s
 def source_from_row(row: dict) -> dict:
     name = row.get("name") or row["id"]
     return {
-        "id": row["id"], "name": name, "url": row["url"], "homepage": row.get("homepage"), "access": "feed", "verified": True,
-        "custom": True, "category": row.get("category") or "AI News", "contentType": "article",
-        "intervalHours": row.get("interval_hours") or 6, "requestGapMs": 1500, "summaryMode": "feed",
-        "attribution": row.get("attribution") or f"Source: {name}", "articleHosts": None,
+        "id": row["id"],
+        "name": name,
+        "url": row["url"],
+        "homepage": row.get("homepage"),
+        "access": "feed",
+        "verified": True,
+        "custom": True,
+        "category": row.get("category") or "AI News",
+        "contentType": "article",
+        "intervalHours": row.get("interval_hours") or 6,
+        "requestGapMs": 1500,
+        "summaryMode": "feed",
+        "attribution": row.get("attribution") or f"Source: {name}",
+        "articleHosts": None,
     }

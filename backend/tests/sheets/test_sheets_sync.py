@@ -1,4 +1,3 @@
-
 from app.services.sheets import export, service
 
 BASE = "/api/v1/admin/backups/sheets"
@@ -49,8 +48,11 @@ async def test_first_sync_writes_all_rows_then_only_changes(make_user, sql, goog
 
     run = await _run("incremental")
     assert run["status"] == "succeeded" and run["rows_upserted"] == 4
-    assert run["per_sheet"] == {"students": {"written": 2, "removed": 0}, "administrators": {"written": 1, "removed": 0},
-                                "groups": {"written": 1, "removed": 0}}
+    assert run["per_sheet"] == {
+        "students": {"written": 2, "removed": 0},
+        "administrators": {"written": 1, "removed": 0},
+        "groups": {"written": 1, "removed": 0},
+    }
     ranges = {chunk["range"].split("!")[0] for call in google.calls for chunk in call["body"].get("data", [])}
     assert ranges == {"'Students'", "'Administrators'", "'Student Groups'"}
     rows = {r[1]: r for r in google.data_rows()}

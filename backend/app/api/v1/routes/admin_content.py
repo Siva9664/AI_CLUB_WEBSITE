@@ -37,6 +37,7 @@ def _private(response: Response) -> None:
 
 # --- site profile ---------------------------------------------------------
 
+
 @router.get("/site")
 async def get_site(response: Response, user: dict = Depends(site_editor), db: AsyncSession = Depends(get_session)) -> dict:
     _private(response)
@@ -85,9 +86,11 @@ async def restore_site(revision: int, user: dict = Depends(site_editor), db: Asy
 
 # --- media library --------------------------------------------------------
 
+
 @router.post("/media", status_code=201)
-async def upload_media(request: Request, file: UploadFile = File(...), user: dict = Depends(media_user),
-                       db: AsyncSession = Depends(get_session)) -> dict:
+async def upload_media(
+    request: Request, file: UploadFile = File(...), user: dict = Depends(media_user), db: AsyncSession = Depends(get_session)
+) -> dict:
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > settings.max_video_bytes + 1024 * 1024:
         raise HTTPException(status_code=413, detail="The upload is too large.", headers={"X-Error-Code": "MEDIA_TOO_LARGE"})
@@ -97,9 +100,16 @@ async def upload_media(request: Request, file: UploadFile = File(...), user: dic
 
 
 @router.get("/media")
-async def list_media(response: Response, kind: str | None = Query(None, pattern="^(image|video|document|other)$"),
-                     q: str | None = Query(None, max_length=200), unused: bool = False, page: int = Query(1, ge=1),
-                     page_size: int = Query(24, ge=1, le=100), user: dict = Depends(media_user), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_media(
+    response: Response,
+    kind: str | None = Query(None, pattern="^(image|video|document|other)$"),
+    q: str | None = Query(None, max_length=200),
+    unused: bool = False,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(24, ge=1, le=100),
+    user: dict = Depends(media_user),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     _private(response)
     return await library.list_files(db, kind=kind, q=q, unused=unused, page=page, page_size=page_size)
 
@@ -127,24 +137,39 @@ async def delete_media(file_id: str, user: dict = Depends(media_manager), db: As
 
 # --- achievement student picker ------------------------------------------
 
+
 @router.get("/achievements/students")
-async def search_students(response: Response, q: str = Query("", max_length=100), user: dict = Depends(require_permission("awards:verify")),
-                          db: AsyncSession = Depends(get_session)) -> dict:
+async def search_students(
+    response: Response,
+    q: str = Query("", max_length=100),
+    user: dict = Depends(require_permission("awards:verify")),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     _private(response)
     page, page_size, _ = page_params(1, 20)
-    found = await rows(db, """SELECT u.id, u.name, u.member_id, p.department, p.academic_year
+    found = await rows(
+        db,
+        """SELECT u.id, u.name, u.member_id, p.department, p.academic_year
                              FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id
                              WHERE u.role = 'student' AND u.status = 'active'
                                AND (:q = '' OR u.name ILIKE :like OR u.member_id ILIKE :like OR p.academic_roll_number ILIKE :like)
-                             ORDER BY u.name LIMIT 20""", {"q": q.strip(), "like": like(q.strip())})
+                             ORDER BY u.name LIMIT 20""",
+        {"q": q.strip(), "like": like(q.strip())},
+    )
     return envelope(found, len(found), page, page_size)
 
 
 # --- gallery media replacement ---------------------------------------------
 
+
 @router.post("/gallery-items/{item_id}/replace", name="gallery_items_replace")
-async def replace_gallery_media(item_id: str, request: Request, file: UploadFile = File(...),
-                                user: dict = Depends(require_permission("content:gallery")), db: AsyncSession = Depends(get_session)) -> dict:
+async def replace_gallery_media(
+    item_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    user: dict = Depends(require_permission("content:gallery")),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > settings.max_video_bytes + 1024 * 1024:
         raise HTTPException(status_code=413, detail="The upload is too large.", headers={"X-Error-Code": "MEDIA_TOO_LARGE"})
@@ -155,16 +180,23 @@ async def replace_gallery_media(item_id: str, request: Request, file: UploadFile
 
 # --- generic entities ------------------------------------------------------
 
+
 def register(spec: EntitySpec) -> None:
     guard = require_permission(spec.permission)
     base = f"/{spec.key}"
     model = spec.model
 
     @router.get(base, name=f"{spec.key}_list")
-    async def list_entities(request: Request, response: Response, q: str | None = Query(None, max_length=200),
-                            status: str | None = Query(None, pattern="^(draft|scheduled|published|archived|hidden)$"),
-                            page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
-                            user: dict = Depends(guard), db: AsyncSession = Depends(get_session)) -> dict:
+    async def list_entities(
+        request: Request,
+        response: Response,
+        q: str | None = Query(None, max_length=200),
+        status: str | None = Query(None, pattern="^(draft|scheduled|published|archived|hidden)$"),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(20, ge=1, le=100),
+        user: dict = Depends(guard),
+        db: AsyncSession = Depends(get_session),
+    ) -> dict:
         _private(response)
         filters = {key: value for key, value in request.query_params.items() if key in spec.filters or key in spec.custom_filters}
         return await crud.list_items(db, spec, q=q, status=status, page=page, page_size=page_size, filters=filters)
@@ -193,15 +225,15 @@ def register(spec: EntitySpec) -> None:
         return await crud.get_item(db, spec, entity_id)
 
     @router.patch(f"{base}/{{entity_id}}", name=f"{spec.key}_update")
-    async def update_entity(entity_id: str, body: dict[str, Any] = Body(...), user: dict = Depends(guard),
-                            db: AsyncSession = Depends(get_session)) -> dict:
+    async def update_entity(
+        entity_id: str, body: dict[str, Any] = Body(...), user: dict = Depends(guard), db: AsyncSession = Depends(get_session)
+    ) -> dict:
         result = await crud.update(db, spec, user, entity_id, body)
         await db.commit()
         return result
 
     @router.delete(f"{base}/{{entity_id}}", status_code=204, name=f"{spec.key}_delete")
-    async def delete_entity(entity_id: str, cascade: bool = False, user: dict = Depends(guard),
-                            db: AsyncSession = Depends(get_session)) -> Response:
+    async def delete_entity(entity_id: str, cascade: bool = False, user: dict = Depends(guard), db: AsyncSession = Depends(get_session)) -> Response:
         await crud.delete(db, spec, user, entity_id, cascade=cascade)
         await db.commit()
         return Response(status_code=204)
@@ -212,8 +244,9 @@ def register(spec: EntitySpec) -> None:
         return await crud.preview(db, spec, entity_id)
 
     @router.post(f"{base}/{{entity_id}}/publish", name=f"{spec.key}_publish")
-    async def publish_entity(entity_id: str, body: PublishIn | None = None, user: dict = Depends(guard),
-                             db: AsyncSession = Depends(get_session)) -> dict:
+    async def publish_entity(
+        entity_id: str, body: PublishIn | None = None, user: dict = Depends(guard), db: AsyncSession = Depends(get_session)
+    ) -> dict:
         result = await crud.change_status(db, spec, user, entity_id, "publish", body.publish_at if body else None)
         await db.commit()
         return result

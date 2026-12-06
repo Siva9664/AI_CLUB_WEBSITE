@@ -16,8 +16,9 @@ class FakeGoogle:
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else {}
-        self.calls.append({"method": request.method, "path": request.url.raw_path.decode(), "body": body,
-                           "auth": request.headers.get("authorization")})
+        self.calls.append(
+            {"method": request.method, "path": request.url.raw_path.decode(), "body": body, "auth": request.headers.get("authorization")}
+        )
         if self.script:
             code = self.script.pop(0)
             if code != 200:

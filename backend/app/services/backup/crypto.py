@@ -51,8 +51,25 @@ def encrypt_file(source: Path, recipient: Path) -> Path:
     """Encrypt to ``source.gpg`` and remove the plaintext."""
     target = source.with_name(source.name + ".gpg")
     with tempfile.TemporaryDirectory() as home:
-        _run([find_tool("gpg"), "--homedir", home, *QUIET, "--trust-model", "always", "--recipient-file", str(recipient),
-              "--compress-algo", "none", "--output", str(target), "--encrypt", str(source)], f"Encrypting {source.name}")
+        _run(
+            [
+                find_tool("gpg"),
+                "--homedir",
+                home,
+                *QUIET,
+                "--trust-model",
+                "always",
+                "--recipient-file",
+                str(recipient),
+                "--compress-algo",
+                "none",
+                "--output",
+                str(target),
+                "--encrypt",
+                str(source),
+            ],
+            f"Encrypting {source.name}",
+        )
     source.unlink()
     return target
 
@@ -75,8 +92,10 @@ class Decryptor:
     def decrypt(self, source: Path, target: Path) -> None:
         passphrase = anchored(get_config().gpg_passphrase_file)
         extra = ["--pinentry-mode", "loopback", "--passphrase-file", str(passphrase)] if passphrase else []
-        _run([find_tool("gpg"), "--homedir", str(self.home), *QUIET, *extra, "--output", str(target), "--decrypt", str(source)],
-             f"Decrypting {source.name}")
+        _run(
+            [find_tool("gpg"), "--homedir", str(self.home), *QUIET, *extra, "--output", str(target), "--decrypt", str(source)],
+            f"Decrypting {source.name}",
+        )
 
     def close(self) -> None:
         self._dir.cleanup()

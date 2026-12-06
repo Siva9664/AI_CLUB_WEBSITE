@@ -65,13 +65,14 @@ async def _release(handle: RunHandle) -> None:
         await handle.conn.close()
 
 
-async def _finish(run_id: str, status: str, upserted: int, removed: int, error: str | None, truncated: bool,
-                  per_sheet: dict | None = None) -> None:
+async def _finish(run_id: str, status: str, upserted: int, removed: int, error: str | None, truncated: bool, per_sheet: dict | None = None) -> None:
     async with SessionFactory() as db:
-        await execute(db, """UPDATE sheets_sync_runs SET status = :status, finished_at = NOW(), rows_upserted = :u,
+        await execute(
+            db,
+            """UPDATE sheets_sync_runs SET status = :status, finished_at = NOW(), rows_upserted = :u,
                              rows_removed = :r, error = :e, truncated = :t, per_sheet = CAST(:p AS jsonb) WHERE id = :id""",
-                      {"status": status, "u": upserted, "r": removed, "e": error, "t": truncated,
-                       "p": json.dumps(per_sheet or {}), "id": run_id})
+            {"status": status, "u": upserted, "r": removed, "e": error, "t": truncated, "p": json.dumps(per_sheet or {}), "id": run_id},
+        )
         await db.commit()
 
 
@@ -80,8 +81,12 @@ async def _record_failure(ids: list[int], exc: Exception) -> None:
     message = str(exc)[:500] if isinstance(exc, SheetsError) else f"{type(exc).__name__}: sync failed"
     try:
         async with SessionFactory() as db:
-            await execute(db, """UPDATE sheets_sync_outbox SET attempts = attempts + 1, last_error = :e
-                                 WHERE id = ANY(:ids) AND processed_at IS NULL""", {"e": message, "ids": ids})
+            await execute(
+                db,
+                """UPDATE sheets_sync_outbox SET attempts = attempts + 1, last_error = :e
+                                 WHERE id = ANY(:ids) AND processed_at IS NULL""",
+                {"e": message, "ids": ids},
+            )
             await db.commit()
     except Exception:  # noqa: BLE001
         logger.exception("sheets_outbox_failure_record_failed")
@@ -133,20 +138,21 @@ async def _apply(db, client: SheetsClient, cfg: SheetsSettings, plan: _Plan) -> 
         writes, blanks = plan.writes[sheet], plan.blanks[sheet]
         member_index = export.HEADERS[sheet].index("member_id") if "member_id" in export.HEADERS[sheet] else None
         for start in range(0, len(writes), BATCH):
-            chunk = writes[start:start + BATCH]
+            chunk = writes[start : start + BATCH]
             await client.write_rows(name, [(n, v) for _, n, _, v in chunk])
-            await execute(db, """INSERT INTO sheets_sync_rows (sheet, record_key, member_id, row_hash, row_number, synced_at)
+            await execute(
+                db,
+                """INSERT INTO sheets_sync_rows (sheet, record_key, member_id, row_hash, row_number, synced_at)
                                  VALUES (:s, :k, :m, :h, :n, NOW())
                                  ON CONFLICT (sheet, record_key) DO UPDATE SET member_id = EXCLUDED.member_id,
                                    row_hash = EXCLUDED.row_hash, row_number = EXCLUDED.row_number, synced_at = NOW()""",
-                          [{"s": sheet, "k": k, "m": v[member_index] if member_index is not None else None, "h": h, "n": n}
-                           for k, n, h, v in chunk])
+                [{"s": sheet, "k": k, "m": v[member_index] if member_index is not None else None, "h": h, "n": n} for k, n, h, v in chunk],
+            )
         blank = ["" for _ in export.HEADERS[sheet]]
         for start in range(0, len(blanks), BATCH):
-            chunk = blanks[start:start + BATCH]
+            chunk = blanks[start : start + BATCH]
             await client.write_rows(name, [(n, blank) for _, n in chunk])
-            await execute(db, "DELETE FROM sheets_sync_rows WHERE sheet = :s AND record_key = ANY(:ids)",
-                          {"s": sheet, "ids": [k for k, _ in chunk]})
+            await execute(db, "DELETE FROM sheets_sync_rows WHERE sheet = :s AND record_key = ANY(:ids)", {"s": sheet, "ids": [k for k, _ in chunk]})
 
 
 async def _drain(client: SheetsClient, cfg: SheetsSettings) -> tuple[int, int, bool, dict]:
@@ -158,8 +164,12 @@ async def _drain(client: SheetsClient, cfg: SheetsSettings) -> tuple[int, int, b
     ids: list[int] = []
     try:
         async with SessionFactory() as db:
-            pending = await rows(db, """SELECT id, user_id FROM sheets_sync_outbox WHERE processed_at IS NULL
-                                        ORDER BY id LIMIT :l FOR UPDATE SKIP LOCKED""", {"l": DRAIN_LIMIT})
+            pending = await rows(
+                db,
+                """SELECT id, user_id FROM sheets_sync_outbox WHERE processed_at IS NULL
+                                        ORDER BY id LIMIT :l FOR UPDATE SKIP LOCKED""",
+                {"l": DRAIN_LIMIT},
+            )
             ids = [r["id"] for r in pending]
             user_ids = list(dict.fromkeys(r["user_id"] for r in pending))
             current, truncated = await export.load_export(db, user_ids) if user_ids else ({}, False)
@@ -182,8 +192,7 @@ async def _drain(client: SheetsClient, cfg: SheetsSettings) -> tuple[int, int, b
                     plan.remove("groups", key)
             await _apply(db, client, cfg, plan)
             if ids:
-                await execute(db, "UPDATE sheets_sync_outbox SET processed_at = NOW(), last_error = NULL WHERE id = ANY(:ids)",
-                              {"ids": ids})
+                await execute(db, "UPDATE sheets_sync_outbox SET processed_at = NOW(), last_error = NULL WHERE id = ANY(:ids)", {"ids": ids})
             await db.commit()
             counts = plan.counts()
             return (sum(c["written"] for c in counts.values()), sum(c["removed"] for c in counts.values()), truncated, counts)
@@ -203,8 +212,9 @@ async def _snapshot() -> tuple[dict[str, tuple[str, list[str]]], dict[str, list[
     return current, groups, truncated, ids
 
 
-async def _reconcile(client: SheetsClient, cfg: SheetsSettings, current: dict[str, tuple[str, list[str]]],
-                     groups: dict[str, list[str]], ids: list[int]) -> tuple[int, int, dict]:
+async def _reconcile(
+    client: SheetsClient, cfg: SheetsSettings, current: dict[str, tuple[str, list[str]]], groups: dict[str, list[str]], ids: list[int]
+) -> tuple[int, int, dict]:
     """Rewrite every worksheet from the database (first synchronisation, or a requested full rebuild)."""
     try:
         async with SessionFactory() as db:
@@ -220,21 +230,26 @@ async def _reconcile(client: SheetsClient, cfg: SheetsSettings, current: dict[st
             await client.write(name, 1, [export.HEADERS[sheet]])
             entries = by_sheet[sheet]
             for start in range(0, len(entries), BATCH):
-                await client.write(name, start + 2, [values for _, values in entries[start:start + BATCH]])
+                await client.write(name, start + 2, [values for _, values in entries[start : start + BATCH]])
             member_index = export.HEADERS[sheet].index("member_id") if "member_id" in export.HEADERS[sheet] else None
-            tracking.extend({"s": sheet, "k": key, "m": values[member_index] if member_index is not None else None,
-                             "h": export.row_hash(values), "n": i + 2} for i, (key, values) in enumerate(entries))
+            tracking.extend(
+                {"s": sheet, "k": key, "m": values[member_index] if member_index is not None else None, "h": export.row_hash(values), "n": i + 2}
+                for i, (key, values) in enumerate(entries)
+            )
         async with SessionFactory() as db:
             await execute(db, "DELETE FROM sheets_sync_rows")
             if tracking:
-                await execute(db, """INSERT INTO sheets_sync_rows (sheet, record_key, member_id, row_hash, row_number, synced_at)
-                                     VALUES (:s, :k, :m, :h, :n, NOW())""", tracking)
+                await execute(
+                    db,
+                    """INSERT INTO sheets_sync_rows (sheet, record_key, member_id, row_hash, row_number, synced_at)
+                                     VALUES (:s, :k, :m, :h, :n, NOW())""",
+                    tracking,
+                )
             await execute(db, "UPDATE sheets_sync_outbox SET processed_at = NOW(), last_error = NULL WHERE id = ANY(:ids)", {"ids": ids})
             await execute(db, "DELETE FROM sheets_sync_outbox WHERE processed_at < NOW() - INTERVAL '7 days'")
             await db.commit()
         now = {(t["s"], t["k"]) for t in tracking}
-        counts = {sheet: {"written": len(by_sheet[sheet]), "removed": len({k for k in previous - now if k[0] == sheet})}
-                  for sheet in export.SHEETS}
+        counts = {sheet: {"written": len(by_sheet[sheet]), "removed": len({k for k in previous - now if k[0] == sheet})} for sheet in export.SHEETS}
         return len(tracking), len(previous - now), counts
     except Exception as exc:
         if ids:
@@ -285,10 +300,16 @@ async def status_report() -> dict:
     async with SessionFactory() as db:
         last = await one(db, "SELECT status, error FROM sheets_sync_runs ORDER BY started_at DESC LIMIT 1")
         last_ok = await scalar(db, "SELECT MAX(finished_at) FROM sheets_sync_runs WHERE status = 'succeeded'")
-        last_rec = await scalar(db, """SELECT MAX(finished_at) FROM sheets_sync_runs
-                                       WHERE status = 'succeeded' AND kind = 'reconcile'""")
-        last_err = await scalar(db, """SELECT error FROM sheets_sync_runs WHERE status = 'failed'
-                                       ORDER BY started_at DESC LIMIT 1""")
+        last_rec = await scalar(
+            db,
+            """SELECT MAX(finished_at) FROM sheets_sync_runs
+                                       WHERE status = 'succeeded' AND kind = 'reconcile'""",
+        )
+        last_err = await scalar(
+            db,
+            """SELECT error FROM sheets_sync_runs WHERE status = 'failed'
+                                       ORDER BY started_at DESC LIMIT 1""",
+        )
         tracked = await scalar(db, "SELECT COUNT(*) FROM sheets_sync_rows")
         pending = await scalar(db, "SELECT COUNT(*) FROM sheets_sync_outbox WHERE processed_at IS NULL")
     return {
@@ -310,10 +331,13 @@ async def status_report() -> dict:
 async def list_runs(page: int, page_size: int) -> dict:
     async with SessionFactory() as db:
         total = await scalar(db, "SELECT COUNT(*) FROM sheets_sync_runs")
-        items = await rows(db, """SELECT id, kind, status, started_at, finished_at, rows_upserted, rows_removed, error, truncated, per_sheet,
+        items = await rows(
+            db,
+            """SELECT id, kind, status, started_at, finished_at, rows_upserted, rows_removed, error, truncated, per_sheet,
                                          backup_run_id::text AS backup_run_id
                                   FROM sheets_sync_runs ORDER BY started_at DESC LIMIT :l OFFSET :o""",
-                           {"l": page_size, "o": (page - 1) * page_size})
+            {"l": page_size, "o": (page - 1) * page_size},
+        )
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 

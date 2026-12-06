@@ -18,8 +18,10 @@ async def test_private_achievement_image_is_served_only_to_linked_students(signe
     uploaded = await editor.post("/api/v1/admin/content/media", files={"file": ("award.png", _png(), "image/png")})
     assert uploaded.status_code == 201, uploaded.text
     file_id = uploaded.json()["id"]
-    created = await editor.post("/api/v1/admin/content/achievements", json={
-        "title": "Synthetic Private Award", "visibility": "PRIVATE", "image_file_id": file_id, "students": [{"id": linked_user["id"]}]})
+    created = await editor.post(
+        "/api/v1/admin/content/achievements",
+        json={"title": "Synthetic Private Award", "visibility": "PRIVATE", "image_file_id": file_id, "students": [{"id": linked_user["id"]}]},
+    )
     assert created.status_code == 201, created.text
     assert (await editor.post(f"/api/v1/admin/content/achievements/{created.json()['id']}/publish", json={})).status_code == 200
     served = await linked.get(f"/api/v1/media/{file_id}")

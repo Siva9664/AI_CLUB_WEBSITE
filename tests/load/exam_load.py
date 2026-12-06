@@ -110,8 +110,8 @@ class Session:
         await self.http.aclose()
 
 
-START_MIN_AVAILABLE_MB = 700   # do not start a stage below this
-ABORT_AVAILABLE_MB = 300       # abort a running stage below this (protects the rest of the machine)
+START_MIN_AVAILABLE_MB = 700  # do not start a stage below this
+ABORT_AVAILABLE_MB = 300  # abort a running stage below this (protects the rest of the machine)
 
 
 def mem_available_mb() -> int:
@@ -154,15 +154,23 @@ class Sampler:
                     rss += r
                 now = time.monotonic()
                 connections = conn.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = %s", (self.db_name,)).fetchone()[0]
-                waiting = conn.execute("SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database "
-                                       "WHERE d.datname = %s AND NOT l.granted", (self.db_name,)).fetchone()[0]
+                waiting = conn.execute(
+                    "SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database WHERE d.datname = %s AND NOT l.granted", (self.db_name,)
+                ).fetchone()[0]
                 available = mem_available_mb()
                 if available < ABORT_AVAILABLE_MB:
                     self.abort.set()
                 if previous is not None:
                     cpu_pct = (cpu_ticks - previous) / ticks / (now - previous_time) * 100
-                    self.samples.append({"cpu_pct": cpu_pct, "rss_mb": rss / 2**20, "db_connections": connections,
-                                         "lock_waits": waiting, "mem_available_mb": available})
+                    self.samples.append(
+                        {
+                            "cpu_pct": cpu_pct,
+                            "rss_mb": rss / 2**20,
+                            "db_connections": connections,
+                            "lock_waits": waiting,
+                            "mem_available_mb": available,
+                        }
+                    )
                 previous, previous_time = cpu_ticks, now
                 try:
                     await asyncio.wait_for(self._stop.wait(), 1.0)
@@ -199,9 +207,15 @@ async def student_session(base: str, member_id: str, assessment_id: str, code_bo
         saved = 0
         for seq, question in enumerate(questions, 1):
             option = random.choice(question["options"])["id"]  # noqa: S311 - not security sensitive
-            response = await timed(stats, "autosave", session.send(
-                "PUT", f"/api/v1/student/attempts/{attempt_id}/answers/{question['id']}",
-                json={"response": {"option_id": option}, "client_seq": seq}))
+            response = await timed(
+                stats,
+                "autosave",
+                session.send(
+                    "PUT",
+                    f"/api/v1/student/attempts/{attempt_id}/answers/{question['id']}",
+                    json={"response": {"option_id": option}, "client_seq": seq},
+                ),
+            )
             if response is not None:
                 saved += 1
         ack[attempt_id] = saved
@@ -237,18 +251,30 @@ async def create_assessment(admin: Session, questions: int, title: str) -> str:
     bank = await admin.send("POST", "/api/v1/admin/question-banks", json={"title": title})
     bank.raise_for_status()
     bank_id = bank.json()["id"]
-    imported = await admin.send("POST", f"/api/v1/admin/question-banks/{bank_id}/import/commit",
-                                files={"file": ("q.csv", csv_questions(questions), "text/csv")}, data={"initial_status": "pending"})
+    imported = await admin.send(
+        "POST",
+        f"/api/v1/admin/question-banks/{bank_id}/import/commit",
+        files={"file": ("q.csv", csv_questions(questions), "text/csv")},
+        data={"initial_status": "pending"},
+    )
     imported.raise_for_status()
     ids = imported.json()["question_ids"]
     approved = await admin.send("POST", f"/api/v1/admin/question-banks/{bank_id}/questions/bulk", json={"action": "approve", "question_ids": ids})
     approved.raise_for_status()
     third = questions // 3
     now = datetime.now(UTC)
-    body = {"title": title, "bank_ids": [bank_id], "duration_minutes": 60, "selection_mode": "randomized",
-            "difficulty_mode": "per_difficulty", "counts": {"easy": third, "medium": third, "hard": questions - 2 * third},
-            "marks": {"scheme": "equal", "equal": 1}, "eligibility": {"all_students": True},
-            "opens_at": (now - timedelta(minutes=5)).isoformat(), "closes_at": (now + timedelta(hours=3)).isoformat()}
+    body = {
+        "title": title,
+        "bank_ids": [bank_id],
+        "duration_minutes": 60,
+        "selection_mode": "randomized",
+        "difficulty_mode": "per_difficulty",
+        "counts": {"easy": third, "medium": third, "hard": questions - 2 * third},
+        "marks": {"scheme": "equal", "equal": 1},
+        "eligibility": {"all_students": True},
+        "opens_at": (now - timedelta(minutes=5)).isoformat(),
+        "closes_at": (now + timedelta(hours=3)).isoformat(),
+    }
     created = await admin.send("POST", "/api/v1/admin/assessments", json=body)
     created.raise_for_status()
     assessment_id = created.json()["id"]
@@ -265,33 +291,47 @@ def seed_users(db_url: str, total: int) -> tuple[str, list[str]]:
     admin_id = "LOAD-ADMIN"
     members = [f"LOAD{i:04d}" for i in range(total)]
     with psycopg.connect(db_url) as conn:
-        conn.execute("""INSERT INTO users (id, member_id, email, name, password_hash, role, role_key, status, permissions,
+        conn.execute(
+            """INSERT INTO users (id, member_id, email, name, password_hash, role, role_key, status, permissions,
                         must_change_password, created_at, updated_at)
                         VALUES (%s, %s, %s, 'Load Admin', %s, 'admin', 'super_admin', 'active', '["platform:super-admin"]', FALSE, %s, %s)""",
-                     (str(uuid.uuid4()), admin_id, "load-admin@load.invalid", password_hash, now, now))
+            (str(uuid.uuid4()), admin_id, "load-admin@load.invalid", password_hash, now, now),
+        )
         with conn.cursor() as cur:
             for member in members:
                 user_id = str(uuid.uuid4())
-                cur.execute("""INSERT INTO users (id, member_id, email, name, password_hash, role, role_key, status, permissions,
+                cur.execute(
+                    """INSERT INTO users (id, member_id, email, name, password_hash, role, role_key, status, permissions,
                                must_change_password, created_at, updated_at)
                                VALUES (%s, %s, %s, %s, %s, 'student', 'student', 'active', '[]', FALSE, %s, %s)""",
-                            (user_id, member, f"{member.lower()}@load.invalid", f"Load Student {member}", password_hash, now, now))
-                cur.execute("""INSERT INTO student_profiles (user_id, academic_year, department, created_at, updated_at)
-                               VALUES (%s, 2, 'AI', %s, %s)""", (user_id, now, now))
+                    (user_id, member, f"{member.lower()}@load.invalid", f"Load Student {member}", password_hash, now, now),
+                )
+                cur.execute(
+                    """INSERT INTO student_profiles (user_id, academic_year, department, created_at, updated_at)
+                               VALUES (%s, 2, 'AI', %s, %s)""",
+                    (user_id, now, now),
+                )
     return admin_id, members
 
 
 def verify_stage(db_url: str, assessment_id: str, members: list[str], ack: dict) -> dict:
     with psycopg.connect(db_url) as conn:
-        rows = conn.execute("""SELECT t.id, u.member_id, t.status, t.obtained_marks IS NOT NULL
+        rows = conn.execute(
+            """SELECT t.id, u.member_id, t.status, t.obtained_marks IS NOT NULL
                                  FROM assessment_attempts t JOIN users u ON u.id = t.student_id
-                                WHERE t.assessment_id = %s""", (assessment_id,)).fetchall()
+                                WHERE t.assessment_id = %s""",
+            (assessment_id,),
+        ).fetchall()
         per_student: dict[str, int] = {}
         for _, member, _, _ in rows:
             per_student[member] = per_student.get(member, 0) + 1
-        stored = dict(conn.execute("""SELECT attempt_id, count(*) FILTER (WHERE response IS NOT NULL)
+        stored = dict(
+            conn.execute(
+                """SELECT attempt_id, count(*) FILTER (WHERE response IS NOT NULL)
                                         FROM assessment_answers WHERE attempt_id = ANY(%s) GROUP BY attempt_id""",
-                                   ([r[0] for r in rows],)).fetchall())
+                ([r[0] for r in rows],),
+            ).fetchall()
+        )
     lost = sum(max(0, saved - stored.get(attempt_id, 0)) for attempt_id, saved in ack.items())
     return {
         "attempts": len(rows),
@@ -341,8 +381,17 @@ async def run_stage(base: str, admin: Session, users: int, members: list[str], q
         "error_rate_pct": round(errors / requests * 100, 3) if requests else 0,
         "errors": stats.errors,
         "error_samples": stats.error_samples,
-        "latency_ms": {k: {"p50": round(percentile(v, 50), 1), "p95": round(percentile(v, 95), 1), "p99": round(percentile(v, 99), 1),
-                           "max": round(max(v), 1), "mean": round(statistics.fmean(v), 1), "n": len(v)} for k, v in stats.latency.items()},
+        "latency_ms": {
+            k: {
+                "p50": round(percentile(v, 50), 1),
+                "p95": round(percentile(v, 95), 1),
+                "p99": round(percentile(v, 99), 1),
+                "max": round(max(v), 1),
+                "mean": round(statistics.fmean(v), 1),
+                "n": len(v),
+            }
+            for k, v in stats.latency.items()
+        },
         "server": {
             "cpu_pct_avg": round(statistics.fmean([s["cpu_pct"] for s in sampler.samples]), 1) if sampler.samples else None,
             "cpu_pct_max": round(max(s["cpu_pct"] for s in sampler.samples), 1) if sampler.samples else None,
@@ -358,25 +407,37 @@ async def run_stage(base: str, admin: Session, users: int, members: list[str], q
 
 def passed(stage: dict) -> bool:
     v = stage["verification"]
-    return (not stage.get("aborted_low_memory") and stage["error_rate_pct"] == 0
-            and v["duplicate_attempts"] == 0 and v["lost_acknowledged_answers"] == 0
-            and v["students_without_attempt"] == 0 and v["submitted"] == stage["users"] and v["graded"] == stage["users"])
+    return (
+        not stage.get("aborted_low_memory")
+        and stage["error_rate_pct"] == 0
+        and v["duplicate_attempts"] == 0
+        and v["lost_acknowledged_answers"] == 0
+        and v["students_without_attempt"] == 0
+        and v["submitted"] == stage["users"]
+        and v["graded"] == stage["users"]
+    )
 
 
 def write_summary(out: Path, results: dict) -> None:
-    lines = [f"# Examination load test — {results['started_at']}", "",
-             f"Host: {results['host']['cpus']} CPUs, {results['host']['mem_gb']} GB RAM (load generator and server on the same machine).",
-             f"Server: uvicorn, {results['workers']} workers, PostgreSQL {results['postgres']} (isolated test cluster).",
-             f"Session: login, double start, load attempt, {results['questions']} autosaves, submit twice (idempotent).", "",
-             "| Users | Result | Duration s | Requests | Req/s | Errors % | autosave p95 ms | start p95 ms | submit p95 ms | "
-             "CPU avg/max % | RSS max MB | DB conns max | Lock waits max | Lost answers | Duplicate attempts |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    lines = [
+        f"# Examination load test — {results['started_at']}",
+        "",
+        f"Host: {results['host']['cpus']} CPUs, {results['host']['mem_gb']} GB RAM (load generator and server on the same machine).",
+        f"Server: uvicorn, {results['workers']} workers, PostgreSQL {results['postgres']} (isolated test cluster).",
+        f"Session: login, double start, load attempt, {results['questions']} autosaves, submit twice (idempotent).",
+        "",
+        "| Users | Result | Duration s | Requests | Req/s | Errors % | autosave p95 ms | start p95 ms | submit p95 ms | "
+        "CPU avg/max % | RSS max MB | DB conns max | Lock waits max | Lost answers | Duplicate attempts |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
     for s in results["stages"]:
         lat, srv, v = s["latency_ms"], s["server"], s["verification"]
-        lines.append(f"| {s['users']} | {'PASS' if passed(s) else 'FAIL'} | {s['duration_s']} | {s['requests']} | {s['throughput_rps']} | "
-                     f"{s['error_rate_pct']} | {lat.get('autosave', {}).get('p95', '—')} | {lat.get('start', {}).get('p95', '—')} | "
-                     f"{lat.get('submit', {}).get('p95', '—')} | {srv['cpu_pct_avg']}/{srv['cpu_pct_max']} | {srv['rss_mb_max']} | "
-                     f"{srv['db_connections_max']} | {srv['lock_waits_max']} | {v['lost_acknowledged_answers']} | {v['duplicate_attempts']} |")
+        lines.append(
+            f"| {s['users']} | {'PASS' if passed(s) else 'FAIL'} | {s['duration_s']} | {s['requests']} | {s['throughput_rps']} | "
+            f"{s['error_rate_pct']} | {lat.get('autosave', {}).get('p95', '—')} | {lat.get('start', {}).get('p95', '—')} | "
+            f"{lat.get('submit', {}).get('p95', '—')} | {srv['cpu_pct_avg']}/{srv['cpu_pct_max']} | {srv['rss_mb_max']} | "
+            f"{srv['db_connections_max']} | {srv['lock_waits_max']} | {v['lost_acknowledged_answers']} | {v['duplicate_attempts']} |"
+        )
     if results.get("stopped"):
         lines += ["", f"Stopped early: {results['stopped']}"]
     lines += ["", f"Highest verified concurrent users (all checks passed): **{results['highest_verified']}**"]
@@ -404,17 +465,45 @@ async def main() -> int:
     out.mkdir(parents=True)
     server = None
     try:
-        env = {**os.environ, "DATABASE_URL": db_url, "ALEMBIC_DATABASE_URL": db_url, "APP_ENV": "development",
-               "SESSION_SECRET": secrets.token_urlsafe(48), "ALLOWED_ORIGINS": ORIGIN, "LEGACY_API_UPSTREAM": "",
-               "RUN_JOBS": "false", "ENV_FILE": str(out / "none.env"), "STORAGE_ROOT": str(out / "storage")}
+        env = {
+            **os.environ,
+            "DATABASE_URL": db_url,
+            "ALEMBIC_DATABASE_URL": db_url,
+            "APP_ENV": "development",
+            "SESSION_SECRET": secrets.token_urlsafe(48),
+            "ALLOWED_ORIGINS": ORIGIN,
+            "LEGACY_API_UPSTREAM": "",
+            "RUN_JOBS": "false",
+            "ENV_FILE": str(out / "none.env"),
+            "STORAGE_ROOT": str(out / "storage"),
+        }
         uv = shutil.which("uv") or "uv"
         subprocess.run([uv, "run", "--quiet", "alembic", "upgrade", "head"], cwd=BACKEND, env=env, check=True)  # noqa: S603
         admin_member, members = seed_users(db_url, sum(stages))
         port = free_port()
-        server = subprocess.Popen([uv, "run", "--quiet", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port),  # noqa: S603
-                                   "--workers", str(args.workers), "--no-access-log", "--log-level", "warning"],
-                                  cwd=BACKEND, env=env, stdout=open(out / "server.log", "w"), stderr=subprocess.STDOUT,  # noqa: SIM115
-                                  start_new_session=True)
+        server = subprocess.Popen(  # noqa: S603
+            [
+                uv,
+                "run",
+                "--quiet",
+                "uvicorn",
+                "app.main:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+                "--workers",
+                str(args.workers),
+                "--no-access-log",
+                "--log-level",
+                "warning",
+            ],
+            cwd=BACKEND,
+            env=env,
+            stdout=open(out / "server.log", "w"),
+            stderr=subprocess.STDOUT,  # noqa: SIM115
+            start_new_session=True,
+        )
         base = f"http://127.0.0.1:{port}"
         for _ in range(120):
             try:
@@ -429,10 +518,15 @@ async def main() -> int:
         admin = Session(base)
         await admin.prepare()
         (await admin.send("POST", "/api/v1/auth/login", json={"identifier": admin_member, "password": PASSWORD})).raise_for_status()
-        results = {"started_at": datetime.now().isoformat(timespec="seconds"), "workers": args.workers, "questions": args.questions,
-                   "postgres": postgres_version, "host": {"cpus": os.cpu_count(),
-                                                          "mem_gb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)},
-                   "stages": [], "highest_verified": 0}
+        results = {
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+            "workers": args.workers,
+            "questions": args.questions,
+            "postgres": postgres_version,
+            "host": {"cpus": os.cpu_count(), "mem_gb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)},
+            "stages": [],
+            "highest_verified": 0,
+        }
         offset = 0
         for users in stages:
             available = mem_available_mb()
@@ -441,12 +535,15 @@ async def main() -> int:
                 print(results["stopped"], flush=True)
                 break
             print(f"stage {users} users ({available} MB available) ...", flush=True)
-            stage = await run_stage(base, admin, users, members[offset:offset + users], args.questions, (db_url, db_name, uvicorn_pid))
+            stage = await run_stage(base, admin, users, members[offset : offset + users], args.questions, (db_url, db_name, uvicorn_pid))
             offset += users
             results["stages"].append(stage)
             ok = passed(stage)
-            print(f"  {'PASS' if ok else 'FAIL'} {stage['duration_s']}s rps={stage['throughput_rps']} err%={stage['error_rate_pct']} "
-                  f"autosave_p95={stage['latency_ms'].get('autosave', {}).get('p95')}ms verify={stage['verification']}", flush=True)
+            print(
+                f"  {'PASS' if ok else 'FAIL'} {stage['duration_s']}s rps={stage['throughput_rps']} err%={stage['error_rate_pct']} "
+                f"autosave_p95={stage['latency_ms'].get('autosave', {}).get('p95')}ms verify={stage['verification']}",
+                flush=True,
+            )
             previous_ok = results["highest_verified"] == (stages[stages.index(users) - 1] if stages.index(users) else 0)
             if ok and previous_ok:
                 results["highest_verified"] = users

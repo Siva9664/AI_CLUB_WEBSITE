@@ -12,8 +12,14 @@ async def test_settings_update_history_and_validation(signed_in, sql, client):
     changed = await admin.put("/api/v1/admin/settings/contact.email", json={"value": "club@example.test"})
     assert changed.status_code == 200, changed.text
     assert (await admin.put("/api/v1/admin/settings/contact.email", json={"value": "club@example.test"})).json()["setting"]["changed"] is False
-    for key, value in (("contact.email", "nope"), ("registration.enabled", "yes"), ("smtp.password", "x"), ("unknown.key", "x"),
-                       ("navigation.items", [{"label": "x", "href": "javascript:alert(1)"}]), ("branding.themeColor", "red")):
+    for key, value in (
+        ("contact.email", "nope"),
+        ("registration.enabled", "yes"),
+        ("smtp.password", "x"),
+        ("unknown.key", "x"),
+        ("navigation.items", [{"label": "x", "href": "javascript:alert(1)"}]),
+        ("branding.themeColor", "red"),
+    ):
         assert (await admin.put(f"/api/v1/admin/settings/{key}", json={"value": value})).status_code == 422, key
     history = (await admin.get("/api/v1/admin/settings/history", params={"key": "contact.email"})).json()
     assert history["total"] == 1 and history["items"][0]["new_value"] == "club@example.test" and history["items"][0]["changed_by"] == actor["id"]

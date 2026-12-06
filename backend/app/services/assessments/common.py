@@ -84,5 +84,4 @@ def page_info(page: int, page_size: int) -> tuple[int, int]:
 def download(content: bytes, media_type: str, filename: str):
     from fastapi import Response
 
-    return Response(content=content, media_type=media_type, headers={
-        "Content-Disposition": f'attachment; filename="{filename}"', **NO_STORE})
+    return Response(content=content, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{filename}"', **NO_STORE})

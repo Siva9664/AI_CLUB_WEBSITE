@@ -71,8 +71,9 @@ async def test_source(body: SourceTest, user: dict = Depends(editor), db: AsyncS
 
 
 @router.patch("/sources/{source_id}")
-async def update_source(source_id: str, body: dict[str, Any] = Body(...), user: dict = Depends(editor),
-                        db: AsyncSession = Depends(get_session)) -> dict:
+async def update_source(
+    source_id: str, body: dict[str, Any] = Body(...), user: dict = Depends(editor), db: AsyncSession = Depends(get_session)
+) -> dict:
     result = await admin.update_source(db, user, source_id, body)
     await db.commit()
     return result
@@ -86,8 +87,13 @@ async def delete_source(source_id: str, user: dict = Depends(editor), db: AsyncS
 
 
 @router.get("/runs")
-async def runs(response: Response, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), user: dict = Depends(editor),
-               db: AsyncSession = Depends(get_session)) -> dict:
+async def runs(
+    response: Response,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: dict = Depends(editor),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     response.headers.update(NO_STORE)
     return await admin.runs(db, page, page_size)
 
@@ -106,14 +112,23 @@ async def collect(user: dict = Depends(editor), db: AsyncSession = Depends(get_s
 
 
 @router.get("/items")
-async def list_items(response: Response, approval: Literal["pending", "approved", "rejected"] | None = None,
-                     status: Literal["draft", "published", "hidden"] | None = None, category: str | None = Query(None, max_length=60),
-                     source: str | None = Query(None, max_length=60), q: str | None = Query(None, max_length=200), trending: bool = False,
-                     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), user: dict = Depends(editor),
-                     db: AsyncSession = Depends(get_session)) -> dict:
+async def list_items(
+    response: Response,
+    approval: Literal["pending", "approved", "rejected"] | None = None,
+    status: Literal["draft", "published", "hidden"] | None = None,
+    category: str | None = Query(None, max_length=60),
+    source: str | None = Query(None, max_length=60),
+    q: str | None = Query(None, max_length=200),
+    trending: bool = False,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: dict = Depends(editor),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     response.headers.update(NO_STORE)
-    return await queries.admin_list(db, approval=approval, status=status, category=category, source=source, q=q,
-                                    trending_only=trending, page=page, page_size=page_size)
+    return await queries.admin_list(
+        db, approval=approval, status=status, category=category, source=source, q=q, trending_only=trending, page=page, page_size=page_size
+    )
 
 
 @router.post("/items", status_code=201)
@@ -149,8 +164,7 @@ async def get_item(entry_id: str, response: Response, user: dict = Depends(edito
 
 
 @router.patch("/items/{entry_id}")
-async def update_item(entry_id: str, body: dict[str, Any] = Body(...), user: dict = Depends(editor),
-                      db: AsyncSession = Depends(get_session)) -> dict:
+async def update_item(entry_id: str, body: dict[str, Any] = Body(...), user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
     result = await admin.update(db, user, entry_id, body)
     await db.commit()
     return result
@@ -164,8 +178,12 @@ async def delete_item(entry_id: str, user: dict = Depends(editor), db: AsyncSess
 
 
 @router.post("/items/{entry_id}/{action}")
-async def moderate(entry_id: str, action: Literal["approve", "reject", "hide", "publish", "unpublish"], user: dict = Depends(editor),
-                   db: AsyncSession = Depends(get_session)) -> dict:
+async def moderate(
+    entry_id: str,
+    action: Literal["approve", "reject", "hide", "publish", "unpublish"],
+    user: dict = Depends(editor),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     result = await admin.moderate(db, user, entry_id, action)
     await db.commit()
     return result

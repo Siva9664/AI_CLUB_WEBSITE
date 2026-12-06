@@ -29,7 +29,7 @@ def code_for(secret: str, window: int) -> str:
     digest = hmac.new(bytes.fromhex(secret), f"assessment-access:{window}".encode(), hashlib.sha256).digest()
     # RFC 4226 dynamic truncation.
     offset = digest[-1] & 0x0F
-    value = int.from_bytes(digest[offset:offset + 4], "big") & 0x7FFFFFFF
+    value = int.from_bytes(digest[offset : offset + 4], "big") & 0x7FFFFFFF
     return f"{value % 1_000_000:06d}"
 
 

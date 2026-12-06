@@ -17,8 +17,10 @@ from app.services.content.common import FIXED_SITE, achievement_public, live
 from app.services.news import catalog
 from app.services.news import queries as news_queries
 
-STOPWORDS = set("""a an and are as at be by can do does for from has have how i in is it its me my of on or our the their this
-to was we what when where which who why will with you your about tell please club ai siet""".split())
+STOPWORDS = set(
+    """a an and are as at be by can do does for from has have how i in is it its me my of on or our the their this
+to was we what when where which who why will with you your about tell please club ai siet""".split()
+)
 TOKEN = re.compile(r"[a-z0-9]+")
 
 
@@ -48,8 +50,12 @@ CORPUS_SQL = f"""SELECT
   {_agg(f"SELECT t.title, t.summary, t.tags FROM cms_projects t WHERE {live('t')} LIMIT 100")} AS projects,
   {_agg(f"SELECT t.title, t.summary, t.starts_at, t.venue FROM cms_events t WHERE {live('t')} ORDER BY t.starts_at DESC LIMIT 100")} AS events,
   {_agg(f"SELECT x.title, x.description, x.event_name, x.position FROM achievements x WHERE {achievement_public('x')} LIMIT 100")} AS achievements,
-  {_agg(f"SELECT c.title, c.excerpt {news_queries.JOINED} WHERE {news_queries.PUBLIC_SQL} AND n.source_id IS NULL "
-         "ORDER BY c.published_at DESC NULLS LAST LIMIT 50")} AS news
+  {
+    _agg(
+        f"SELECT c.title, c.excerpt {news_queries.JOINED} WHERE {news_queries.PUBLIC_SQL} AND n.source_id IS NULL "
+        "ORDER BY c.published_at DESC NULLS LAST LIMIT 50"
+    )
+} AS news
 """
 
 
@@ -58,8 +64,9 @@ async def build_corpus(db: Executor) -> list[Doc]:
     docs: list[Doc] = []
     for item in from_json(row.get("faq"), []) or []:
         keywords = " ".join(item.get("keywords") or [])
-        docs.append(Doc("faq", item["question"], f"{item['question']} {item['question']} {keywords} {item['answer']}",
-                        item["answer"], "/#faq", boost=1.5))
+        docs.append(
+            Doc("faq", item["question"], f"{item['question']} {item['question']} {keywords} {item['answer']}", item["answer"], "/#faq", boost=1.5)
+        )
     site = from_json(row.get("site"), None) or {}
     if site:
         for key, label in (("introduction", "About the club"), ("vision", "Vision"), ("mission", "Mission")):
@@ -67,35 +74,86 @@ async def build_corpus(db: Executor) -> list[Doc]:
                 docs.append(Doc("site", label, f"{label} about club {site[key]}", site[key], "/about"))
         objectives = [item for item in site.get("objectives") or [] if item]
         if objectives:
-            docs.append(Doc("site", "Objectives", "objectives goals aims " + " ".join(objectives),
-                            "Our objectives: " + "; ".join(objectives), "/about"))
+            docs.append(
+                Doc("site", "Objectives", "objectives goals aims " + " ".join(objectives), "Our objectives: " + "; ".join(objectives), "/about")
+            )
         contact = {key: value for key, value in (site.get("contact") or {}).items() if value}
         if contact:
             parts = [f"{key.replace('_', ' ')}: {value}" for key, value in contact.items() if key != "map_url"]
-            docs.append(Doc("site", "Contact details", "contact email phone address reach office hours location " + " ".join(parts),
-                            "You can reach the club at " + "; ".join(parts) + ".", "/contact"))
-    docs.append(Doc("site", "About SIET AI Club", "name institution location college where located",
-                    f"{FIXED_SITE['club_name']} is the AI club of {FIXED_SITE['institution']}, {FIXED_SITE['location']}.", "/about", 0.6))
+            docs.append(
+                Doc(
+                    "site",
+                    "Contact details",
+                    "contact email phone address reach office hours location " + " ".join(parts),
+                    "You can reach the club at " + "; ".join(parts) + ".",
+                    "/contact",
+                )
+            )
+    docs.append(
+        Doc(
+            "site",
+            "About SIET AI Club",
+            "name institution location college where located",
+            f"{FIXED_SITE['club_name']} is the AI club of {FIXED_SITE['institution']}, {FIXED_SITE['location']}.",
+            "/about",
+            0.6,
+        )
+    )
     for item in from_json(row.get("domains"), []) or []:
-        docs.append(Doc("domain", item["title"], f"research domain area {item['title']} {item.get('summary') or ''}",
-                        f"{item['title']}: {item.get('summary') or ''}".strip(": "), "/about"))
+        docs.append(
+            Doc(
+                "domain",
+                item["title"],
+                f"research domain area {item['title']} {item.get('summary') or ''}",
+                f"{item['title']}: {item.get('summary') or ''}".strip(": "),
+                "/about",
+            )
+        )
     for item in from_json(row.get("projects"), []) or []:
         tags = " ".join(item.get("tags") or [])
-        docs.append(Doc("project", item["title"], f"project {item['title']} {tags} {item.get('summary') or ''}",
-                        f"{item['title']}: {item.get('summary') or ''}".strip(": "), "/projects"))
+        docs.append(
+            Doc(
+                "project",
+                item["title"],
+                f"project {item['title']} {tags} {item.get('summary') or ''}",
+                f"{item['title']}: {item.get('summary') or ''}".strip(": "),
+                "/projects",
+            )
+        )
     for item in from_json(row.get("events"), []) or []:
         when = str(item.get("starts_at") or "")[:10]
         venue = f" at {item['venue']}" if item.get("venue") else ""
-        docs.append(Doc("event", item["title"], f"event workshop session {item['title']} {item.get('summary') or ''} {item.get('venue') or ''}",
-                        f"{item['title']} ({when}{venue}). {item.get('summary') or ''}".strip(), "/events"))
+        docs.append(
+            Doc(
+                "event",
+                item["title"],
+                f"event workshop session {item['title']} {item.get('summary') or ''} {item.get('venue') or ''}",
+                f"{item['title']} ({when}{venue}). {item.get('summary') or ''}".strip(),
+                "/events",
+            )
+        )
     for item in from_json(row.get("achievements"), []) or []:
         event_name, description = item.get("event_name") or "", item.get("description") or ""
-        docs.append(Doc("achievement", item["title"],
-                        f"achievement award won {item['title']} {event_name} {item.get('position') or ''} {description}",
-                        f"{item['title']}{' - ' + event_name if event_name else ''}. {description}".strip(), "/achievements"))
+        docs.append(
+            Doc(
+                "achievement",
+                item["title"],
+                f"achievement award won {item['title']} {event_name} {item.get('position') or ''} {description}",
+                f"{item['title']}{' - ' + event_name if event_name else ''}. {description}".strip(),
+                "/achievements",
+            )
+        )
     for item in from_json(row.get("news"), []) or []:
-        docs.append(Doc("news", item["title"], f"news announcement {item['title']} {item.get('excerpt') or ''}",
-                        f"{item['title']}. {item.get('excerpt') or ''}".strip(), "/news", 0.8))
+        docs.append(
+            Doc(
+                "news",
+                item["title"],
+                f"news announcement {item['title']} {item.get('excerpt') or ''}",
+                f"{item['title']}. {item.get('excerpt') or ''}".strip(),
+                "/news",
+                0.8,
+            )
+        )
     for doc in docs:
         doc.terms = tokens(doc.text)
     return docs

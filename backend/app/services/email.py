@@ -126,8 +126,7 @@ async def deliver_due(db: AsyncSession, limit: int = 25) -> dict[str, int]:
                 db,
                 """UPDATE email_outbox SET status = :status, last_error = :error,
                      next_attempt_at = NOW() + make_interval(mins => :backoff) WHERE id = :id""",
-                {"status": "failed" if final else "queued", "error": str(error)[:500],
-                 "backoff": 2 ** row["attempts"], "id": row["id"]},
+                {"status": "failed" if final else "queued", "error": str(error)[:500], "backoff": 2 ** row["attempts"], "id": row["id"]},
             )
         else:
             sent += 1

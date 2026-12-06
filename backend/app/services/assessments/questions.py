@@ -27,8 +27,14 @@ from app.services.assessments.common import (
     problem,
 )
 
-LEGACY_TYPE = {"mcq_single": "mcq", "mcq_multi": "multiple_select", "true_false": "true_false",
-               "short_answer": "short_answer", "descriptive": "descriptive", "coding": "coding"}
+LEGACY_TYPE = {
+    "mcq_single": "mcq",
+    "mcq_multi": "multiple_select",
+    "true_false": "true_false",
+    "short_answer": "short_answer",
+    "descriptive": "descriptive",
+    "coding": "coding",
+}
 STATUSES = ("draft", "pending", "approved", "rejected", "archived")
 TRUE_FALSE = ["True", "False"]
 MAX_OPTIONS = 10
@@ -160,11 +166,13 @@ def parse_question(payload: dict) -> QuestionIn:
     try:
         return QuestionIn.model_validate(payload)
     except ValidationError as error:
-        raise problem(422, "The question is invalid: " + " ".join(validation_messages(error)), "VALIDATION_ERROR",
-                      issues=validation_messages(error)) from error
+        raise problem(
+            422, "The question is invalid: " + " ".join(validation_messages(error)), "VALIDATION_ERROR", issues=validation_messages(error)
+        ) from error
 
 
 # ----------------------------------------------------------- canonical form
+
 
 def duplicate_key(prompt: str, options: list[str]) -> str:
     return normalize_text(prompt) + "\x1f" + "\x1e".join(sorted(normalize_text(option) for option in options))
@@ -194,8 +202,10 @@ def content_from_row(row: dict) -> dict:
     coding = from_json(row.get("coding_json"), {}) or {}
     if qtype == "coding":
         coding = {
-            "input_format": coding.get("input_format", ""), "output_format": coding.get("output_format", ""),
-            "constraints": coding.get("constraints", ""), "samples": coding.get("samples", []),
+            "input_format": coding.get("input_format", ""),
+            "output_format": coding.get("output_format", ""),
+            "constraints": coding.get("constraints", ""),
+            "samples": coding.get("samples", []),
             "language": coding.get("language", row.get("language") or ""),
         }
     return {
@@ -292,33 +302,44 @@ QUESTION_SELECT = "SELECT q.* FROM assessment_bank_questions q"
 async def _record_version(db: AsyncSession, question_id: str, actor_id: str | None) -> int:
     row = await one(db, "SELECT * FROM assessment_bank_questions WHERE id = :id", {"id": question_id})
     assert row is not None
-    return int(await scalar(
-        db,
-        """INSERT INTO assessment_question_versions (question_id, version, snapshot, actor_id, created_at)
+    return int(
+        await scalar(
+            db,
+            """INSERT INTO assessment_question_versions (question_id, version, snapshot, actor_id, created_at)
            VALUES (:question_id, :version, CAST(:snapshot AS jsonb), :actor, :at) RETURNING id""",
-        {"question_id": question_id, "version": row["version"], "snapshot": as_json(content_from_row(row)),
-         "actor": actor_id, "at": clock.now()},
-    ))
+            {"question_id": question_id, "version": row["version"], "snapshot": as_json(content_from_row(row)), "actor": actor_id, "at": clock.now()},
+        )
+    )
 
 
 async def head_version_id(db: AsyncSession, row: dict) -> int:
     """Version id of the question's head content (created if a legacy row lacks one)."""
-    version_id = await scalar(db, "SELECT id FROM assessment_question_versions WHERE question_id = :id AND version = :v",
-                              {"id": row["id"], "v": row["version"]})
+    version_id = await scalar(
+        db, "SELECT id FROM assessment_question_versions WHERE question_id = :id AND version = :v", {"id": row["id"], "v": row["version"]}
+    )
     if version_id is None:
         version_id = await _record_version(db, row["id"], row.get("created_by"))
     return int(version_id)
 
 
-async def _history(db: AsyncSession, question_id: str, actor_id: str | None, action: str, from_status: str | None,
-                   to_status: str, version: int, reason: str = "") -> None:
+async def _history(
+    db: AsyncSession, question_id: str, actor_id: str | None, action: str, from_status: str | None, to_status: str, version: int, reason: str = ""
+) -> None:
     await execute(
         db,
         """INSERT INTO assessment_question_review_history
              (question_id, actor_id, action, from_status, to_status, reason, version, created_at)
            VALUES (:q, :actor, :action, :from_status, :to_status, :reason, :version, :at)""",
-        {"q": question_id, "actor": actor_id, "action": action, "from_status": from_status, "to_status": to_status,
-         "reason": reason, "version": version, "at": clock.now()},
+        {
+            "q": question_id,
+            "actor": actor_id,
+            "action": action,
+            "from_status": from_status,
+            "to_status": to_status,
+            "reason": reason,
+            "version": version,
+            "at": clock.now(),
+        },
     )
 
 
@@ -371,14 +392,16 @@ async def insert_questions(db: AsyncSession, bank_id: str, questions: list[Quest
                VALUES (:id, :actor, 'submitted', 'draft', 'pending', '', 1, :at)""",
             [{"id": question_id, "actor": actor_id, "at": now} for question_id in ids],
         )
-    await execute(db, "UPDATE assessment_banks SET updated_at = :at, updated_by = :actor WHERE id = :id",
-                  {"at": now, "actor": actor_id, "id": bank_id})
+    await execute(
+        db, "UPDATE assessment_banks SET updated_at = :at, updated_by = :actor WHERE id = :id", {"at": now, "actor": actor_id, "id": bank_id}
+    )
     return ids
 
 
 async def edit_question(db: AsyncSession, bank_id: str, question_id: str, question: QuestionIn, actor_id: str) -> dict:
-    current = await one(db, "SELECT * FROM assessment_bank_questions WHERE id = :id AND bank_id = :bank FOR UPDATE",
-                        {"id": question_id, "bank": bank_id})
+    current = await one(
+        db, "SELECT * FROM assessment_bank_questions WHERE id = :id AND bank_id = :bank FOR UPDATE", {"id": question_id, "bank": bank_id}
+    )
     if not current:
         raise problem(404, "Question not found.", "NOT_FOUND")
     if current["review_status"] == "archived":
@@ -434,9 +457,12 @@ async def transition(db: AsyncSession, bank_id: str, question_ids: list[str], ac
         raise problem(404, f"{len(missing)} question(s) were not found in this bank.", "NOT_FOUND", question_ids=missing)
     invalid = [row["id"] for row in found if row["review_status"] not in allowed]
     if invalid:
-        raise problem(409, f"Cannot {action} {len(invalid)} question(s) in their current status "
-                           f"(allowed from: {', '.join(allowed)}). Nothing was changed.",
-                      "INVALID_TRANSITION", question_ids=invalid)
+        raise problem(
+            409,
+            f"Cannot {action} {len(invalid)} question(s) in their current status (allowed from: {', '.join(allowed)}). Nothing was changed.",
+            "INVALID_TRANSITION",
+            question_ids=invalid,
+        )
     now = clock.now()
     reviewed = action in ("approve", "reject")
     await execute(
@@ -453,13 +479,25 @@ async def transition(db: AsyncSession, bank_id: str, question_ids: list[str], ac
         """INSERT INTO assessment_question_review_history
              (question_id, actor_id, action, from_status, to_status, reason, version, created_at)
            VALUES (:id, :actor, :action, :from_status, :to_status, :reason, :version, :at)""",
-        [{"id": row["id"], "actor": actor_id, "action": history_action, "from_status": row["review_status"],
-          "to_status": target, "reason": reason.strip(), "version": row["version"], "at": now} for row in found],
+        [
+            {
+                "id": row["id"],
+                "actor": actor_id,
+                "action": history_action,
+                "from_status": row["review_status"],
+                "to_status": target,
+                "reason": reason.strip(),
+                "version": row["version"],
+                "at": now,
+            }
+            for row in found
+        ],
     )
     return [{"id": row["id"], "from": row["review_status"], "to": target} for row in found]
 
 
 # ------------------------------------------------------------------ banks
+
 
 def bank_view(row: dict) -> dict:
     counts = from_json(row.get("counts"), {}) or {}
@@ -505,6 +543,10 @@ async def get_bank(db: AsyncSession, bank_id: str) -> dict:
 
 
 async def existing_duplicate_keys(db: AsyncSession, bank_id: str) -> dict[str, str]:
-    found = await rows(db, """SELECT id, prompt, options_json FROM assessment_bank_questions
-                               WHERE bank_id = :bank AND review_status <> 'archived'""", {"bank": bank_id})
+    found = await rows(
+        db,
+        """SELECT id, prompt, options_json FROM assessment_bank_questions
+                               WHERE bank_id = :bank AND review_status <> 'archived'""",
+        {"bank": bank_id},
+    )
     return {duplicate_key(row["prompt"], [str(o) for o in (from_json(row["options_json"], []) or [])]): row["id"] for row in found}

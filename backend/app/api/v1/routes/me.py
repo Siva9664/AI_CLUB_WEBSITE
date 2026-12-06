@@ -42,8 +42,7 @@ async def get_profile(response: Response, user: dict = Depends(active_user), db:
 
 
 @router.patch("/profile")
-async def update_profile(request: Request, response: Response, user: dict = Depends(active_user),
-                         db: AsyncSession = Depends(get_session)) -> dict:
+async def update_profile(request: Request, response: Response, user: dict = Depends(active_user), db: AsyncSession = Depends(get_session)) -> dict:
     payload = await _json_object(request)
     protected = sorted(set(payload) & profile.PROTECTED_FIELDS)
     if protected:
@@ -68,8 +67,7 @@ async def get_preferences(user: dict = Depends(active_user)) -> dict:
 
 
 @router.patch("/preferences")
-async def update_preferences(body: profile.PreferencesUpdate, user: dict = Depends(active_user),
-                             db: AsyncSession = Depends(get_session)) -> dict:
+async def update_preferences(body: profile.PreferencesUpdate, user: dict = Depends(active_user), db: AsyncSession = Depends(get_session)) -> dict:
     preferences = await profile.update_preferences(db, user["id"], body)
     await db.commit()
     return {"preferences": preferences}
@@ -78,8 +76,7 @@ async def update_preferences(body: profile.PreferencesUpdate, user: dict = Depen
 @router.get("/avatar")
 async def get_avatar(user: dict = Depends(active_user), db: AsyncSession = Depends(get_session)) -> Response:
     data, mime = await avatars.read_avatar(db, user["id"])
-    return Response(content=data, media_type=mime,
-                    headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline", **NO_STORE})
+    return Response(content=data, media_type=mime, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": "inline", **NO_STORE})
 
 
 @router.put("/avatar")
@@ -109,8 +106,13 @@ async def delete_avatar(user: dict = Depends(active_user), db: AsyncSession = De
 
 
 @router.get("/notifications")
-async def list_notifications(response: Response, params: PageParams = Depends(page_params), unread: bool = Query(False),
-                             user: dict = Depends(active_user), db: AsyncSession = Depends(get_session)) -> dict:
+async def list_notifications(
+    response: Response,
+    params: PageParams = Depends(page_params),
+    unread: bool = Query(False),
+    user: dict = Depends(active_user),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
     response.headers.update(NO_STORE)
     items, total, unread_total = await inbox.list_inbox(db, user["id"], params, unread)
     return {**paged(items, total, params), "unread": unread_total}

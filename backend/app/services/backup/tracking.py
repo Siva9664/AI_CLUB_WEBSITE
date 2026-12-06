@@ -2,10 +2,18 @@
 
 import psycopg
 
-EXCLUDED_TABLES = frozenset({
-    "sessions", "rate_limit_counters", "job_runs", "email_outbox", "email_delivery_events", "alembic_version",
-    "schema_migrations", "user_recovery_previews",
-})
+EXCLUDED_TABLES = frozenset(
+    {
+        "sessions",
+        "rate_limit_counters",
+        "job_runs",
+        "email_outbox",
+        "email_delivery_events",
+        "alembic_version",
+        "schema_migrations",
+        "user_recovery_previews",
+    }
+)
 EXCLUDED_PREFIXES = ("backup_", "sheets_")
 
 # Rows to consider after a checkpoint: later ids, plus every transaction that may still have been in flight

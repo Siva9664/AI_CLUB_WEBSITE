@@ -81,14 +81,16 @@ async def test_reports_and_moderation(signed_in, sql):
     assert hidden.status_code == 200, hidden.text
     assert (await bob.get(f"/api/v1/community/posts/{post['id']}")).status_code == 404
     assert [item["id"] for item in (await moderator.get("/api/v1/admin/community/posts")).json()["items"]] == [post["id"]]
-    assert (await moderator.post(f"/api/v1/admin/community/posts/{post['id']}/moderate",
-                                 json={"action": "restore", "reason": "Reviewed"})).status_code == 200
+    assert (
+        await moderator.post(f"/api/v1/admin/community/posts/{post['id']}/moderate", json={"action": "restore", "reason": "Reviewed"})
+    ).status_code == 200
     locked = await moderator.post(f"/api/v1/admin/community/posts/{post['id']}/moderate", json={"action": "lock", "reason": "Resolved thread"})
     assert locked.status_code == 200
     assert (await bob.post(f"/api/v1/community/posts/{post['id']}/comments", json={"body": "late"})).status_code in (403, 409, 423)
     report_id = queue[0]["id"]
-    assert (await moderator.post(f"/api/v1/admin/community/reports/{report_id}/resolve",
-                                 json={"status": "resolved", "reason": "Handled"})).status_code == 200
+    assert (
+        await moderator.post(f"/api/v1/admin/community/reports/{report_id}/resolve", json={"status": "resolved", "reason": "Handled"})
+    ).status_code == 200
     assert (await moderator.get("/api/v1/admin/community/reports")).json()["items"] == []
     assert (await moderator.put(f"/api/v1/admin/community/posts/{post['id']}/pin", json={"reason": "Useful thread"})).status_code == 200
     assert (await bob.get("/api/v1/community/posts")).json()["pinned"][0]["id"] == post["id"]
@@ -136,16 +138,18 @@ async def test_comment_edit_and_comment_moderation(signed_in):
     assert edited.status_code == 200, edited.text
     top = (await alice.get(f"/api/v1/community/posts/{post['id']}/comments")).json()["items"]
     assert top[0]["body"] == "Edited reply" and top[0]["edited_at"] is not None
-    assert (await bob.post(f"/api/v1/admin/community/comments/{comment_id}/moderate",
-                           json={"action": "hide", "reason": "Off topic"})).status_code == 403
+    assert (
+        await bob.post(f"/api/v1/admin/community/comments/{comment_id}/moderate", json={"action": "hide", "reason": "Off topic"})
+    ).status_code == 403
     hidden = await moderator.post(f"/api/v1/admin/community/comments/{comment_id}/moderate", json={"action": "hide", "reason": "Off topic"})
     assert hidden.status_code == 200, hidden.text
     shown = (await alice.get(f"/api/v1/community/posts/{post['id']}/comments")).json()["items"]
     assert all(item["body"] != "Edited reply" for item in shown)
     queue = (await moderator.get("/api/v1/admin/community/comments", params={"status": "hidden"})).json()["items"]
     assert [item["id"] for item in queue] == [comment_id]
-    assert (await moderator.post(f"/api/v1/admin/community/comments/{comment_id}/moderate",
-                                 json={"action": "lock", "reason": "Not allowed"})).status_code == 422
+    assert (
+        await moderator.post(f"/api/v1/admin/community/comments/{comment_id}/moderate", json={"action": "lock", "reason": "Not allowed"})
+    ).status_code == 422
 
 
 async def test_moderator_post_detail_unpin_and_hidden_media(signed_in, private_storage):
@@ -155,8 +159,9 @@ async def test_moderator_post_detail_unpin_and_hidden_media(signed_in, private_s
     image_id = (await alice.post("/api/v1/community/uploads", files={"file": ("a.png", _png(), "image/png")})).json()["image"]["id"]
     post = (await alice.post("/api/v1/community/posts", json={**POST, "attachments": [{"id": image_id}]})).json()["post"]
     assert (await moderator.put(f"/api/v1/admin/community/posts/{post['id']}/pin", json={"reason": "Helpful"})).status_code == 200
-    assert (await moderator.request("DELETE", f"/api/v1/admin/community/posts/{post['id']}/pin",
-                                    json={"reason": "No longer current"})).status_code == 200
+    assert (
+        await moderator.request("DELETE", f"/api/v1/admin/community/posts/{post['id']}/pin", json={"reason": "No longer current"})
+    ).status_code == 200
     assert (await bob.get("/api/v1/community/posts")).json()["pinned"] == []
     await moderator.post(f"/api/v1/admin/community/posts/{post['id']}/moderate", json={"action": "hide", "reason": "Checking image"})
     assert (await bob.get(f"/api/v1/community/media/{image_id}")).status_code == 404

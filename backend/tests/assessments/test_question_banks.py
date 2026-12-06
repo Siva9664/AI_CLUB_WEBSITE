@@ -63,8 +63,7 @@ async def test_review_workflow_versions_and_history(manager, signed_in, sql):
     assert [v["version"] for v in versions] == [2, 1]
     assert versions[1]["snapshot"]["prompt"] == "Pick one" and versions[0]["snapshot"]["prompt"] == "Pick exactly one"
     history = (await manager.get(f"{base}/{qid}/history")).json()["items"]
-    assert [h["action"] for h in reversed(history)] == ["created", "submitted", "rejected", "edited", "submitted", "approved",
-                                                        "archived", "restored"]
+    assert [h["action"] for h in reversed(history)] == ["created", "submitted", "rejected", "edited", "submitted", "approved", "archived", "restored"]
     assert next(h for h in history if h["action"] == "rejected")["reason"] == "Ambiguous wording"
 
 
@@ -106,8 +105,15 @@ async def test_import_preview_reports_errors_and_duplicates(manager):
         mcq_rows(1, "easy", "Existing")[0],  # duplicate of a question already in the bank
         {"type": "true_false", "difficulty": "hard", "prompt": "Earth is round", "correct": "true"},
         {"type": "short_answer", "difficulty": "easy", "prompt": "Expand AI", "accepted_answers": "Artificial Intelligence|A.I."},
-        {"type": "coding", "difficulty": "hard", "prompt": "FizzBuzz", "input_format": "n", "sample_input_1": "3",
-         "sample_output_1": "Fizz", "rubric": "Logic"},
+        {
+            "type": "coding",
+            "difficulty": "hard",
+            "prompt": "FizzBuzz",
+            "input_format": "n",
+            "sample_input_1": "3",
+            "sample_output_1": "Fizz",
+            "rubric": "Logic",
+        },
         {"type": "", "difficulty": "", "prompt": ""},  # blank line ignored
     ]
     url = f"/api/v1/admin/question-banks/{bank}/import/preview"
@@ -124,8 +130,9 @@ async def test_import_preview_reports_errors_and_duplicates(manager):
     assert rejected.status_code == 422 and rejected.json()["code"] == "IMPORT_INVALID"
     listing = (await manager.get(f"/api/v1/admin/question-banks/{bank}/questions")).json()
     assert listing["total"] == 1
-    skipped = await manager.post(commit, files={"file": ("q.csv", csv_bytes(records), "text/csv")},
-                                 data={"on_invalid": "skip", "initial_status": "pending"})
+    skipped = await manager.post(
+        commit, files={"file": ("q.csv", csv_bytes(records), "text/csv")}, data={"on_invalid": "skip", "initial_status": "pending"}
+    )
     assert skipped.status_code == 201 and skipped.json()["imported"] == 5 and skipped.json()["skipped"] == 5
     imported = (await manager.get(f"/api/v1/admin/question-banks/{bank}/questions?status=pending")).json()["items"]
     coding = next(q for q in imported if q["type"] == "coding")
@@ -143,8 +150,9 @@ async def test_xlsx_import_template_and_export_round_trip(manager):
     bank = await create_bank(manager)
     template = await manager.get("/api/v1/admin/question-banks/import-template?format=xlsx")
     assert template.status_code == 200
-    preview = await manager.post(f"/api/v1/admin/question-banks/{bank}/import/preview",
-                                 files={"file": ("template.xlsx", template.content, "application/octet-stream")})
+    preview = await manager.post(
+        f"/api/v1/admin/question-banks/{bank}/import/preview", files={"file": ("template.xlsx", template.content, "application/octet-stream")}
+    )
     assert preview.json()["valid_rows"] == 3, preview.text
 
     workbook = Workbook()
@@ -156,8 +164,9 @@ async def test_xlsx_import_template_and_export_round_trip(manager):
         cell.data_type = "s"  # text that starts with '=' or '-', as a spreadsheet stores typed text
     buffer = io.BytesIO()
     workbook.save(buffer)
-    committed = await manager.post(f"/api/v1/admin/question-banks/{bank}/import/commit",
-                                   files={"file": ("q.xlsx", buffer.getvalue(), "application/octet-stream")})
+    committed = await manager.post(
+        f"/api/v1/admin/question-banks/{bank}/import/commit", files={"file": ("q.xlsx", buffer.getvalue(), "application/octet-stream")}
+    )
     assert committed.status_code == 201 and committed.json()["imported"] == 2, committed.text
 
     exported = await manager.get(f"/api/v1/admin/question-banks/{bank}/export?format=csv")
@@ -173,8 +182,9 @@ async def test_xlsx_import_template_and_export_round_trip(manager):
     other = await create_bank(manager, "Copy")
     for fmt, content in (("csv", exported.content), ("xlsx", xlsx.content)):
         target = other if fmt == "csv" else await create_bank(manager, "Copy 2")
-        result = await manager.post(f"/api/v1/admin/question-banks/{target}/import/commit",
-                                    files={"file": (f"export.{fmt}", content, "application/octet-stream")})
+        result = await manager.post(
+            f"/api/v1/admin/question-banks/{target}/import/commit", files={"file": (f"export.{fmt}", content, "application/octet-stream")}
+        )
         assert result.status_code == 201 and result.json()["imported"] == 2, result.text
         copied = (await manager.get(f"/api/v1/admin/question-banks/{target}/questions?q=SUM")).json()["items"][0]
         assert copied["prompt"] == "=SUM(1,1) is a formula?" and copied["options"][0]["text"] == "-yes"

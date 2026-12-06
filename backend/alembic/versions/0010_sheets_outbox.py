@@ -1,4 +1,5 @@
 """Restore UUID tracking and transactional Sheets outbox."""
+
 from alembic import op
 
 revision = "0010_sheets_outbox"
