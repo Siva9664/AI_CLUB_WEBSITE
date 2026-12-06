@@ -480,7 +480,8 @@ async def test_live_monitoring_statuses(manager, signed_in, frozen):
     monitor = (await manager.get(f"/api/v1/admin/assessments/{assessment_id}/monitor")).json()
     statuses = {row["student"]["name"]: (row["status"], row["answered"]) for row in monitor["students"]}
     assert statuses == {"A idle": ("not_started", 0), "B active": ("in_progress", 1), "C done": ("submitted", 0)}
-    assert monitor["summary"] == {"not_started": 1, "in_progress": 1, "submitted": 1, "expired": 0}
+    assert monitor["summary"] == {"not_started": 1, "in_progress": 1, "submitted": 1, "expired": 0, "eligible": 3, "started": 2,
+                                  "active": 1}
     by_name = {row["student"]["name"]: row for row in monitor["students"]}
     assert by_name["B active"]["time_remaining_seconds"] == 29 * 60 and by_name["B active"]["last_save_at"]
     assert idle["id"] in {row["student"]["id"] for row in monitor["students"]}
@@ -497,3 +498,38 @@ async def test_close_finalizes_in_progress_attempts(manager, signed_in, frozen, 
     assert sql("SELECT status, submission_reason FROM assessment_attempts WHERE id = %s", (attempt["attempt_id"],),
                fetch="one") == ("submitted", "closed_by_admin")
     assert (await start(student_api, assessment_id, secrets.token_hex(3))).status_code in (404, 409)
+
+
+async def test_monitor_counts_autosave_time_and_recent_events(manager, signed_in, frozen):
+    idle_api, _ = await signed_in("student", name="A idle")
+    busy_api, _ = await signed_in("student", name="B busy")
+    late_api, _ = await signed_in("student", name="C late")
+    _, assessment_id = await _setup(manager, frozen, duration_minutes=10)
+    busy = await _begin(manager, busy_api, assessment_id)
+    late = await _begin(manager, late_api, assessment_id)
+    frozen.advance(30)
+    question = busy["questions"][0]
+    saved = await busy_api.put(f"/api/v1/student/attempts/{busy['attempt_id']}/answers/{question['id']}",
+                               json={"response": {"option_id": question["options"][0]["id"]}, "client_seq": 1})
+    acknowledged_at = saved.json()["saved_at"]
+    for kind in ("tab_switch", "fullscreen_exit", "copy", "paste", "window_blur", "window_focus", "tab_switch"):
+        frozen.advance(1)
+        posted = await busy_api.post(f"/api/v1/student/attempts/{busy['attempt_id']}/events",
+                                     json={"events": [{"type": kind}]})
+        assert posted.status_code == 200, posted.text
+    stale = await busy_api.put(f"/api/v1/student/attempts/{busy['attempt_id']}/answers/{question['id']}",
+                               json={"response": {"option_id": question["options"][1]["id"]}, "client_seq": 1})
+    assert stale.json()["saved"] is True and stale.json()["saved_at"] == acknowledged_at
+    frozen.advance(11 * 60)
+    monitor = (await manager.get(f"/api/v1/admin/assessments/{assessment_id}/monitor")).json()
+    assert monitor["summary"] == {"not_started": 1, "in_progress": 0, "submitted": 0, "expired": 2, "eligible": 3, "started": 2,
+                                  "active": 0}
+    by_name = {row["student"]["name"]: row for row in monitor["students"]}
+    assert by_name["A idle"]["status"] == "not_started" and by_name["A idle"]["recent_events"] == []
+    assert by_name["A idle"]["last_autosave_at"] is None
+    assert by_name["B busy"]["status"] == "expired" and by_name["B busy"]["last_autosave_at"] == acknowledged_at
+    recent = by_name["B busy"]["recent_events"]
+    assert [event["type"] for event in recent] == ["tab_switch", "window_focus", "window_blur", "paste", "copy"]
+    assert recent[0]["at"] > recent[-1]["at"] and by_name["B busy"]["event_total"] == 7
+    assert by_name["C late"]["status"] == "expired" and by_name["C late"]["last_autosave_at"] is None and late["attempt_id"]
+    assert by_name["C late"]["recent_events"] == []

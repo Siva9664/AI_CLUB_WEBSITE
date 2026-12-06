@@ -130,17 +130,40 @@ The schema changes are in `backend/alembic/versions/0004_assessment_engine.py`. 
 - `GET`, `PATCH` and `DELETE /{id}`
 - `POST /{id}/pool-check`
 - `GET /{id}/preview`
-- `POST /{id}/publish`, `POST /{id}/unpublish`, `POST /{id}/close`, `POST /{id}/archive`
+- `POST /{id}/publish`, `POST /{id}/unpublish`, `POST /{id}/close`, `POST /{id}/cancel`, `POST /{id}/archive`
+- `POST /{id}/open-now` (bring the opening time of a published assessment forward)
+- `POST /{id}/duplicate` (draft copy; a window that already ended is cleared)
 - `PUT /{id}/eligibility`
+- `POST /eligibility/resolve` (preview a rule set without saving) and `POST /eligibility/import` (CSV/XLSX of member IDs or
+  register numbers; returns matched student ids, unknown and duplicate identifiers)
 - `GET /{id}/eligible-students`
 - `GET /{id}/access-code`
-- `GET /{id}/monitor`
+- `GET /{id}/monitor`: `summary` (`eligible`, `started`, `not_started`, `active`, `in_progress`, `submitted`, `expired`) and, per
+  student, the latest attempt with `last_autosave_at` (the last autosave the server acknowledged), `event_counts`,
+  `event_total` and the five most recent integrity events (`recent_events`: type and server time)
 - `GET /{id}/attempts`
 - `POST /{id}/marks-visibility`
 - `POST /{id}/release-results`
 - `POST /{id}/withhold-results`
 - `GET /{id}/analytics`
 - `GET /{id}/results/export?format=csv|xlsx|pdf`
+
+### Reports — `/admin/assessment-reports`
+
+Cross-assessment staff reporting (replaces the legacy `/api/analytics` and review endpoints). Filters on every list and export:
+`department`, `academic_year`, `batch`, `section`, `category`, `assessment_id`, `search`, `date_from`, `date_to`, `status`.
+
+- `GET` (`analytics:read`): participation and completion rates, average, highest and lowest percentage, pass rate, per
+  assessment statistics, comparisons by department, academic year, batch and section, leaderboard, monthly trend, score
+  distribution and filter options
+- `GET /results` (`analytics:read`): one row per attempt plus one `not_started` row per eligible student, paged
+- `GET /results/export?format=csv|xlsx|pdf` (`reports:export`)
+- `GET /students/{id}` (`analytics:read`) and `GET /students/{id}/export`: one student's history across assessments, attempts,
+  trend and performance band
+- `GET /attempts/{id}/export?format=pdf|csv|xlsx` (`reports:export`): individual report with answers, keys and outcomes
+
+Percentages use exact decimals (four places). Pass or fail follows each assessment's own rule; assessments without a rule do
+not count towards pass rates. These endpoints are staff-only: students only ever receive `{visible, obtained, max}`.
 
 ### Attempts and groups
 
@@ -184,6 +207,8 @@ cd backend
 uv run pytest -q tests/assessments -m 'not slow'               # uses the isolated test cluster on 127.0.0.1:5434
 RUN_SLOW=1 uv run pytest -q tests/assessments -m slow          # real-time code rotation (about 75 s)
 ```
+
+`test_reports.py` covers the report endpoints, `test_admin_lifecycle.py` duplicate, cancel, open-now and eligibility preview/import.
 
 `test_acceptance.py` covers the full scenario:
 

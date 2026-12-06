@@ -245,6 +245,8 @@ async def admin_review(db: AsyncSession, attempt_id: str) -> dict:
 
 # -------------------------------------------------------------- monitoring
 
+RECENT_EVENTS = 5
+
 async def monitor(db: AsyncSession, assessment: dict) -> dict:
     await attempts.settle_due(db, assessment_id=assessment["id"])
     found = await rows(
@@ -271,6 +273,20 @@ async def monitor(db: AsyncSession, assessment: dict) -> dict:
          ORDER BY r.name, r.member_id""",
         {"assessment_id": assessment["id"]},
     )
+    eligible = int(await scalar(db, "SELECT count(*) FROM (" + roster_sql() + ") r", {"assessment_id": assessment["id"]}) or 0)
+    recent = await rows(
+        db,
+        """SELECT x.attempt_id, x.event_type, x.created_at FROM (
+               SELECT e.attempt_id, e.event_type, e.created_at,
+                      row_number() OVER (PARTITION BY e.attempt_id ORDER BY e.created_at DESC, e.id DESC) AS rn
+               FROM assessment_attempt_events e JOIN assessment_attempts t ON t.id = e.attempt_id
+               WHERE t.assessment_id = :a) x
+           WHERE x.rn <= :n ORDER BY x.attempt_id, x.created_at DESC""",
+        {"a": assessment["id"], "n": RECENT_EVENTS},
+    )
+    recent_by_attempt: dict[str, list[dict]] = {}
+    for event in recent:
+        recent_by_attempt.setdefault(event["attempt_id"], []).append({"type": event["event_type"], "at": iso(event["created_at"])})
     now = clock.now()
     students, summary = [], {"not_started": 0, "in_progress": 0, "submitted": 0, "expired": 0}
     for row in found:
@@ -292,8 +308,13 @@ async def monitor(db: AsyncSession, assessment: dict) -> dict:
             "answered": int(row["answered"]), "question_count": int(row["question_total"] or 0),
             "last_save_at": iso(row["last_save"]), "started_at": iso(row["started_at"]), "deadline": iso(row["expires_at"]),
             "submitted_at": iso(row["submitted_at"]), "time_remaining_seconds": remaining,
+            "last_autosave_at": iso(row["last_save"]),
             "event_counts": from_json(row["event_counts"], {}), "event_total": int(row["event_total"]),
+            "recent_events": recent_by_attempt.get(row["attempt_id"], []),
         })
+    summary["eligible"] = eligible
+    summary["started"] = summary["in_progress"] + summary["submitted"] + summary["expired"]
+    summary["active"] = summary["in_progress"]
     return {"assessment_id": assessment["id"], "server_now": iso(now), "summary": summary, "students": students}
 
 

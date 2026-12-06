@@ -332,8 +332,8 @@ async def submit(db: AsyncSession, attempt_id: str, student_id: str, idempotency
             "question_count": int(total or 0)}
 
 
-async def close_assessment_attempts(db: AsyncSession, assessment_id: str) -> int:
-    """Finalize every in-progress attempt of an assessment being closed (caller commits)."""
+async def close_assessment_attempts(db: AsyncSession, assessment_id: str, reason: str = "closed_by_admin") -> int:
+    """Finalize every in-progress attempt of an assessment being closed or cancelled (caller commits)."""
     ids = await rows(db, "SELECT id FROM assessment_attempts WHERE assessment_id = :a AND status = 'in_progress' ORDER BY id FOR UPDATE",
                      {"a": assessment_id})
     now = clock.now()
@@ -342,5 +342,5 @@ async def close_assessment_attempts(db: AsyncSession, assessment_id: str) -> int
         if now >= attempt["expires_at"]:
             await finalize(db, attempt, "expired", attempt["expires_at"])
         else:
-            await finalize(db, attempt, "closed_by_admin", now)
+            await finalize(db, attempt, reason, now)
     return len(ids)

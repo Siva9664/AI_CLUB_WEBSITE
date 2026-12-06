@@ -15,6 +15,7 @@ import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -37,16 +38,33 @@ def express_inventory() -> list[tuple[str, str]]:
     return [(r[0], r[1]) for r in rows if r]
 
 
-def fastapi_routes() -> set[tuple[str, str]]:
-    from app.main import app
-
-    routes = set()
-    for route in app.routes:
+def _collect(route: Any, prefix: str, out: list) -> None:
+    rtype = type(route).__name__
+    if rtype == "_IncludedRouter":
+        ctx = getattr(route, "include_context", None)
+        pfx = getattr(ctx, "prefix", "") or ""
+        for sub in getattr(getattr(route, "original_router", None), "routes", []) or []:
+            _collect(sub, prefix + pfx, out)
+    elif rtype == "Mount":
+        pfx = getattr(route, "path", "") or ""
+        app_ = getattr(route, "app", None)
+        if app_ is not None:
+            for sub in getattr(app_, "routes", []) or []:
+                _collect(sub, prefix + pfx, out)
+    else:
         for method in getattr(route, "methods", None) or []:
             if method in {"HEAD", "OPTIONS"}:
                 continue
-            routes.add((method, norm(route.path)))
-    return routes
+            out.append((method, norm(prefix + route.path)))
+
+
+def fastapi_routes() -> set[tuple[str, str]]:
+    from app.main import app
+
+    out: list = []
+    for route in app.routes:
+        _collect(route, "", out)
+    return {(m, norm(p)) for m, p in out}
 
 
 def test_ids() -> set[str]:

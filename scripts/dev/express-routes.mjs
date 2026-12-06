@@ -48,6 +48,8 @@ function scan(file, prefix, onlyRouter) {
   const re = /(\w+)\.(get|post|put|patch|delete|all)\(\s*(\[[^\]]*\]|'[^']*'|"[^"]*"|`[^`]*`)([^\n]{0,400})/g;
   for (const m of src.matchAll(re)) {
     const owner = m[1];
+    // '/' + segment + '/:id/vote' inside a loop: expanded by the loop handler below, not a route itself.
+    if (/^\s*\+/.test(m[4])) continue;
     if (onlyRouter ? owner !== onlyRouter : !/^(router|\w+Router)$/.test(owner)) continue;
     const paths = m[3].startsWith('[') ? m[3].slice(1, -1).split(',').map(s => s.trim().slice(1, -1)) : [m[3].slice(1, -1)];
     for (const p of paths) add(m[2], prefix + (p === '/' ? '' : p), file, m[4]);

@@ -9,6 +9,8 @@ ever eligible. The resolved roster is materialised into
 update), so student listing and live monitoring are simple indexed joins.
 """
 
+import csv
+import io
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -214,3 +216,80 @@ async def group_rows(db: AsyncSession, group_id: str | None = None) -> list[dict
            GROUP BY g.id ORDER BY lower(g.name)""",
         {"id": group_id},
     )
+
+
+# -------------------------------------------------------------- identifier files
+
+ID_HEADERS = {"studentid", "memberid", "registernumber", "registerno", "rollnumber", "rollno", "email", "id", "identifier"}
+MAX_IDENTIFIERS = 5000
+MAX_ID_FILE_BYTES = 2 * 1024 * 1024
+
+
+def read_identifiers(filename: str, content: bytes) -> list[str]:
+    """Member IDs / register numbers from a one-column (or headed) CSV or XLSX file."""
+    if not content:
+        raise problem(422, "The uploaded file is empty.", "IMPORT_INVALID")
+    if len(content) > MAX_ID_FILE_BYTES:
+        raise problem(413, "The file must be at most 2 MB.", "IMPORT_TOO_LARGE")
+    name = (filename or "").lower()
+    if name.endswith(".csv"):
+        try:
+            table = [list(record) for record in csv.reader(io.StringIO(content.decode("utf-8-sig")))]
+        except UnicodeDecodeError as error:
+            raise problem(422, "CSV files must be UTF-8 encoded.", "IMPORT_INVALID") from error
+    elif name.endswith(".xlsx"):
+        from openpyxl import load_workbook
+
+        try:
+            workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+            table = [["" if cell is None else str(cell) for cell in record]
+                     for record in workbook.worksheets[0].iter_rows(max_row=MAX_IDENTIFIERS + 2, values_only=True)]
+            workbook.close()
+        except Exception as error:  # noqa: BLE001 - any parser failure means an unreadable workbook
+            raise problem(422, "The XLSX file could not be read.", "IMPORT_INVALID") from error
+    else:
+        raise problem(422, "Upload a .csv or .xlsx file.", "IMPORT_INVALID")
+    column, start = 0, 0
+    if table:
+        headings = ["".join(ch for ch in cell.lower() if ch.isalnum()) for cell in table[0]]
+        for index, heading in enumerate(headings):
+            if heading in ID_HEADERS:
+                column, start = index, 1
+                break
+    values = [record[column].strip() for record in table[start:] if len(record) > column and record[column].strip()]
+    if not values:
+        raise problem(422, "The file contains no student IDs or register numbers.", "IMPORT_INVALID")
+    if len(values) > MAX_IDENTIFIERS:
+        raise problem(422, f"Import at most {MAX_IDENTIFIERS} IDs at a time.", "IMPORT_TOO_LARGE")
+    return values
+
+
+async def match_identifiers(db: AsyncSession, identifiers: list[str]) -> dict:
+    """Resolve identifiers to active students: {student_ids, unknown, duplicates, total}."""
+    found = await rows(
+        db,
+        """SELECT u.id, lower(u.member_id) AS member_id, lower(coalesce(p.academic_roll_number, '')) AS roll,
+                  lower(coalesce(u.roll_number, '')) AS user_roll, lower(coalesce(u.email, '')) AS email """ + ACTIVE_STUDENTS +
+        """ AND (lower(u.member_id) = ANY(:ids) OR lower(coalesce(p.academic_roll_number, '')) = ANY(:ids)
+                 OR lower(coalesce(u.roll_number, '')) = ANY(:ids) OR lower(coalesce(u.email, '')) = ANY(:ids))""",
+        {"ids": [identifier.lower() for identifier in identifiers]},
+    )
+    index: dict[str, str] = {}
+    for row in found:
+        for key in (row["member_id"], row["roll"], row["user_roll"], row["email"]):
+            if key:
+                index.setdefault(key, row["id"])
+    ids: list[str] = []
+    unknown: list[str] = []
+    duplicates: list[str] = []
+    seen: set[str] = set()
+    for identifier in identifiers:
+        student_id = index.get(identifier.lower())
+        if not student_id:
+            unknown.append(identifier)
+        elif student_id in seen:
+            duplicates.append(identifier)
+        else:
+            seen.add(student_id)
+            ids.append(student_id)
+    return {"student_ids": ids, "unknown": unknown, "duplicates": duplicates, "total": len(identifiers)}

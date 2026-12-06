@@ -122,3 +122,48 @@ async def test_media_upload_attach_and_visibility(signed_in, private_storage):
 
 async def test_community_requires_sign_in(client):
     assert (await client.get("/api/v1/community/posts")).status_code == 401
+
+
+async def test_comment_edit_and_comment_moderation(signed_in):
+    alice, _, _ = await signed_in("student")
+    bob, _, _ = await signed_in("student")
+    moderator, _, _ = await signed_in("community_moderator")
+    post = (await alice.post("/api/v1/community/posts", json=POST)).json()["post"]
+    created = (await bob.post(f"/api/v1/community/posts/{post['id']}/comments", json={"body": "First draft"})).json()
+    comment_id = created.get("comment", created)["id"]
+    assert (await alice.patch(f"/api/v1/community/comments/{comment_id}", json={"body": "Not mine"})).status_code in (403, 404)
+    edited = await bob.patch(f"/api/v1/community/comments/{comment_id}", json={"body": "Edited reply"})
+    assert edited.status_code == 200, edited.text
+    top = (await alice.get(f"/api/v1/community/posts/{post['id']}/comments")).json()["items"]
+    assert top[0]["body"] == "Edited reply" and top[0]["edited_at"] is not None
+    assert (await bob.post(f"/api/v1/admin/community/comments/{comment_id}/moderate",
+                           json={"action": "hide", "reason": "Off topic"})).status_code == 403
+    hidden = await moderator.post(f"/api/v1/admin/community/comments/{comment_id}/moderate", json={"action": "hide", "reason": "Off topic"})
+    assert hidden.status_code == 200, hidden.text
+    shown = (await alice.get(f"/api/v1/community/posts/{post['id']}/comments")).json()["items"]
+    assert all(item["body"] != "Edited reply" for item in shown)
+    queue = (await moderator.get("/api/v1/admin/community/comments", params={"status": "hidden"})).json()["items"]
+    assert [item["id"] for item in queue] == [comment_id]
+    assert (await moderator.post(f"/api/v1/admin/community/comments/{comment_id}/moderate",
+                                 json={"action": "lock", "reason": "Not allowed"})).status_code == 422
+
+
+async def test_moderator_post_detail_unpin_and_hidden_media(signed_in, private_storage):
+    alice, _, _ = await signed_in("student")
+    bob, _, _ = await signed_in("student")
+    moderator, _, _ = await signed_in("community_moderator")
+    image_id = (await alice.post("/api/v1/community/uploads", files={"file": ("a.png", _png(), "image/png")})).json()["image"]["id"]
+    post = (await alice.post("/api/v1/community/posts", json={**POST, "attachments": [{"id": image_id}]})).json()["post"]
+    assert (await moderator.put(f"/api/v1/admin/community/posts/{post['id']}/pin", json={"reason": "Helpful"})).status_code == 200
+    assert (await moderator.request("DELETE", f"/api/v1/admin/community/posts/{post['id']}/pin",
+                                    json={"reason": "No longer current"})).status_code == 200
+    assert (await bob.get("/api/v1/community/posts")).json()["pinned"] == []
+    await moderator.post(f"/api/v1/admin/community/posts/{post['id']}/moderate", json={"action": "hide", "reason": "Checking image"})
+    assert (await bob.get(f"/api/v1/community/media/{image_id}")).status_code == 404
+    detail = await moderator.get(f"/api/v1/admin/community/posts/{post['id']}")
+    assert detail.status_code == 200 and detail.json()["post"]["status"] == "hidden"
+    attachment = detail.json()["post"]["attachments"][0]
+    assert attachment["url"] == f"/api/v1/admin/community/media/{image_id}"
+    assert (await moderator.get(attachment["url"])).headers["content-type"] == "image/webp"
+    assert (await moderator.get(attachment["thumbnail_url"])).status_code == 200
+    assert (await bob.get(f"/api/v1/admin/community/media/{image_id}")).status_code == 403

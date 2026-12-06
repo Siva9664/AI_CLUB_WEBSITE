@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Body, Depends, Query, Response
+from fastapi import APIRouter, Body, Depends, File, Query, Response, UploadFile
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +11,7 @@ from app.core.audit import audit
 from app.core.database import as_json, execute, get_session, rows, scalar
 from app.services.assessments import access_codes, attempts, clock, eligibility, results, wizard
 from app.services.assessments.common import download, page_info, problem
+from app.services.assessments.eligibility import EligibilityConfig
 
 PREFIX = "/admin/assessments"
 TAGS = ["assessments-admin"]
@@ -85,6 +86,27 @@ async def create_assessment(body: dict = Body(...), user: dict = Depends(manage)
     await audit(db, user["id"], "assessment.created", "assessment", assessment_id, {"title": config.title})
     await db.commit()
     return await _view(db, assessment_id)
+
+
+@router.post("/eligibility/resolve")
+async def resolve_eligibility(rules: EligibilityConfig, _user: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    """Preview who a rule set would admit, without saving anything."""
+    ids, issues = await eligibility.resolve(db, rules)
+    sample = await rows(db, """SELECT u.id AS student_id, u.name, u.member_id, coalesce(p.academic_roll_number, '') AS register_number,
+                                      coalesce(p.department, '') AS department, p.academic_year, coalesce(p.batch, '') AS batch,
+                                      coalesce(p.section, '') AS section
+                               FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id WHERE u.id = ANY(:ids)
+                               ORDER BY u.name, u.member_id LIMIT 200""", {"ids": ids})
+    return {"count": len(ids), "students": sample, "issues": issues}
+
+
+@router.post("/eligibility/import")
+async def import_identifiers(file: UploadFile = File(...), _user: dict = Depends(manage),
+                             db: AsyncSession = Depends(get_session)) -> dict:
+    """Read member IDs / register numbers from a CSV or XLSX file and report which match active students."""
+    content = await file.read(eligibility.MAX_ID_FILE_BYTES + 1)
+    identifiers = eligibility.read_identifiers(file.filename or "", content)
+    return await eligibility.match_identifiers(db, identifiers)
 
 
 @router.get("/{assessment_id}")
@@ -168,6 +190,55 @@ async def close(assessment_id: str, user: dict = Depends(manage), db: AsyncSessi
     await audit(db, user["id"], "assessment.closed", "assessment", assessment_id, {"finalized_attempts": finalized})
     await db.commit()
     return {**await _view(db, assessment_id), "finalized_attempts": finalized}
+
+
+@router.post("/{assessment_id}/cancel")
+async def cancel(assessment_id: str, user: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    """Withdraw an assessment: saved answers of running attempts are graded and submitted, new attempts are refused."""
+    row = await _load(db, assessment_id, lock=True)
+    _require_v2(row)
+    if row["status"] not in ("published", "unpublished", "closed"):
+        raise problem(409, "Only published, unpublished or closed assessments can be cancelled.", "NOT_CANCELLABLE")
+    await execute(db, "UPDATE assessments SET status = 'cancelled', updated_at = :at WHERE id = :id",
+                  {"at": clock.now(), "id": assessment_id})
+    finalized = await attempts.close_assessment_attempts(db, assessment_id, "cancelled_by_admin")
+    await audit(db, user["id"], "assessment.cancelled", "assessment", assessment_id, {"finalized_attempts": finalized})
+    await db.commit()
+    return {**await _view(db, assessment_id), "finalized_attempts": finalized}
+
+
+@router.post("/{assessment_id}/open-now")
+async def open_now(assessment_id: str, user: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    """Bring the opening time of a published assessment forward to the present."""
+    row = await _load(db, assessment_id, lock=True)
+    _require_v2(row)
+    now = clock.now()
+    if row["status"] != "published":
+        raise problem(409, "Only published assessments can be opened early.", "NOT_PUBLISHED")
+    if row["end_at"] is not None and row["end_at"] <= now:
+        raise problem(409, "The closing time has passed; duplicate the assessment to schedule it again.", "WINDOW_PASSED")
+    if row["start_at"] is not None and row["start_at"] <= now:
+        raise problem(409, "The assessment is already open.", "ALREADY_OPEN")
+    await execute(db, "UPDATE assessments SET start_at = :at, updated_at = :at WHERE id = :id", {"at": now, "id": assessment_id})
+    await audit(db, user["id"], "assessment.opened_early", "assessment", assessment_id)
+    await db.commit()
+    return await _view(db, assessment_id)
+
+
+@router.post("/{assessment_id}/duplicate", status_code=201)
+async def duplicate(assessment_id: str, user: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    """Create a draft copy with the same settings; a window that has already ended is cleared."""
+    row = await _load(db, assessment_id)
+    _require_v2(row)
+    config = wizard.config_from_row(row, await wizard.bank_ids_of(db, assessment_id))
+    config["title"] = f"{row['title'][:152]} (copy)"
+    if row["end_at"] is not None and row["end_at"] <= clock.now():
+        config["opens_at"] = config["closes_at"] = None
+    parsed = wizard.parse_config(config)
+    copy_id = await wizard.create(db, parsed, user["id"])
+    await audit(db, user["id"], "assessment.duplicated", "assessment", copy_id, {"source": assessment_id})
+    await db.commit()
+    return await _view(db, copy_id)
 
 
 @router.post("/{assessment_id}/archive")
