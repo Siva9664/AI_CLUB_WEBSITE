@@ -43,11 +43,14 @@ const CommunityPage = lazy(() => import('./pages/CommunityPage'));
 const CommunityPostPage = lazy(() => import('./pages/CommunityPostPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage'));
-const AdminOperationsPage = lazy(() => import('./pages/AdminOperationsPage'));
+const SystemHealthPage = lazy(() => import('./portal/admin/SystemHealthPage'));
+const AuditLogsPage = lazy(() => import('./portal/admin/AuditLogsPage'));
+const MediaLibraryPage = lazy(() => import('./portal/admin/MediaLibraryPage'));
+const SettingsPage = lazy(() => import('./portal/admin/SettingsPage'));
 const AdminContentPage = lazy(() => import('./pages/AdminContentPage'));
 const AdminCatalogPage = lazy(() => import('./pages/AdminCatalogPage'));
 const AdminNewsPage = lazy(() => import('./pages/AdminNewsPage'));
-const AdminStudentsPage = lazy(() => import('./pages/AdminStudentsPage'));
+const StudentsPage = lazy(() => import('./portal/admin/StudentsPage'));
 const QuestionBanksPage = lazy(() => import('./portal/admin/QuestionBanksPage'));
 const AssessmentsPage = lazy(() => import('./portal/admin/AssessmentsPage'));
 const AssessmentWizard = lazy(() => import('./portal/admin/AssessmentWizard'));
@@ -56,7 +59,8 @@ const ReviewPages = lazy(() => import('./portal/admin/ReviewPages'));
 const AnalyticsPage = lazy(() => import('./portal/admin/AnalyticsPage'));
 const BackupsPage = lazy(() => import('./portal/admin/BackupsPage'));
 const AdminModerationPage = lazy(() => import('./pages/AdminModerationPage'));
-const AdminAccountsPage = lazy(() => import('./pages/AdminAccountsPage'));
+const StaffAccountsPage = lazy(() => import('./portal/admin/StaffAccountsPage'));
+const RolesPage = lazy(() => import('./portal/admin/RolesPage'));
 
 function DashboardRedirect() {
   const { session, loading } = useAuth();
@@ -129,7 +133,7 @@ export function AppRoutes() {
 
         <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="/admin/dashboard" element={admin('/admin/dashboard', <AdminDashboardPage />)} />
-        <Route path="/admin/system-health" element={admin('/admin/system-health', <AdminOperationsPage mode="health" />)} />
+        <Route path="/admin/system-health" element={admin('/admin/system-health', <SystemHealthPage />)} />
         <Route path="/admin/content" element={admin('/admin/content', <AdminContentPage />)} />
         <Route path="/admin/events" element={admin('/admin/events', <AdminContentPage pageKey="events" contentType="event" pageTitle="Events" />)} />
         <Route path="/admin/projects" element={admin('/admin/projects', <AdminContentPage pageKey="about" contentType="project" sectionKey="projects" pageTitle="Projects" />)} />
@@ -138,7 +142,7 @@ export function AppRoutes() {
         <Route path="/admin/news" element={admin('/admin/news', <AdminNewsPage />)} />
         <Route path="/admin/announcements" element={admin('/admin/announcements', <AdminContentPage pageKey="home" contentType="announcement" pageTitle="Announcements" />)} />
         <Route path="/admin/contact-enquiries" element={admin('/admin/contact-enquiries', pending('Contact Enquiries', 'Messages sent through the public Contact Us form.', ['GET /api/v1/admin/contact-enquiries']))} />
-        <Route path="/admin/students" element={admin('/admin/students', <AdminStudentsPage />)} />
+        <Route path="/admin/students" element={admin('/admin/students', <StudentsPage />)} />
         <Route path="/admin/question-banks" element={admin('/admin/question-banks', <QuestionBanksPage />)} />
         <Route path="/admin/question-banks/:bankId" element={admin('/admin/question-banks', <QuestionBanksPage />)} />
         <Route path="/admin/assessments" element={admin('/admin/assessments', <AssessmentsPage />)} />
@@ -156,11 +160,11 @@ export function AppRoutes() {
         <Route path="/admin/community/posts/:postId" element={admin('/admin/moderation', <CommunityPostPage />, [P.MODERATE])} />
         <Route path="/admin/notifications" element={admin('/admin/notifications', <NotificationsPage />)} />
         <Route path="/admin/inbox" element={admin('/admin/inbox', <InboxPage />)} />
-        <Route path="/admin/accounts" element={admin('/admin/accounts', <AdminAccountsPage />)} />
-        <Route path="/admin/roles" element={admin('/admin/roles', <AdminAccountsPage rolesOnly />)} />
-        <Route path="/admin/audit-logs" element={admin('/admin/audit-logs', <AdminOperationsPage mode="activity" />)} />
-        <Route path="/admin/media" element={admin('/admin/media', <AdminOperationsPage mode="files" />)} />
-        <Route path="/admin/settings" element={admin('/admin/settings', <AdminOperationsPage mode="settings" />)} />
+        <Route path="/admin/accounts" element={admin('/admin/accounts', <StaffAccountsPage />)} />
+        <Route path="/admin/roles" element={admin('/admin/roles', <RolesPage />)} />
+        <Route path="/admin/audit-logs" element={admin('/admin/audit-logs', <AuditLogsPage />)} />
+        <Route path="/admin/media" element={admin('/admin/media', <MediaLibraryPage />)} />
+        <Route path="/admin/settings" element={admin('/admin/settings', <SettingsPage />)} />
         <Route path="/admin/backups" element={admin('/admin/backups', <BackupsPage />)} />
         <Route path="/admin/admins" element={<Navigate to="/admin/accounts" replace />} />
         <Route path="/admin/activity" element={<Navigate to="/admin/audit-logs" replace />} />
