@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     max_document_bytes: int = 25 * 1024 * 1024
     max_video_bytes: int = 200 * 1024 * 1024
 
+    # Optional: serve the built React app from FastAPI (Windows / hosts without Nginx).
+    frontend_dist: Path | None = Field(default=None, validation_alias=AliasChoices("FRONTEND_DIST"))
+
     public_site_url: str = Field(default="http://127.0.0.1:5174", validation_alias=AliasChoices("PUBLIC_SITE_URL"))
 
     smtp_host: str | None = None
@@ -99,6 +102,11 @@ class Settings(BaseSettings):
         if not value.startswith("postgresql+psycopg://"):
             raise ValueError("DATABASE_URL must use PostgreSQL with the psycopg driver")
         return value
+
+    @field_validator("frontend_dist", mode="after")
+    @classmethod
+    def anchor_frontend_dist(cls, value: Path | None) -> Path | None:
+        return None if value is None else (value if value.is_absolute() else (REPO_ROOT / value).resolve())
 
     @field_validator("storage_root", mode="after")
     @classmethod

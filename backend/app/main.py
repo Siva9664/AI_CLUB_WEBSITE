@@ -12,6 +12,7 @@ from app.api.v1.router import register
 from app.core.config import settings
 from app.core.database import database_probe, engine
 from app.core.logging import configure_logging
+from app.frontend_static import mount_frontend
 from app.middleware.csrf import CsrfMiddleware
 from app.middleware.origin import OriginMiddleware
 from app.middleware.request_context import RequestContextMiddleware
@@ -137,5 +138,8 @@ async def ping() -> dict[str, str]:
 
 
 register(app, settings.api_v1_prefix)
-# Must stay last: unmatched /api/* paths fall through to the legacy service.
+# Unmatched /api/* paths fall through to the legacy service.
 app.include_router(legacy_proxy.router)
+if settings.frontend_dist:
+    # Must stay last: the SPA catch-all serves every remaining non-API path.
+    mount_frontend(app, settings.frontend_dist)
