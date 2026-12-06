@@ -123,7 +123,7 @@ check "hashed assets cached for a year" bash -c "curl -s -D - -o /dev/null '${ba
 check "SPA route served (deep link)" bash -c "curl -s '${base}/admin/dashboard' | grep -q '<div id=\"root\">'"
 check "source and env files are not exposed" bash -c "! curl -s '${base}/.env' | grep -q SESSION_SECRET && ! curl -s '${base}/backend/app/main.py' | grep -q FastAPI"
 check "API ready through Nginx" bash -c "curl -s '${base}/api/v1/health/ready' | grep -q '\"ready\"'"
-check "retired Express path answers 404 JSON" bash -c "[[ \$(curl -s -o /tmp/r.json -w '%{http_code}' '${base}/api/notifications') == 404 ]] && grep -q error /tmp/r.json"
+check "retired Express path answers 404 JSON" bash -c "[[ \$(curl -s -o /tmp/r.json -w '%{http_code} %{content_type}' '${base}/api/notifications') == '404 application/json'* ]] && python3.12 -c 'import json; json.load(open(\"/tmp/r.json\"))'"
 check "API docs disabled in production" bash -c "[[ \$(curl -s -o /dev/null -w '%{http_code}' '${base}/api/v1/docs') == 404 ]]"
 
 jar=/tmp/cookies; : >"${jar}"
