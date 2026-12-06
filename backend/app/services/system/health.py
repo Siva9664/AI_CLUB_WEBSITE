@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.core.config import BACKEND_DIR, settings
 from app.core.database import Executor, one, scalar
-from app.services.system import backups
+from app.services.backup.config import backup_root
 from app.services.system.dashboard import email_counts, latest_jobs
 
 WALK_LIMIT = 200_000
@@ -61,8 +61,10 @@ async def report(db: Executor, app_version: str) -> dict:
     legacy = await one(db, "SELECT count(*)::int AS applied, max(version) AS latest FROM schema_migrations")
     head = await asyncio.to_thread(_alembic_head)
     storage_report, backup_report = await asyncio.gather(
-        asyncio.to_thread(_directory_report, Path(settings.storage_root)), asyncio.to_thread(_directory_report, backups.backup_root()))
+        asyncio.to_thread(_directory_report, Path(settings.storage_root)), asyncio.to_thread(_directory_report, backup_root()))
     jobs = await latest_jobs(db)
+    latest_backup = await one(db, """SELECT id::text AS id, kind, finished_at AS created_at, encrypted, verify_status
+                                        FROM backup_runs WHERE status = 'succeeded' ORDER BY finished_at DESC LIMIT 1""")
     queue = await email_counts(db)
     current = alembic["version_num"] if alembic else None
     checks = {
@@ -80,7 +82,7 @@ async def report(db: Executor, app_version: str) -> dict:
         "migrations": {"alembic_version": current, "alembic_head": head, "up_to_date": bool(head) and current == head,
                        "legacy_applied": legacy["applied"], "legacy_latest": legacy["latest"]},
         "storage": storage_report,
-        "backups": {**backup_report, "latest": (backups.list_backups()[:1] or [None])[0]},
+        "backups": {**backup_report, "latest": latest_backup},
         "jobs": jobs,
         "email": queue,
     }

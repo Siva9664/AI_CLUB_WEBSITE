@@ -1,4 +1,3 @@
-import asyncio
 
 from app.services.sheets import export, service
 
@@ -23,7 +22,8 @@ async def test_disabled_status(signed_in, monkeypatch):
     assert body["enabled"] is False and body["configured"] is False and body["state"] == "disabled"
     assert body["worksheet"] == "Members" and body["spreadsheet_id_suffix"] is None
     assert set(body["missing"]) == {"GOOGLE_SHEETS_SPREADSHEET_ID", "GOOGLE_SERVICE_ACCOUNT_FILE"}
-    assert (await root.post(f"{BASE}/sync", json={"kind": "incremental"})).status_code == 400
+    # Sheets only synchronises as a step of Take Backup; there is no stand-alone sync endpoint.
+    assert (await root.post(f"{BASE}/sync", json={"kind": "incremental"})).status_code in (404, 405)
 
 
 async def test_not_configured_status_hides_secrets(signed_in, monkeypatch):
@@ -105,8 +105,6 @@ async def test_overlap_lock(signed_in, google, configured):
     assert handle is not None
     try:
         assert await service.begin_run("reconcile") is None
-        root, _, _ = await signed_in("super_admin")
-        assert (await root.post(f"{BASE}/sync", json={"kind": "reconcile"})).status_code == 409
     finally:
         await service.execute_run(handle)
     again = await service.begin_run("incremental")
@@ -114,23 +112,15 @@ async def test_overlap_lock(signed_in, google, configured):
     await service.execute_run(again)
 
 
-async def test_manual_trigger_audited_and_listed(signed_in, make_user, sql, google, configured):
+async def test_runs_are_listed_and_status_reported(signed_in, make_user, sql, google, configured):
     make_user("student", member_id="STU-A")
-    root, actor, _ = await signed_in("super_admin")
-    response = await root.post(f"{BASE}/sync", json={"kind": "reconcile"})
-    assert response.status_code == 202
-    run_id = response.json()["run_id"]
-    for _ in range(50):
-        runs = (await root.get(f"{BASE}/runs?page=1&page_size=5")).json()
-        if runs["items"] and runs["items"][0]["status"] != "running":
-            break
-        await asyncio.sleep(0.1)
-    assert runs["total"] == 1 and runs["items"][0]["id"] == run_id and runs["items"][0]["status"] == "succeeded"
-    assert sql("SELECT COUNT(*) FROM activity_logs WHERE action = 'sheets.sync_requested'", fetch="one")[0] == 1
+    root, _, _ = await signed_in("super_admin")
+    run = await _run("reconcile")
+    runs = (await root.get(f"{BASE}/runs?page=1&page_size=5")).json()
+    assert runs["total"] == 1 and runs["items"][0]["id"] == run["id"] and runs["items"][0]["status"] == "succeeded"
     status = (await root.get(BASE)).json()
     assert status["configured"] and status["last_status"] == "succeeded" and status["rows_tracked"] == 2
     assert status["pending_changes"] == 0 and status["last_reconciliation_at"] and status["spreadsheet_id_suffix"] == "abcdef"
-    assert (await root.post(f"{BASE}/sync", json={"kind": "nope"})).status_code == 422
 
 
 def test_forbidden_columns_guard():
@@ -164,5 +154,4 @@ async def test_non_super_admin_forbidden(signed_in):
     for role in ("administrator", "student"):
         api, _, _ = await signed_in(role)
         assert (await api.get(BASE)).status_code == 403
-        assert (await api.post(f"{BASE}/sync", json={"kind": "incremental"})).status_code == 403
         assert (await api.get(f"{BASE}/runs")).status_code == 403

@@ -46,7 +46,7 @@ export const ADMIN_MODULE_GROUPS = [
     { to: '/admin/audit-logs', label: 'Audit Logs', icon: FileClock, requires: [P.AUDIT] },
     { to: '/admin/media', label: 'Media', icon: Images, requires: [P.MEDIA, P.SITE, P.GALLERY] },
     { to: '/admin/settings', label: 'Settings', icon: Settings, requires: [P.SETTINGS] },
-    { to: '/admin/backups', label: 'Backup/Restore', icon: Archive, requires: [P.BACKUP] },
+    { to: '/admin/backups', label: 'Backup/Restore', icon: Archive, requires: [P.BACKUP_RUN, P.BACKUP_RECOVER, P.BACKUP] },
   ] },
 ];
 
@@ -60,7 +60,7 @@ export const ADMIN_GROUPS = [
     { to: '/admin/news', label: 'News', icon: Newspaper, requires: [P.NEWS] },
     { to: '/admin/moderation', label: 'Community', icon: ShieldCheck, requires: [P.MODERATE] },
     { to: '/admin/communications', label: 'Communications', icon: Bell, requires: [P.NOTIFY, P.EMAIL, P.CONTACT, P.ANNOUNCEMENTS] },
-    { to: '/admin/administration', label: 'Administration', icon: Settings, requires: [P.ADMINS, P.ROLES, P.AUDIT, P.MEDIA, P.SETTINGS, P.BACKUP, P.HEALTH] },
+    { to: '/admin/administration', label: 'Administration', icon: Settings, requires: [P.ADMINS, P.ROLES, P.AUDIT, P.MEDIA, P.SETTINGS, P.BACKUP_RUN, P.BACKUP_RECOVER, P.BACKUP, P.HEALTH] },
   ] },
 ];
 

@@ -1,4 +1,4 @@
-"""Controlled user recovery from a members-sheet backup (backup:manage). Every action is audited."""
+"""Controlled user recovery from a members-sheet backup (backup:recover). Every action is audited."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -13,7 +13,7 @@ from app.services.sheets.config import get_config, is_ready
 from app.services.system.common import fail
 
 router = APIRouter()
-manage = require_permission("backup:manage")
+manage = require_permission("backup:recover")
 NO_STORE = {"Cache-Control": "no-store"}
 
 

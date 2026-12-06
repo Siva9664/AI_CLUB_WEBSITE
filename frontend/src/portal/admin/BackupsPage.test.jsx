@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { ADMIN, authValue, jsonResponse, mockFetch, renderWithProviders } from '../../test/utils';
@@ -7,15 +7,28 @@ import BackupsPage from './BackupsPage';
 
 const auth = authValue({ session: ADMIN });
 const CSRF = { '/api/v1/auth/csrf': { csrfToken: 'csrf-abcdefghijklmnopqrstuvwxyz012345' } };
-const BACKUP = { name: '20260301T100000Z-manual', created_at: '2026-03-01T10:00:00Z', label: 'manual', size_bytes: 5_242_880, has_checksums: true, complete: true, has_media: true, files: [] };
-const UNSIGNED = { name: '20260228T100000Z-old', created_at: '2026-02-28T10:00:00Z', label: 'old', size_bytes: 900, has_checksums: false, complete: false, has_media: false, files: [] };
-const LIST = { directory: '/srv/ai-club/backups', items: [BACKUP, UNSIGNED], total: 2, runs: [] };
-const NOT_CONFIGURED = { enabled: false, configured: false, missing: ['GOOGLE_SHEETS_SPREADSHEET_ID', 'GOOGLE_SHEETS_CREDENTIALS_FILE'], spreadsheet_id_suffix: null, worksheet: 'Members', last_sync_at: null, last_status: null, last_error: null, last_reconciliation_at: null, rows_tracked: 0, pending_changes: 0 };
-const CONFIGURED = { ...NOT_CONFIGURED, enabled: true, configured: true, missing: [], spreadsheet_id_suffix: 'a1b2', last_sync_at: '2026-03-01T09:00:00Z', last_status: 'succeeded', rows_tracked: 42, pending_changes: 3 };
+const RUN = {
+  id: 'run-1', kind: 'full', requested_kind: 'full', status: 'succeeded', step: null, started_at: '2026-03-01T10:00:00Z', finished_at: '2026-03-01T10:01:00Z',
+  counts: { totals: { new: 120, modified: 0, deleted: 0 } }, size_bytes: 5_242_880, encrypted: true, error: null, note: null,
+  verify_status: null, verify_detail: null, sync_sheets: true, sheets_status: 'skipped', sheets_error: 'Google Sheets is disabled or not configured.',
+};
+const FAILED = { ...RUN, id: 'run-2', kind: 'incremental', requested_kind: 'incremental', status: 'failed', counts: {}, size_bytes: null, error: 'pg_dump failed: disk full', sheets_status: null, started_at: '2026-03-02T10:00:00Z' };
+const OVERVIEW = {
+  last_success_at: '2026-03-01T10:01:00Z', last_backup: RUN, running: null, directory: '/srv/ai-club/backups/runs',
+  pending: { since_last_backup: true, totals: { new: 3, modified: 2, deleted: 1, truncated: 0 }, tables: { users: { new: 3, modified: 2, deleted: 1, truncated: 0 } }, tracking_gaps: [] },
+  encryption: { enabled: true, required: true }, restore_test: { available: true, can_decrypt: false }, sheets: { state: 'disabled' },
+};
+const HISTORY = { items: [FAILED, RUN], total: 2, page: 1, page_size: 10 };
+const NOT_CONFIGURED = { enabled: false, configured: false, state: 'disabled', missing: ['GOOGLE_SHEETS_SPREADSHEET_ID', 'GOOGLE_SHEETS_CREDENTIALS_FILE'], spreadsheet_id_suffix: null, worksheet: 'Members', last_sync_at: null, last_status: null, last_error: null, last_reconciliation_at: null, rows_tracked: 0, pending_changes: 0 };
+const CONFIGURED = { ...NOT_CONFIGURED, enabled: true, configured: true, state: 'ready', missing: [], spreadsheet_id_suffix: 'a1b2', last_sync_at: '2026-03-01T09:00:00Z', last_status: 'succeeded', rows_tracked: 42, pending_changes: 3 };
 const EMPTY_RUNS = { items: [], total: 0, page: 1, page_size: 10 };
+const BASE_ROUTES = {
+  '/api/v1/admin/backups': OVERVIEW, '/api/v1/admin/backups/runs': HISTORY,
+  '/api/v1/admin/backups/sheets': NOT_CONFIGURED, '/api/v1/admin/backups/sheets/runs': EMPTY_RUNS,
+};
 
 function setup(routes) {
-  const handle = mockFetch({ ...CSRF, ...routes });
+  const handle = mockFetch({ ...CSRF, ...BASE_ROUTES, ...routes });
   renderWithProviders(<BackupsPage pollMs={5} />, { path: '/admin/backups', auth });
   return handle;
 }
@@ -29,81 +42,94 @@ describe('formatBytes', () => {
 });
 
 describe('backup and restore page', () => {
-  it('lists backups with size, date and checksum status and states that live restore is impossible', async () => {
-    setup({ '/api/v1/admin/backups': LIST, '/api/v1/admin/backups/sheets': NOT_CONFIGURED, '/api/v1/admin/backups/sheets/runs': EMPTY_RUNS });
+  it('shows the last backup, pending changes and history, and states that live restore is impossible', async () => {
+    setup({});
     expect(await screen.findByText('Restoring over the live database is not possible from this screen')).toBeInTheDocument();
-    const rows = (await screen.findAllByText(BACKUP.name)).map((node) => node.closest('tr')).filter(Boolean);
-    expect(rows.length).toBeGreaterThan(0);
-    expect(within(rows[0]).getByText('5.0 MB')).toBeInTheDocument();
-    expect(within(rows[0]).getByText('SHA-256 sums present')).toBeInTheDocument();
-    expect(screen.getAllByText('No checksums').length).toBeGreaterThan(0);
+    const status = await screen.findByLabelText('Backup status');
+    expect(within(status).getByText('3 new, 2 modified, 1 deleted')).toBeInTheDocument();
+    expect(within(status).getByText('On (GPG public key)')).toBeInTheDocument();
+    expect(screen.getByText(/secret key is not on this server/)).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Backup history' });
+    expect(within(table).getByText('pg_dump failed: disk full')).toBeInTheDocument();
+    expect(within(table).getByText('120 / 0 / 0')).toBeInTheDocument();
+    expect(within(table).getByText('5.0 MB · encrypted')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Retry Sheets' })).toBeInTheDocument();
+    expect(screen.getByText(/nothing is scheduled/)).toBeInTheDocument();
   });
 
-  it('shows an empty state when there are no backups', async () => {
-    setup({ '/api/v1/admin/backups': { ...LIST, items: [], total: 0 }, '/api/v1/admin/backups/sheets': NOT_CONFIGURED, '/api/v1/admin/backups/sheets/runs': EMPTY_RUNS });
+  it('shows an empty state before the first backup', async () => {
+    setup({ '/api/v1/admin/backups': { ...OVERVIEW, last_success_at: null, last_backup: null, pending: { since_last_backup: false, totals: {}, tables: {}, tracking_gaps: [] } },
+      '/api/v1/admin/backups/runs': EMPTY_RUNS });
     expect(await screen.findByText('No backups yet')).toBeInTheDocument();
+    expect(screen.getByText('Everything (no backup yet)')).toBeInTheDocument();
   });
 
-  it('creates a backup and polls the run until it succeeds', async () => {
+  it('takes an incremental backup with the Sheets step and follows its progress', async () => {
     let polls = 0;
+    const started = { ...RUN, id: 'r9', kind: 'incremental', requested_kind: 'incremental', status: 'running', step: 'queued', sheets_status: null };
     const { calls } = setup({
-      '/api/v1/admin/backups': LIST,
-      'POST /api/v1/admin/backups': () => jsonResponse({ run: { id: 'r1', kind: 'backup.create', status: 'running', started_at: '2026-03-01T10:00:00Z', finished_at: null, detail: {} } }, 202),
-      '/api/v1/admin/backups/runs/r1': () => { polls += 1; return jsonResponse({ run: { id: 'r1', kind: 'backup.create', status: polls < 2 ? 'running' : 'succeeded', started_at: '2026-03-01T10:00:00Z', finished_at: '2026-03-01T10:01:00Z', detail: { backup: '20260301T100100Z-manual' } } }); },
-      '/api/v1/admin/backups/sheets': NOT_CONFIGURED, '/api/v1/admin/backups/sheets/runs': EMPTY_RUNS,
+      'POST /api/v1/admin/backups': () => jsonResponse({ run: started }, 202),
+      '/api/v1/admin/backups/runs/r9': () => {
+        polls += 1;
+        if (polls < 2) return jsonResponse({ run: { ...started, step: 'writing changes' } });
+        return jsonResponse({ run: { ...started, status: 'succeeded', step: null, counts: { totals: { new: 3, modified: 2, deleted: 1 } }, sheets_status: 'succeeded', sheets_error: null } });
+      },
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Create backup' }));
-    await waitFor(() => expect(calls.find((call) => call.method === 'POST' && call.path === '/api/v1/admin/backups')?.body).toEqual({ label: 'manual' }));
-    expect(await screen.findByText('20260301T100100Z-manual')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Take Backup' }));
+    await waitFor(() => expect(calls.find((call) => call.method === 'POST' && call.path === '/api/v1/admin/backups')?.body)
+      .toEqual({ kind: 'incremental', sync_sheets: true, full_resync: false }));
+    const progress = await screen.findByRole('status', { name: 'Backup progress' });
+    await waitFor(() => expect(within(progress).getByText('Captured: 3 new, 2 modified, 1 deleted · 5.0 MB · encrypted')).toBeInTheDocument());
+    expect(within(progress).getAllByText('succeeded').length).toBeGreaterThan(0);
     expect(polls).toBeGreaterThanOrEqual(2);
   });
 
-  it('rejects an invalid label without calling the API', async () => {
-    const { calls } = setup({ '/api/v1/admin/backups': LIST, '/api/v1/admin/backups/sheets': NOT_CONFIGURED, '/api/v1/admin/backups/sheets/runs': EMPTY_RUNS });
-    fireEvent.change(await screen.findByLabelText(/Backup label/), { target: { value: 'Bad Label!' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create backup' }));
-    expect(await screen.findByText('Use 1 to 40 lowercase letters, digits or hyphens.')).toBeInTheDocument();
-    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  it('can take a full backup without Google Sheets and reports a busy server', async () => {
+    const { calls } = setup({ 'POST /api/v1/admin/backups': () => jsonResponse({ error: 'A backup is already running', code: 'CONFLICT' }, 409) });
+    await userEvent.click(await screen.findByRole('radio', { name: /Full/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Also update Google Sheets/ }));
+    expect(screen.queryByRole('checkbox', { name: /Rebuild the spreadsheet/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Take Backup' }));
+    await waitFor(() => expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ kind: 'full', sync_sheets: false, full_resync: false }));
+    expect(await screen.findByText('Not possible right now')).toBeInTheDocument();
   });
 
-  it('verifies a backup in isolation and shows the outcome', async () => {
+  it('retries a failed backup', async () => {
+    const { calls } = setup({ 'POST /api/v1/admin/backups/runs/run-2/retry': () => jsonResponse({ run: { ...FAILED, id: 'r10', status: 'running', error: null } }, 202),
+      '/api/v1/admin/backups/runs/r10': { run: { ...FAILED, id: 'r10', status: 'succeeded', error: null, sync_sheets: false } } });
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Retry' }))[0]);
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/run-2/retry'))).toBe(true));
+    expect(await screen.findByText('Backup finished')).toBeInTheDocument();
+  });
+
+  it('runs an isolated restore test and shows a blocked outcome honestly', async () => {
     const { calls } = setup({
-      '/api/v1/admin/backups': LIST,
-      [`POST /api/v1/admin/backups/${BACKUP.name}/verify`]: () => jsonResponse({ run: { id: 'v1', kind: 'backup.verify', status: 'running', started_at: '2026-03-01T10:00:00Z', finished_at: null, detail: {} } }, 202),
-      '/api/v1/admin/backups/runs/v1': { run: { id: 'v1', kind: 'backup.verify', status: 'failed', started_at: '2026-03-01T10:00:00Z', finished_at: '2026-03-01T10:02:00Z', detail: { error: 'Row counts differ' } } },
-      '/api/v1/admin/backups/sheets': NOT_CONFIGURED, '/api/v1/admin/backups/sheets/runs': EMPTY_RUNS,
+      'POST /api/v1/admin/backups/runs/run-1/verify': () => jsonResponse({ run: { ...RUN, verify_status: 'running' } }, 202),
+      '/api/v1/admin/backups/runs/run-1': { run: { ...RUN, verify_status: 'blocked', verify_detail: { integrity: 'passed', reason: 'Integrity verified. The secret key is not on this server.' } } },
     });
-    fireEvent.click((await screen.findAllByRole('button', { name: `Verify ${BACKUP.name} (isolated restore)` }))[0]);
-    expect(await screen.findByText('Row counts differ')).toBeInTheDocument();
-    expect(calls.some((call) => call.path.endsWith('/verify') && call.method === 'POST')).toBe(true);
+    await userEvent.click((await screen.findAllByRole('button', { name: /Test restore of the backup/ }))[0]);
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.path.endsWith('/run-1/verify'))).toBe(true));
+    expect(await screen.findByText('Restore test blocked')).toBeInTheDocument();
   });
 });
 
 describe('Google Sheets panel', () => {
-  it('shows the missing configuration as a checklist and disables syncing when not configured', async () => {
-    setup({ '/api/v1/admin/backups': LIST, '/api/v1/admin/backups/sheets': NOT_CONFIGURED, '/api/v1/admin/backups/sheets/runs': EMPTY_RUNS });
+  it('shows the missing configuration as a checklist and explains that sync happens with backups', async () => {
+    setup({});
     const checklist = await screen.findByRole('group', { name: 'Setup checklist' });
     expect(within(checklist).getByText('Spreadsheet ID')).toBeInTheDocument();
     expect(within(checklist).getByText('Service-account credentials file')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sync changes now' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Full reconcile' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Sync changes now' })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/only as part of/).length).toBeGreaterThan(0);
     expect(await screen.findByText('No sync runs yet')).toBeInTheDocument();
   });
 
-  it('starts an incremental sync and reports a busy conflict', async () => {
-    let attempt = 0;
-    const { calls } = setup({
-      '/api/v1/admin/backups': LIST, '/api/v1/admin/backups/sheets': CONFIGURED,
-      'POST /api/v1/admin/backups/sheets/sync': () => { attempt += 1; return attempt === 1 ? jsonResponse({ run_id: 's1' }, 202) : jsonResponse({ error: 'A sync is already running.', code: 'BUSY' }, 409); },
-      '/api/v1/admin/backups/sheets/runs': { items: [{ id: 's1', kind: 'incremental', status: 'succeeded', started_at: '2026-03-01T10:00:00Z', finished_at: '2026-03-01T10:00:05Z' }], total: 1, page: 1, page_size: 10 },
-    });
+  it('shows status and history when configured', async () => {
+    setup({ '/api/v1/admin/backups/sheets': CONFIGURED,
+      '/api/v1/admin/backups/sheets/runs': { items: [{ id: 's1', kind: 'incremental', status: 'succeeded', started_at: '2026-03-01T10:00:00Z', finished_at: '2026-03-01T10:00:05Z', rows_upserted: 4, rows_removed: 0 }], total: 1, page: 1, page_size: 10 } });
     expect(await screen.findByText('42')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Sync changes now' }));
-    await waitFor(() => expect(calls.find((call) => call.path.endsWith('/sheets/sync'))?.body).toEqual({ kind: 'incremental' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Full reconcile' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Full reconcile' }));
-    await waitFor(() => expect(calls.filter((call) => call.path.endsWith('/sheets/sync')).at(-1)?.body).toEqual({ kind: 'reconcile' }));
-    expect(await screen.findByText('A sync is already running')).toBeInTheDocument();
+    expect((await screen.findAllByText('4 / 0')).length).toBeGreaterThan(0);
   });
 });
 
@@ -119,7 +145,7 @@ const PREVIEW = {
     { row: 6, user_id: null, member_id: '', name: 'Broken Row', action: 'invalid', changes: {}, problems: ['Member ID is missing'] },
   ],
 };
-const RECOVERY_BASE = { '/api/v1/admin/backups': LIST, '/api/v1/admin/backups/sheets': NOT_CONFIGURED, '/api/v1/admin/backups/sheets/runs': EMPTY_RUNS };
+const RECOVERY_BASE = BASE_ROUTES;
 
 /** mockFetch parses request bodies as JSON, so multipart bodies are recorded and replaced by a marker. */
 function recordMultipart(handle) {

@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Archive, CheckCircle2, CircleAlert, CircleDashed, DatabaseBackup, FileSpreadsheet, RefreshCw, ShieldCheck, ShieldAlert, Info } from 'lucide-react';
+import { Archive, CheckCircle2, CircleAlert, CircleDashed, DatabaseBackup, FileSpreadsheet, RefreshCw, ShieldCheck, Info } from 'lucide-react';
 import { apiV1 } from '../../lib/apiV1';
 import { useResource } from '../../lib/useResource';
 import { formatDateTime } from '../../site/format';
-import { Badge, Button, Card, DataTable, EmptyState, ErrorState, Input, LoadingState, Skeleton, useToast } from '../../ui';
+import { Badge, Button, Card, DataTable, EmptyState, ErrorState, LoadingState, Skeleton, useToast } from '../../ui';
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
 import { errorText, formatBytes } from './api';
 import RecoverUsers from './recovery/RecoverUsers';
 
-const RUN_TONE = { running: 'warning', queued: 'warning', succeeded: 'success', failed: 'danger' };
-const KIND_LABEL = { 'backup.create': 'Backup', 'backup.verify': 'Isolated restore check' };
+const RUN_TONE = { running: 'warning', queued: 'warning', succeeded: 'success', passed: 'success', failed: 'danger', blocked: 'warning', skipped: 'neutral' };
+const STEP_LABEL = {
+  queued: 'Queued', preparing: 'Preparing', snapshot: 'Taking a consistent snapshot', 'dumping database': 'Backing up the database',
+  'archiving media': 'Archiving uploaded files', 'reading changes': 'Reading changes since the last backup',
+  'writing changes': 'Writing changed records', 'archiving changed media': 'Archiving changed files', sealing: 'Encrypting and checksumming',
+};
 const isActive = (status) => status === 'running' || status === 'queued' || status === 'pending';
+const KIND_LABEL = { full: 'Full', incremental: 'Incremental' };
 
-export function RunStatus({ status }) {
-  const Icon = status === 'succeeded' ? CheckCircle2 : status === 'failed' ? CircleAlert : CircleDashed;
-  return <Badge tone={RUN_TONE[status] || 'neutral'} icon={Icon}>{status || 'unknown'}</Badge>;
+export function RunStatus({ status, label }) {
+  const Icon = status === 'succeeded' || status === 'passed' ? CheckCircle2 : status === 'failed' ? CircleAlert : CircleDashed;
+  return <Badge tone={RUN_TONE[status] || 'neutral'} icon={Icon}>{label || status || 'unknown'}</Badge>;
 }
 
 /** Polls `load()` until `done(result)` is true or the component unmounts. */
@@ -40,17 +45,30 @@ function usePoll(runId, load, { intervalMs, onUpdate, onDone }) {
   }, [runId, intervalMs]);
 }
 
-function RunSummary({ run }) {
+/** True while any part of a run (database, Sheets step or restore test) is still in progress. */
+function runInProgress(run) {
+  if (!run) return false;
+  if (isActive(run.status) || run.verify_status === 'running') return true;
+  return Boolean(run.sync_sheets && run.status === 'succeeded' && (run.sheets_status == null || run.sheets_status === 'running'));
+}
+
+const totalsText = (totals) => (totals ? `${totals.new ?? 0} new, ${totals.modified ?? 0} modified, ${totals.deleted ?? 0} deleted` : '—');
+
+function RunProgress({ run }) {
   if (!run) return null;
-  const detail = run.detail || {};
-  return <div className="grid gap-1 text-sm" role="status" aria-live="polite" aria-label="Latest operation">
-    <p className="m-0 flex flex-wrap items-center gap-2 font-semibold">{KIND_LABEL[run.kind] || run.kind}<RunStatus status={run.status} /></p>
-    {run.started_at && <p className="m-0 text-muted">Started {formatDateTime(run.started_at)}{run.finished_at ? `, finished ${formatDateTime(run.finished_at)}` : ''}</p>}
-    {run.kind === 'backup.verify' && run.status === 'succeeded' && <p className="m-0 font-semibold">Isolated restore check passed. The live database was not touched.</p>}
-    {detail.backup && <p className="m-0 text-muted">Created backup <code>{detail.backup}</code></p>}
-    {detail.error && <p className="m-0 text-[var(--danger,#b42318)]">{detail.error}</p>}
-    {detail.output && !isActive(run.status) && <details><summary className="cursor-pointer text-muted">Script output</summary><pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-xs">{detail.output}</pre></details>}
+  const running = isActive(run.status);
+  return <div className="grid gap-1 text-sm" role="status" aria-live="polite" aria-label="Backup progress">
+    <p className="m-0 flex flex-wrap items-center gap-2 font-semibold">{KIND_LABEL[run.kind] || run.kind} backup<RunStatus status={run.status} /></p>
+    {running && <p className="m-0 text-muted">{STEP_LABEL[run.step] || run.step || 'Working'}…</p>}
+    {run.note && <p className="m-0 text-muted">{run.note}</p>}
+    {run.status === 'succeeded' && <p className="m-0">Captured: {totalsText(run.counts?.totals)}{run.size_bytes ? ` · ${formatBytes(run.size_bytes)}` : ''}{run.encrypted ? ' · encrypted' : ''}</p>}
+    {run.error && <p className="m-0 text-[var(--danger,#b42318)]">{run.error}</p>}
+    {run.sync_sheets && run.status === 'succeeded' && <p className="m-0 flex flex-wrap items-center gap-2">Google Sheets: <RunStatus status={run.sheets_status || 'running'} label={run.sheets_status || 'waiting'} />{run.sheets_error && <span className="text-muted">{run.sheets_error}</span>}</p>}
   </div>;
+}
+
+function Stat({ label, children }) {
+  return <div><dt className="text-xs text-subtle">{label}</dt><dd className="m-0 font-medium">{children}</dd></div>;
 }
 
 function RestoreNotice() {
@@ -58,89 +76,156 @@ function RestoreNotice() {
     <Info size={20} aria-hidden="true" className="mt-0.5 flex-none text-link" />
     <div className="grid gap-1 text-sm">
       <p className="m-0 font-semibold">Restoring over the live database is not possible from this screen</p>
-      <p className="m-0 text-muted">&quot;Verify (isolated restore)&quot; restores the backup into a temporary scratch database, compares its row counts with the backup manifest and then discards it. The live database is never touched. A real restore must be performed by an operator on the server with the restore script.</p>
+      <p className="m-0 text-muted">&quot;Test restore&quot; restores the backup chain (the full backup and every incremental backup after it) into a temporary scratch database, compares every table&apos;s row count with the backup and then discards it. The live database is never touched. A real restore is performed by an operator on the server.</p>
     </div>
   </Card>;
 }
 
+function Overview({ data }) {
+  const pending = data.pending || {};
+  const tables = Object.entries(pending.tables || {});
+  return <Card className="grid gap-4 p-5" aria-label="Backup status">
+    <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 text-sm md:grid-cols-4">
+      <Stat label="Last successful backup">{data.last_success_at ? formatDateTime(data.last_success_at) : 'Never'}</Stat>
+      <Stat label="Type">{data.last_backup ? KIND_LABEL[data.last_backup.kind] : '—'}</Stat>
+      <Stat label="Pending changes">{pending.since_last_backup ? totalsText(pending.totals) : 'Everything (no backup yet)'}</Stat>
+      <Stat label="Encryption">{data.encryption?.enabled ? 'On (GPG public key)' : data.encryption?.required ? 'Required — key missing' : 'Off'}</Stat>
+    </dl>
+    {tables.length > 0 && <details>
+      <summary className="cursor-pointer text-sm text-muted">Changes by table ({tables.length})</summary>
+      <ul className="m-0 mt-2 grid list-none gap-1 p-0 text-sm">
+        {tables.map(([name, counts]) => <li key={name}><code>{name}</code>: {totalsText(counts)}{counts.truncated ? ', emptied' : ''}</li>)}
+      </ul>
+    </details>}
+    {(pending.tracking_gaps || []).length > 0 && <p className="m-0 rounded-lg bg-surface-2 p-3 text-sm" role="alert">
+      <strong>Change tracking gap:</strong> {pending.tracking_gaps.join(', ')} — incremental backups cannot see changes to these tables. Take a full backup and ask an operator to run the database migrations.
+    </p>}
+    {!data.restore_test?.available && <p className="m-0 text-xs text-subtle">Restore tests need a restore database role on the server (RESTORE_ADMIN_URL); until then they report “blocked” after checking file integrity.</p>}
+    {data.restore_test?.available && data.encryption?.enabled && !data.restore_test?.can_decrypt && <p className="m-0 text-xs text-subtle">The backup secret key is not on this server, so restore tests of encrypted backups stop after the integrity check (“blocked”).</p>}
+  </Card>;
+}
+
+function TakeBackupForm({ disabled, busy, onStart, sheetsReady }) {
+  const [kind, setKind] = useState('incremental');
+  const [syncSheets, setSyncSheets] = useState(true);
+  const [fullResync, setFullResync] = useState(false);
+  function submit(event) {
+    event.preventDefault();
+    onStart({ kind, sync_sheets: syncSheets, full_resync: syncSheets && fullResync });
+  }
+  return <form onSubmit={submit} className="grid gap-3" aria-label="Take a backup">
+    <fieldset className="m-0 flex flex-wrap gap-4 border-0 p-0">
+      <legend className="mb-1 text-sm font-semibold">Backup type</legend>
+      {[['incremental', 'Incremental', 'Only records added, changed or deleted since the last successful backup.'],
+        ['full', 'Full', 'The complete database and every uploaded file.']].map(([value, label, hint]) => (
+        <label key={value} className="flex max-w-xs items-start gap-2 text-sm">
+          <input type="radio" name="backup-kind" value={value} checked={kind === value} onChange={() => setKind(value)} className="mt-1 h-4 w-4 flex-none" />
+          <span><span className="font-semibold">{label}</span><span className="block text-muted">{hint}</span></span>
+        </label>))}
+    </fieldset>
+    <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" className="h-4 w-4" checked={syncSheets} onChange={(event) => setSyncSheets(event.target.checked)} />
+      Also update Google Sheets (essential member details only){sheetsReady ? '' : ' — not configured, will be skipped'}
+    </label>
+    {syncSheets && <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" className="h-4 w-4" checked={fullResync} onChange={(event) => setFullResync(event.target.checked)} />
+      Rebuild the spreadsheet in full instead of sending only changes
+    </label>}
+    <div><Button type="submit" variant="primary" icon={Archive} loading={busy} disabled={disabled}>Take Backup</Button></div>
+  </form>;
+}
+
 function BackupsSection({ pollMs }) {
   const toast = useToast();
-  const { data, error, loading, retry } = useResource('/admin/backups');
-  const [label, setLabel] = useState('manual');
+  const overview = useResource('/admin/backups');
+  const [page, setPage] = useState(1);
+  const history = useResource(`/admin/backups/runs?page=${page}&page_size=10`);
   const [busy, setBusy] = useState('');
-  const [run, setRun] = useState(null);
-  const [labelError, setLabelError] = useState('');
-  const active = run && isActive(run.status) ? run.id : null;
+  const [watched, setWatched] = useState(null);
+  const [mode, setMode] = useState('backup');
+  const { retry: reloadOverview } = overview;
+  const { retry: reloadHistory } = history;
+  const refresh = useCallback(() => { reloadOverview(); reloadHistory(); }, [reloadOverview, reloadHistory]);
+  const running = overview.data?.running;
+  const watchId = watched && runInProgress(watched) ? watched.id : (running ? running.id : null);
 
-  usePoll(active, (id) => apiV1(`/admin/backups/runs/${encodeURIComponent(id)}`), {
+  usePoll(watchId, (id) => apiV1(`/admin/backups/runs/${encodeURIComponent(id)}`), {
     intervalMs: pollMs,
-    onUpdate: (result) => setRun(result.run),
+    onUpdate: (result) => setWatched(result.run),
     onDone: (result) => {
-      if (isActive(result.run.status)) return false;
-      toast({ title: result.run.status === 'succeeded' ? 'Operation finished' : 'Operation failed', description: KIND_LABEL[result.run.kind] || '', tone: result.run.status === 'succeeded' ? 'success' : 'danger' });
-      retry();
+      if (runInProgress(result.run)) return false;
+      const run = result.run;
+      if (mode === 'verify') {
+        toast({ title: `Restore test ${run.verify_status}`, description: run.verify_detail?.error || run.verify_detail?.reason || '',
+          tone: run.verify_status === 'passed' ? 'success' : run.verify_status === 'blocked' ? 'warning' : 'danger' });
+      } else {
+        toast({ title: run.status === 'succeeded' ? 'Backup finished' : 'Backup failed', description: run.error || run.sheets_error || '',
+          tone: run.status === 'succeeded' ? 'success' : 'danger' });
+      }
+      refresh();
       return true;
     },
   });
 
-  async function start(kind, name) {
-    setBusy(kind === 'create' ? 'create' : name);
+  async function act(key, path, body) {
+    setBusy(key);
     try {
-      const result = kind === 'create'
-        ? await apiV1('/admin/backups', { method: 'POST', body: { label: label.trim() || 'manual' } })
-        : await apiV1(`/admin/backups/${encodeURIComponent(name)}/verify`, { method: 'POST' });
-      setRun(result.run);
+      const result = await apiV1(path, { method: 'POST', body });
+      setMode(key === 'verify' ? 'verify' : 'backup');
+      setWatched(key === 'verify' ? { ...result.run, verify_status: 'running' } : result.run);
+      refresh();
     } catch (cause) {
-      toast({ title: cause.status === 409 ? 'Already running' : 'Could not start', description: errorText(cause), tone: 'danger' });
+      toast({ title: cause.status === 409 ? 'Not possible right now' : 'Could not start', description: errorText(cause), tone: 'danger' });
     } finally { setBusy(''); }
   }
 
-  function create(event) {
-    event.preventDefault();
-    const value = label.trim() || 'manual';
-    if (!/^[a-z0-9-]{1,40}$/.test(value)) { setLabelError('Use 1 to 40 lowercase letters, digits or hyphens.'); return; }
-    setLabelError('');
-    start('create');
-  }
-
-  const items = data?.items || [];
-  const runs = data?.runs || [];
+  const active = Boolean(watchId);
+  const data = overview.data;
+  const runs = history.data;
   const columns = [
-    { key: 'name', header: 'Backup', render: (item) => <span className="font-semibold [overflow-wrap:anywhere]">{item.name}{item.label ? <span className="ml-2 text-xs font-normal text-subtle">{item.label}</span> : null}</span> },
-    { key: 'created_at', header: 'Created', render: (item) => (item.created_at ? formatDateTime(item.created_at) : '—'), sortValue: (item) => item.created_at || item.name },
-    { key: 'size_bytes', header: 'Size', render: (item) => formatBytes(item.size_bytes) },
-    { key: 'checksums', header: 'Checksums', sortable: false, render: (item) => (item.has_checksums
-      ? <Badge tone="success" icon={ShieldCheck}>SHA-256 sums present</Badge>
-      : <Badge tone="warning" icon={ShieldAlert}>No checksums</Badge>) },
-    { key: 'complete', header: 'Manifest', sortable: false, render: (item) => (item.complete ? <Badge tone="success">Complete</Badge> : <Badge tone="danger">Incomplete</Badge>) },
-    { key: 'actions', header: 'Action', sortable: false, render: (item) => <Button size="sm" icon={ShieldCheck} loading={busy === item.name} disabled={Boolean(active)} aria-label={`Verify ${item.name} (isolated restore)`} onClick={() => start('verify', item.name)}>Verify (isolated restore)</Button> },
-  ];
-  const runColumns = [
-    { key: 'kind', header: 'Operation', render: (item) => KIND_LABEL[item.kind] || item.kind },
-    { key: 'status', header: 'Status', render: (item) => <RunStatus status={item.status} /> },
     { key: 'started_at', header: 'Started', render: (item) => formatDateTime(item.started_at) || '—' },
-    { key: 'finished_at', header: 'Finished', render: (item) => formatDateTime(item.finished_at) || '—' },
-    { key: 'result', header: 'Result', sortable: false, render: (item) => item.detail?.backup || item.detail?.error || '—' },
+    { key: 'kind', header: 'Type', render: (item) => <span>{KIND_LABEL[item.kind] || item.kind}{item.requested_kind !== item.kind ? <span className="block text-xs text-subtle">requested {item.requested_kind}</span> : null}</span> },
+    { key: 'status', header: 'Status', render: (item) => <RunStatus status={item.status} /> },
+    { key: 'changes', header: 'New / modified / deleted', sortable: false, render: (item) => (item.counts?.totals ? `${item.counts.totals.new} / ${item.counts.totals.modified} / ${item.counts.totals.deleted}` : '—') },
+    { key: 'size', header: 'Size', render: (item) => (item.size_bytes ? `${formatBytes(item.size_bytes)}${item.encrypted ? ' · encrypted' : ''}` : '—') },
+    { key: 'sheets', header: 'Google Sheets', sortable: false, render: (item) => (item.sync_sheets ? <RunStatus status={item.sheets_status || (item.status === 'failed' ? 'skipped' : 'running')} label={item.sheets_status || (item.status === 'failed' ? 'not run' : 'waiting')} /> : 'Not requested') },
+    { key: 'verify', header: 'Restore test', sortable: false, render: (item) => (item.verify_status ? <RunStatus status={item.verify_status} /> : 'Not tested') },
+    { key: 'actions', header: 'Actions', sortable: false, render: (item) => <div className="flex flex-wrap gap-1">
+      {item.status === 'failed' && <Button size="sm" icon={RefreshCw} disabled={active} loading={busy === `retry-${item.id}`} onClick={() => act(`retry-${item.id}`, `/admin/backups/runs/${item.id}/retry`)}>Retry</Button>}
+      {item.status === 'succeeded' && <Button size="sm" icon={ShieldCheck} disabled={active} loading={busy === 'verify'} aria-label={`Test restore of the backup started ${formatDateTime(item.started_at)}`} onClick={() => act('verify', `/admin/backups/runs/${item.id}/verify`)}>Test restore</Button>}
+      {item.status === 'succeeded' && item.sync_sheets && ['failed', 'skipped'].includes(item.sheets_status) && <Button size="sm" icon={FileSpreadsheet} disabled={active} onClick={() => act(`sheets-${item.id}`, `/admin/backups/runs/${item.id}/sheets/retry`)}>Retry Sheets</Button>}
+    </div> },
+    { key: 'detail', header: 'Details', sortable: false, render: (item) => <span className="text-xs text-muted [overflow-wrap:anywhere]">{item.error || item.verify_detail?.error || item.verify_detail?.reason || item.note || (item.verify_detail?.restore === 'passed' ? `Restored ${item.verify_detail.rows} rows in ${item.verify_detail.tables} tables` : '')}</span> },
   ];
 
   return <section aria-labelledby="backups-title" className="grid gap-4">
-    <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 id="backups-title" className="m-0 inline-flex items-center gap-2 text-xl"><DatabaseBackup size={20} aria-hidden="true" className="text-link" />Database backups</h2>
-      <form onSubmit={create} className="flex flex-wrap items-end gap-2" aria-label="Create a backup">
-        <Input label="Backup label" value={label} onChange={(event) => setLabel(event.target.value)} error={labelError} hint="Lowercase letters, digits, hyphens" maxLength={40} fieldClassName="w-52" />
-        <Button type="submit" variant="primary" icon={Archive} loading={busy === 'create'} disabled={Boolean(active)}>Create backup</Button>
-      </form>
+      <Button size="sm" icon={RefreshCw} onClick={refresh}>Refresh</Button>
     </div>
-    {run && <Card className="p-4"><RunSummary run={run} /></Card>}
-    {loading && <div className="grid gap-3"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>}
-    {error && <ErrorState title="Backups could not be loaded" error={error} onRetry={retry} />}
+    {overview.loading && <div className="grid gap-3"><Skeleton className="h-12" /><Skeleton className="h-12" /></div>}
+    {overview.error && <ErrorState title="Backups could not be loaded" error={overview.error} onRetry={overview.retry} />}
     {data && <>
-      <p className="m-0 text-sm text-subtle">Backup directory: <code>{data.directory}</code></p>
-      {items.length === 0
-        ? <EmptyState icon={Archive} title="No backups yet">Create the first backup with the button above.</EmptyState>
-        : <DataTable caption="Backups" columns={columns} rows={items} rowKey="name" pageSize={10} initialSort={{ key: 'created_at', direction: 'desc' }} />}
-      {runs.length > 0 && <div className="grid gap-2"><h3 className="m-0 text-base">Recent operations</h3><DataTable caption="Recent backup operations" columns={runColumns} rows={runs} pageSize={5} /></div>}
+      <Overview data={data} />
+      <Card className="grid gap-4 p-5">
+        <TakeBackupForm disabled={active || Boolean(busy)} busy={busy === 'take'} sheetsReady={data.sheets?.state === 'ready'} onStart={(body) => act('take', '/admin/backups', body)} />
+        {(watched || running) && <RunProgress run={watched || running} />}
+      </Card>
+      <p className="m-0 text-sm text-subtle">Backups are written to <code>{data.directory}</code>. Backups run only when an administrator takes one; nothing is scheduled.</p>
     </>}
+    <div className="grid gap-2">
+      <h3 className="m-0 text-base">Backup history</h3>
+      {history.loading && <Skeleton className="h-12" />}
+      {history.error && <ErrorState title="Backup history could not be loaded" error={history.error} onRetry={history.retry} />}
+      {runs && (runs.items?.length
+        ? <DataTable caption="Backup history" columns={columns} rows={runs.items} pageSize={10} />
+        : <EmptyState icon={Archive} title="No backups yet">Take the first backup with the form above. The first backup is always a full backup.</EmptyState>)}
+      {runs && runs.total > runs.page_size && <div className="flex items-center justify-end gap-2 text-sm">
+        <Button size="sm" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Newer</Button>
+        <span aria-live="polite">Page {page}</span>
+        <Button size="sm" disabled={page * runs.page_size >= runs.total} onClick={() => setPage((value) => value + 1)}>Older</Button>
+      </div>}
+    </div>
   </section>;
 }
 
@@ -152,45 +237,13 @@ const MISSING_LABEL = {
   GOOGLE_SHEETS_WORKSHEET: 'Worksheet name',
 };
 
-export function SheetsPanel({ pollMs }) {
-  const toast = useToast();
+export function SheetsPanel() {
   const status = useResource('/admin/backups/sheets');
   const [page, setPage] = useState(1);
   const runsResource = useResource(`/admin/backups/sheets/runs?page=${page}&page_size=10`);
-  const [busy, setBusy] = useState('');
-  const [watching, setWatching] = useState(null);
   const { retry: reloadStatus } = status;
   const { retry: reloadRuns } = runsResource;
-
   const refresh = useCallback(() => { reloadStatus(); reloadRuns(); }, [reloadStatus, reloadRuns]);
-
-  usePoll(watching, async () => {
-    const result = await apiV1('/admin/backups/sheets/runs?page=1&page_size=10');
-    return result;
-  }, {
-    intervalMs: pollMs,
-    onUpdate: () => refresh(),
-    onDone: (result) => {
-      const item = (result.items || []).find((entry) => String(entry.id ?? entry.run_id) === String(watching));
-      if (!item || isActive(item.status)) return false;
-      setWatching(null);
-      toast({ title: item.status === 'succeeded' ? 'Sync finished' : 'Sync failed', description: item.error || '', tone: item.status === 'succeeded' ? 'success' : 'danger' });
-      return true;
-    },
-  });
-
-  async function sync(kind) {
-    setBusy(kind);
-    try {
-      const result = await apiV1('/admin/backups/sheets/sync', { method: 'POST', body: { kind } });
-      setWatching(result.run_id);
-      toast({ title: kind === 'reconcile' ? 'Full reconcile started' : 'Sync started', tone: 'success' });
-      refresh();
-    } catch (cause) {
-      toast({ title: cause.status === 409 ? 'A sync is already running' : cause.status === 400 ? 'Google Sheets is not configured' : 'Sync could not start', description: cause.status === 409 || cause.status === 400 ? '' : errorText(cause), tone: cause.status === 409 ? 'warning' : 'danger' });
-      refresh();
-    } finally { setBusy(''); }
-  }
 
   const info = status.data;
   const ready = Boolean(info?.enabled && info?.configured);
@@ -233,11 +286,7 @@ export function SheetsPanel({ pollMs }) {
         <div><dt className="text-xs text-subtle">Pending changes</dt><dd className="m-0 font-medium">{info.pending_changes ?? 0}</dd></div>
       </dl>
       {info.last_error && <p className="m-0 rounded-lg bg-surface-2 p-3 text-sm" role="alert"><strong>Last error:</strong> {info.last_error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="primary" icon={RefreshCw} loading={busy === 'incremental'} disabled={!ready || Boolean(busy) || Boolean(watching)} onClick={() => sync('incremental')}>Sync changes now</Button>
-        <Button icon={RefreshCw} loading={busy === 'reconcile'} disabled={!ready || Boolean(busy) || Boolean(watching)} onClick={() => sync('reconcile')}>Full reconcile</Button>
-      </div>
-      {!ready && <p className="m-0 text-xs text-subtle">Manual sync is available once the configuration is complete.</p>}
+      <p className="m-0 text-sm text-muted">The spreadsheet is updated only as part of <strong>Take Backup</strong>: the first synchronisation sends every member, later ones send only changes. Passwords, tokens, access codes and answers are never sent.</p>
     </Card>}
     <div className="grid gap-2">
       <h3 className="m-0 text-base">Sync runs</h3>
@@ -257,11 +306,11 @@ export function SheetsPanel({ pollMs }) {
 
 export default function BackupsPage({ pollMs = 2000 }) {
   return <PortalShell section="Backup/Restore">
-    <PortalHeading eyebrow="System" title="Backup/Restore" description="Create database backups, check that they can be restored, and keep the member list mirrored to Google Sheets." />
+    <PortalHeading eyebrow="System" title="Backup/Restore" description="Take full or incremental backups, test that they restore, and keep essential member details in Google Sheets." />
     <div className="grid gap-10">
       <RestoreNotice />
       <BackupsSection pollMs={pollMs} />
-      <SheetsPanel pollMs={pollMs} />
+      <SheetsPanel />
       <RecoverUsers />
     </div>
   </PortalShell>;

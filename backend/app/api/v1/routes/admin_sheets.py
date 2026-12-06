@@ -1,46 +1,22 @@
-"""Google Sheets backup status and manual sync (backup:manage)."""
+"""Google Sheets status and synchronisation history (backup:run).
 
-from typing import Literal
+Synchronisation only runs as a step of an administrator-triggered backup (see system_backups); there is no
+scheduled or stand-alone sync.
+"""
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy.ext.asyncio import AsyncSession
+
+from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import require_permission
-from app.core.audit import audit
-from app.core.database import get_session
 from app.services.sheets import service
-from app.services.sheets.config import get_config, is_ready
 
 router = APIRouter()
-manage = require_permission("backup:manage")
-
-
-class SyncInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["incremental", "reconcile"]
+manage = require_permission("backup:run")
 
 
 @router.get("")
 async def sheets_status(_: dict = Depends(manage)) -> dict:
     return await service.status_report()
-
-
-@router.post("/sync", status_code=202)
-async def trigger_sync(body: SyncInput, background: BackgroundTasks, actor: dict = Depends(manage),
-                       db: AsyncSession = Depends(get_session)) -> dict:
-    if not is_ready(get_config()):
-        raise HTTPException(400, "Google Sheets sync is disabled or not configured")
-    handle = await service.begin_run(body.kind)
-    if handle is None:
-        raise HTTPException(409, "A Sheets sync is already running")
-    try:
-        await audit(db, actor["id"], "sheets.sync_requested", "sheets_sync", handle.run_id, {"kind": body.kind})
-        await db.commit()
-    finally:
-        background.add_task(service.execute_run, handle)
-    return {"run_id": handle.run_id}
 
 
 @router.get("/runs")

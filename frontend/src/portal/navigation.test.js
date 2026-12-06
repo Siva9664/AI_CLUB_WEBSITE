@@ -25,7 +25,7 @@ describe('portal navigation', () => {
   });
 
   it('route requirements match the sidebar', () => {
-    expect(requirementFor('/admin/backups')).toEqual(['backup:manage']);
+    expect(requirementFor('/admin/backups')).toEqual(['backup:run', 'backup:recover', 'backup:manage']);
     expect(requirementFor('/admin/dashboard')).toBeUndefined();
     expect(requirementFor('/admin/contact-enquiries')).toEqual(['contact:manage']);
     expect(requirementFor('/admin/question-banks')).toEqual(['question-banks:manage', 'question-banks:approve', 'assessments:manage']);

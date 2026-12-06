@@ -205,7 +205,7 @@ def take_incremental(job: Job) -> Result:
     snap = _open_snapshot()
     artifacts: list[Path] = []
     table_counts_out: dict[str, dict[str, int]] = {}
-    media_entries: list[tuple[str, Path]] = []
+    media_keys: set[str] = set()
     missing_media: list[str] = []
     try:
         change_to, xmin = _snapshot_head(snap, job.last_change_id)
@@ -237,7 +237,7 @@ def take_incremental(job: Job) -> Result:
                         out.write(_line("upsert", {c: parsed[c] for c in pk}, row["row"]))
                         tally["new"] += 1
                         if table == "files":
-                            media_entries.append((parsed["storage_key"], parsed["storage_key"]))
+                            media_keys.add(parsed["storage_key"])
                 else:
                     keys = [i for i in by_table[table] if i["record_key"]]
                     for start in range(0, len(keys), CHUNK):
@@ -249,7 +249,7 @@ def take_incremental(job: Job) -> Result:
                                 out.write(_line("upsert", item["record_key"], found[canonical]))
                                 tally["new" if item["first_op"] == "I" else "modified"] += 1
                                 if table == "files":
-                                    media_entries.append((json.loads(found[canonical])["storage_key"], None))
+                                    media_keys.add(json.loads(found[canonical])["storage_key"])
                             else:
                                 out.write(_line("delete", item["record_key"]))
                                 if item["first_op"] != "I":
@@ -262,7 +262,7 @@ def take_incremental(job: Job) -> Result:
         snap.close()
     job.progress("archiving changed media")
     resolved: list[tuple[str, Path]] = []
-    for key, _ in dict(media_entries).items():
+    for key in sorted(media_keys):
         path = storage.resolve(key)
         if path is None:
             missing_media.append(key)

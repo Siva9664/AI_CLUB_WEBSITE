@@ -32,6 +32,8 @@ export const P = Object.freeze({
   AUDIT: 'audit:read',
   SETTINGS: 'settings:manage',
   BACKUP: 'backup:manage',
+  BACKUP_RUN: 'backup:run',
+  BACKUP_RECOVER: 'backup:recover',
   HEALTH: 'system:health',
 });
 

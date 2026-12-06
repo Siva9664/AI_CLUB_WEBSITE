@@ -250,7 +250,8 @@ async def status_report() -> dict:
 async def list_runs(page: int, page_size: int) -> dict:
     async with SessionFactory() as db:
         total = await scalar(db, "SELECT COUNT(*) FROM sheets_sync_runs")
-        items = await rows(db, """SELECT id, kind, status, started_at, finished_at, rows_upserted, rows_removed, error, truncated
+        items = await rows(db, """SELECT id, kind, status, started_at, finished_at, rows_upserted, rows_removed, error, truncated,
+                                         backup_run_id::text AS backup_run_id
                                   FROM sheets_sync_runs ORDER BY started_at DESC LIMIT :l OFFSET :o""",
                            {"l": page_size, "o": (page - 1) * page_size})
     return {"items": items, "total": total, "page": page, "page_size": page_size}

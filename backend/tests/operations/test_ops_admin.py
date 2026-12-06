@@ -72,7 +72,8 @@ MATRIX = [
     ("GET", "/api/v1/admin/email/summary", "email:manage"),
     ("GET", "/api/v1/admin/community/summary", "community:moderate"),
     ("GET", "/api/v1/admin/system/health", "system:health"),
-    ("GET", "/api/v1/admin/backups", "backup:manage"),
+    ("GET", "/api/v1/admin/backups", "backup:run"),
+    ("GET", "/api/v1/admin/backups/sheets", "backup:run"),
 ]
 ROLES = ["super_admin", "administrator", "content_editor", "assessment_manager", "evaluator", "community_moderator", "student"]
 
