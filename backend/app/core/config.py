@@ -23,6 +23,16 @@ def _is_private_host(origin: str) -> bool:
     return address.is_private or address.is_loopback or address.is_link_local
 
 
+PLACEHOLDER_MARKERS = ("changeme", "replaceme", "replacewith", "placeholder", "example", "yoursecret", "secretkey",
+                       "notused", "insecure", "default", "longrandomsecret")
+
+
+def is_placeholder_secret(value: str) -> bool:
+    """True for documentation placeholders (e.g. the .env.example value) and obviously low-variety secrets."""
+    folded = "".join(ch for ch in value.lower() if ch.isalnum())
+    return any(marker in folded for marker in PLACEHOLDER_MARKERS) or len(set(value)) < 10
+
+
 class Settings(BaseSettings):
     """Runtime configuration: process environment first, then exactly one env
     file — ENV_FILE if set (production: /etc/ai-club/production.env), otherwise
@@ -133,8 +143,9 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def production_guardrails(self) -> "Settings":
         if self.app_env == "production":
-            if self.session_secret.lower().startswith(("replace-", "change-me", "changeme")):
-                raise ValueError("SESSION_SECRET must be replaced before production startup")
+            if is_placeholder_secret(self.session_secret):
+                raise ValueError("SESSION_SECRET must be replaced with a long random value before production startup "
+                                 "(for example: openssl rand -hex 32)")
             insecure = [origin for origin in self.allowed_origins if origin.startswith("http://")]
             if insecure and not self.allow_insecure_http:
                 raise ValueError("Production ALLOWED_ORIGINS must use HTTPS (set ALLOW_INSECURE_HTTP=true only for a LAN-only install)")

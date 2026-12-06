@@ -5,7 +5,7 @@ from app.core.config import Settings
 
 BASE = {
     "database_url": "postgresql://user:pw@127.0.0.1:5432/db",
-    "session_secret": "x" * 48,
+    "session_secret": "9f2c4e7a1b8d3f6e0a5c2b9d4e7f1a3c8b6d0e2f5a9c7b1d",
     "app_env": "production",
 }
 
@@ -46,3 +46,21 @@ def test_relative_frontend_dist_is_anchored_to_the_repository():
 
     settings = build(app_env="development", allowed_origins="http://127.0.0.1:5174", frontend_dist="frontend/dist")
     assert settings.frontend_dist == (REPO_ROOT / "frontend" / "dist").resolve()
+
+
+@pytest.mark.parametrize("secret", [
+    "CHANGE_ME_long_random_secret_at_least_32_chars",  # the .env.example value
+    "replace-with-a-long-random-session-secret-value",
+    "changeme-changeme-changeme-changeme-changeme",
+    "x" * 48,
+])
+def test_production_rejects_placeholder_session_secrets(secret):
+    with pytest.raises(ValidationError, match="SESSION_SECRET"):
+        build(session_secret=secret, allowed_origins="https://club.example.org")
+
+
+def test_env_example_secret_is_rejected_in_production():
+    from app.core.config import REPO_ROOT, is_placeholder_secret
+
+    line = next(line for line in (REPO_ROOT / ".env.example").read_text().splitlines() if line.startswith("SESSION_SECRET="))
+    assert is_placeholder_secret(line.split("=", 1)[1])
