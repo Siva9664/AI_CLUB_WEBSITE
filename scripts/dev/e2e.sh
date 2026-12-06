@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Browser end-to-end tests against a disposable stack: a scratch database on the isolated test
 # cluster (never the application database), migrated with Alembic, three synthetic accounts with
-# random passwords, FastAPI only (no legacy Express), and the Vite dev server started by Playwright.
+# random passwords, the FastAPI server and a Vite dev server started here.
 #
-# Usage: scripts/dev/e2e.sh [--browsers chromium,firefox,webkit] [--keep-db] [-- playwright args...]
+# Usage: scripts/dev/e2e.sh [--browsers chromium,firefox,webkit] [--keep-db] [--docker] [-- playwright args...]
+#   --docker  run Playwright inside the official Ubuntu 24.04 image (mcr.microsoft.com/playwright:v<version>-noble)
+#             with host networking; use it for WebKit on hosts whose system libraries Playwright does not support.
 # shellcheck source=scripts/lib/common.sh
 source "$(dirname "$0")/../lib/common.sh"
-browsers="chromium"; keep_db=0; pw_args=()
+browsers="chromium"; keep_db=0; docker=0; pw_args=()
 while (($#)); do
   case "$1" in
     --browsers) browsers="$2"; shift ;;
     --keep-db) keep_db=1 ;;
+    --docker) docker=1 ;;
     --) shift; pw_args=("$@"); break ;;
     *) die "Unknown option $1" ;;
   esac; shift
@@ -40,7 +43,7 @@ trap teardown EXIT
 psql "${TEST_DATABASE_ADMIN_URL}" -XAtqc "CREATE DATABASE ${db}"
 SESSION_SECRET="$(openssl rand -hex 32)"
 export DATABASE_URL="${url}" ALEMBIC_DATABASE_URL="${url}" APP_ENV=development ENV_FILE="${work}/none.env" \
-       SESSION_SECRET ALLOWED_ORIGINS="http://127.0.0.1:${web_port}" LEGACY_API_UPSTREAM="" \
+       SESSION_SECRET ALLOWED_ORIGINS="http://127.0.0.1:${web_port}" \
        STORAGE_ROOT="${work}/storage" RUN_JOBS=false \
        BACKUP_DIRECTORY="${work}/backups" BACKUP_ENCRYPTION=optional RESTORE_ADMIN_URL="${TEST_DATABASE_ADMIN_URL}"
 unset VIRTUAL_ENV
@@ -76,7 +79,7 @@ with psycopg.connect(url) as conn:
                             VALUES (%s, 2, 'AI', '2024-2028', 'A', %s, %s)""", (user_id, now, now))
 PY
 
-log "Starting FastAPI on ${api_port} (no legacy Express)"
+log "Starting FastAPI on ${api_port}"
 (
   cd "${REPO_ROOT}/backend" || exit 1
   exec setsid uv run --quiet uvicorn app.main:app --host 127.0.0.1 --port "${api_port}" --workers 2 --log-level warning \
@@ -95,12 +98,24 @@ log "Starting Vite on ${web_port}"
 web_pid=$!
 wait_http "http://127.0.0.1:${web_port}/" 60 || { cat "${work}/web.log"; die "Vite did not start"; }
 
-log "Running Playwright (${browsers})"
+log "Running Playwright (${browsers}$( ((docker)) && echo ', Ubuntu 24.04 container'))"
 status=0
-(
-  cd "${REPO_ROOT}/frontend" || exit 1
+if ((docker)); then
+  require_cmd docker node
+  pw_version="$(cd "${REPO_ROOT}/frontend" && node -p "require('@playwright/test/package.json').version")"
+  # Passwords reach the container through the environment only (never on the command line).
   E2E_BROWSERS="${browsers}" E2E_BASE_URL="http://127.0.0.1:${web_port}" \
-    npx --no-install playwright test "${pw_args[@]+"${pw_args[@]}"}"
-) || status=$?
+    docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp \
+      -e E2E_BROWSERS -e E2E_BASE_URL -e E2E_ADMIN_ID -e E2E_ADMIN_PASSWORD -e E2E_STUDENT_ID -e E2E_STUDENT_PASSWORD \
+      -e E2E_TEMP_ID -e E2E_TEMP_PASSWORD -v "${REPO_ROOT}/frontend:${REPO_ROOT}/frontend" -w "${REPO_ROOT}/frontend" \
+      "mcr.microsoft.com/playwright:v${pw_version}-noble" \
+      npx --no-install playwright test "${pw_args[@]+"${pw_args[@]}"}" || status=$?
+else
+  (
+    cd "${REPO_ROOT}/frontend" || exit 1
+    E2E_BROWSERS="${browsers}" E2E_BASE_URL="http://127.0.0.1:${web_port}" \
+      npx --no-install playwright test "${pw_args[@]+"${pw_args[@]}"}"
+  ) || status=$?
+fi
 if ((status)); then warn "API log tail:"; tail -20 "${work}/api.log" >&2 || true; fi
 exit "${status}"
