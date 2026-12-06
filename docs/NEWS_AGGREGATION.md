@@ -1,6 +1,6 @@
 # News aggregation: architecture, operations and handoff
 
-> **Current checkout update — 2026-12-04:** The historical Railway scheduler notes below are not the active deployment plan for this task. The user requested a daily Ubuntu systemd timer at 05:00 Asia/Kolkata; configuration is now in `deploy/systemd/ai-club-news-collect.service` and `.timer`, with setup guidance in `NEWS_SCHEDULER_DEPLOYMENT.md`. These units have not been installed or enabled, source activation and a scheduled execution have not been verified, and no production deployment occurred. The current implementation/release status is **BLOCKED**; see `ADMIN_MODULE_INVENTORY.md` and `FINAL_COMPREHENSIVE_AUDIT_REPORT.md`.
+> **Current checkout update — 2026-12-04:** The historical Railway scheduler notes below are not the active deployment plan for this task. Collection now runs once daily at **06:00 Asia/Kolkata** inside the FastAPI worker (`@daily_ist("news.collect", 6, 0)` in `backend/app/services/news/jobs.py`, started by `deploy/systemd/ai-club-worker.service`); setup guidance is in `NEWS_SCHEDULER_DEPLOYMENT.md`. The older 05:00 `ai-club-news-collect` timer is retired and must not be enabled. These units have not been installed or enabled, source activation and a scheduled execution have not been verified, and no production deployment occurred. The current implementation/release status is **BLOCKED**; see `ADMIN_MODULE_INVENTORY.md` and `FINAL_COMPREHENSIVE_AUDIT_REPORT.md`.
 
 ## Status
 

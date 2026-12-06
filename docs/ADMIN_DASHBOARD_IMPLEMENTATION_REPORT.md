@@ -1,5 +1,7 @@
 # Administrator dashboard implementation report
 
+> **Historical report.** Times and results below describe the checkout at the time of writing. News collection now runs daily at **06:00 IST** in the FastAPI worker; see [NEWS_SCHEDULER_DEPLOYMENT.md](NEWS_SCHEDULER_DEPLOYMENT.md) and the current [acceptance report](../ACCEPTANCE_REPORT.md).
+
 Date: 2026-12-04. Current source: branch `audit/production-readiness-2026-12-02`, base SHA `080afa1e6193238eff653b557e7c3d0a68d26383`.
 
 > **Current checkout addendum (2026-12-04):** A separate FastAPI candidate now exists under `backend/` for health, authentication, selected public reads, and admin/student account operations. Express remains active; the candidate is not installed, cut over, or verified against PostgreSQL. The 83-test result below is historical: the latest `npm test` attempt stopped before execution with sandbox `listen EPERM`. Current lint passes with zero warnings. Route splitting reduces the app entry chunk to 29.09 kB; all JavaScript chunks are below 300 kB. See [MASTER_PROGRESS.md](MASTER_PROGRESS.md).

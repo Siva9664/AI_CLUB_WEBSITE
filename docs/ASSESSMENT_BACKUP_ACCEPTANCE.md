@@ -42,6 +42,11 @@ All 500 attempts were created exactly once, submitted and graded. Autosave p95 a
 1.64 s (before change tracking) to 2.56 s; there were still no errors. The full staged history is in
 [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md).
 
+**Two-CPU server (`20261207-033723`):** 10, 100, 250 and 500 students all PASS with 0 errors, 0 lost answers
+and 0 duplicate attempts (36 busy-server retries, all succeeded). Sign-in p95 at 500 students is about 40 s
+(CPU-bound password hashing): use 4+ CPUs or staggered sign-in for large examinations. A previous run with
+the same settings failed at 500 (6 access codes expired while queued); see PERFORMANCE_REPORT.md.
+
 ## 3. Backup system
 
 | Requirement | Status | Evidence |
@@ -70,21 +75,18 @@ All 500 attempts were created exactly once, submitted and graded. Autosave p95 a
 | Controlled recovery with preview and conflicts; administrator privileges never restored automatically; super administrator never touched | PASS | `test_recovery.py` (11 tests) |
 | **Real Google spreadsheet** | BLOCKED | needs the institution-approved private spreadsheet, a service-account key file and written approval; disabled by default. Setup: [GOOGLE_SHEETS_SYNC.md](GOOGLE_SHEETS_SYNC.md) |
 
-## 5. Quality gates at `25af9dd`
+## 5. Quality gates at `e773c13` (2026-12-07)
 
-- Backend: ruff clean; pytest **319 passed** (non-slow) + real-time tests passed.
-- Frontend: oxlint clean; vitest **225 passed**; production build OK; `npm audit` 0 vulnerabilities.
-- Python dependencies: `pip-audit` — no known vulnerabilities.
-- Legacy Express (until retired): 78 tests passed; `npm audit --omit=dev` reports 6 **moderate** issues in
-  `glob` (through `archiver`), below the CI threshold; removed with Express.
-- Browser e2e: Chromium and Firefox — 128 runs, all passed (one Firefox page crash during an accessibility
-  scan of /gallery was a browser crash under memory pressure; the spec passed when rerun).
-- GitHub Actions on `25af9dd`: frontend, backend, legacy and shell-script jobs green.
+- Backend: ruff check and format clean; pytest **350 passed** (non-slow), coverage **90.35 %** (CI minimum 88 %);
+  assessment suite with real-time tests (`RUN_SLOW=1`): **94 passed**.
+- Frontend: oxlint clean; vitest **283 passed** (39 files); production build OK; 3D libraries load on demand.
+- Browser e2e: Chromium + Firefox **143/144 passed** (one Firefox page crash during an axe scan of /contact;
+  the same tests passed 15/15 on rerun); WebKit (Playwright container) **72/72 passed**.
+- `npm audit` 0 vulnerabilities; `pip-audit` no known vulnerabilities.
+- Ubuntu 24.04 staging install: **29/29** checks.
 
 ## 6. Still open (outside this milestone, or needing the institution)
 
-1. WebKit run on Ubuntu 24.04.
-2. Real Google Sheets: spreadsheet, service-account key and approval.
-3. Windows: the PowerShell scripts parse cleanly (PowerShell 7) but have not been executed on a Windows host.
-4. Retiring the legacy Express server after the remaining parity checks.
-5. Official logo confirmation.
+1. Real Google Sheets: spreadsheet, service-account key and approval.
+2. Windows: the PowerShell scripts parse cleanly (PowerShell 7) but have not been executed on a Windows host.
+3. Official logo confirmation.

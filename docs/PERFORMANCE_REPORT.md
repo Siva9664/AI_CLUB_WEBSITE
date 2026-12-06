@@ -26,7 +26,31 @@ of free memory and is aborted below 300 MB.
 
 ## Results
 
-### Latest run — current code with backup change tracking (`20261206-180034`)
+### Two-CPU server emulation — current code (`20261207-033723`, 2026-12-07)
+
+The API and PostgreSQL were pinned to two CPUs (`--server-cpus 0,1`) to model a small college server. The
+clients behave like the exam page: a busy answer (`503 SERVER_BUSY` with `Retry-After`, or `429`) is retried
+with jitter up to five times, and a student whose access code expired while the request waited re-enters
+the current code once. A request counts as an error only if it still fails.
+
+| Users | Result | Requests | Req/s | Errors | autosave p95 | start p95 | submit p95 | Lost answers | Duplicate attempts | Client retries |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10 | PASS | 360 | 136 | 0 % | 65 ms | 340 ms | 94 ms | 0 | 0 | 0 |
+| 100 | PASS | 3 600 | 162 | 0 % | 678 ms | 3.1 s | 617 ms | 0 | 0 | 0 |
+| 250 | PASS | 9 000 | 151 | 0 % | 1.97 s | 8.9 s | 924 ms | 0 | 0 | 0 |
+| **500** | **PASS** | 18 000 | 150 | 0 % | 5.6 s | 19.3 s | 2.6 s | **0** | **0** | 36 (all succeeded) |
+
+**Limitation:** sign-in is CPU-bound (scrypt password hashing, deliberately slow and not weakened). On two CPUs
+the sign-in p95 at 500 simultaneous students is about **40 s**. For examinations with more than ~250
+students on one server, use **4 or more CPUs** or let groups sign in a few minutes apart.
+
+An earlier run with the same settings (`20261207-033259`) **failed at 500**: 6 students were refused with
+`INVALID_ACCESS_CODE` because their start requests waited in the queue past the 60 s code window plus the
+10 s grace (the load client then read the code only every 10 s and did not re-enter it). Answers were not
+lost and no attempt was duplicated. The grace window was deliberately **not** widened; the client now
+re-enters the live code once, as a student would, and the rerun above passed with no re-entry needed.
+
+### Twelve-CPU development machine (`20261206-180034`)
 
 Migration `0008` added a change-log trigger to every application table (including `assessment_answers`), so
 every autosave now writes one more row. The test was repeated on that code:
@@ -70,7 +94,9 @@ was recorded.
 
 ### Verified capacity
 
-- **500 concurrent students: verified** (single-stage run above) — zero errors, zero lost acknowledged
+- **500 concurrent students on an emulated two-CPU server: verified** (`20261207-033723`), with the sign-in
+  limitation described above.
+- **500 concurrent students: verified** (12-CPU single-stage run above) — zero errors, zero lost acknowledged
   answers, zero duplicate attempts or submissions. The slowest step is the sign-in rush (p95 10 s when
   all 500 sign in within the same second), which is expected because password hashing is deliberately
   slow and is now bounded per process.
@@ -92,6 +118,8 @@ Before these fixes the same test reached 250 users and failed at 500; after them
 ```bash
 scripts/test-db.sh start
 uv --directory backend run python ../tests/load/exam_load.py --stages 10,25,50,100,250,500
+# emulate a two-CPU server (pins the API and the test cluster's PostgreSQL; restored afterwards):
+uv --directory backend run python ../tests/load/exam_load.py --stages 10,100,250,500 --server-cpus 0,1
 # results: .local-runtime/load/<timestamp>/summary.md and results.json
 ```
 

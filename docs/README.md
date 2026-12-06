@@ -4,7 +4,7 @@ Current, maintained documents:
 
 - [../README.md](../README.md) — overview, quick start, tests
 - [../ACCEPTANCE_REPORT.md](../ACCEPTANCE_REPORT.md) — verified status of every area, with evidence and open items
-- [RELEASE_NOTES.md](RELEASE_NOTES.md) — release candidate contents, upgrade steps and known limitations
+- [RELEASE_NOTES.md](RELEASE_NOTES.md) — 2.0.0 contents, upgrade steps and known limitations
 - [DEPLOYMENT.md](DEPLOYMENT.md) — Ubuntu 24.04 installation, HTTPS/LAN, deploy, first administrator, rollback
 - [WINDOWS_DEPLOYMENT.md](WINDOWS_DEPLOYMENT.md) — Windows installation and operation
 - [SCRIPTS.md](SCRIPTS.md) — management script reference

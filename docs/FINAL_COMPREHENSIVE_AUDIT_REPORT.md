@@ -1,5 +1,7 @@
 # Final comprehensive audit report — current checkout
 
+> **Historical report.** Times and results below describe the checkout at the time of writing. News collection now runs daily at **06:00 IST** in the FastAPI worker; see [NEWS_SCHEDULER_DEPLOYMENT.md](NEWS_SCHEDULER_DEPLOYMENT.md) and the current [acceptance report](../ACCEPTANCE_REPORT.md).
+
 **Audit date:** 2026-12-04
 **Repository:** `Siva9664/AI_CLUB_WEBSITE`
 **Local branch:** `audit/production-readiness-2026-12-02`

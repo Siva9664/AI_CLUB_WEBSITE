@@ -1,8 +1,10 @@
-# Release notes — 2.0.0-rc.1 (release candidate)
+# Release notes — 2.0.0
 
-Date: 2026-12-06. This is a **release candidate**. It has not been deployed to the production server, and
-production deployment stays disabled until it is explicitly approved. Verified status of every area, with
-evidence: [../ACCEPTANCE_REPORT.md](../ACCEPTANCE_REPORT.md).
+Date: 2026-12-07. Version 2.0.0 is prepared (versions set, verification complete); the `v2.0.0` tag is
+created only after approval. It has **not** been deployed to the production server, and production
+deployment stays disabled until it is explicitly approved. It supersedes 2.0.0-rc.1, which was not tagged
+or deployed. Verified status of every area, with evidence:
+[../ACCEPTANCE_REPORT.md](../ACCEPTANCE_REPORT.md).
 
 ## What changed
 
@@ -50,6 +52,33 @@ evidence: [../ACCEPTANCE_REPORT.md](../ACCEPTANCE_REPORT.md).
   `LOG_DIRECTORY`, `BOOTSTRAP_*`, `DEMO_*`, `MEDIA_FALLBACK` and `NEWS_*`.
 - Old hosted-preview configuration (`vercel.json`, `render.yaml`, `.railwayignore`) and obsolete test scripts.
 
+### Fixed after 2.0.0-rc.1
+
+- The CI parity gate failed on a clean runner because importing the app required a configured database
+  setting; the gate only reads the route table and now uses placeholders when no environment is set.
+- The staging check expected an `error` field in the 404 body; FastAPI answers `{"detail": "Not Found"}`.
+  The check now verifies the status, the JSON content type and a parseable body.
+
+### Security, reliability and interface (2026-12-06 audit)
+
+- **Sign-in on a shared network.** A single IP address (for example the college Wi-Fi) can no longer lock
+  every student out. Failed passwords now cause growing delays for that account only (none for the first five,
+  then 1, 2, 4 … seconds, at most 60), a correct password is never blocked because of the network, and
+  administrators have an **Unlock sign-in** action on the Students and Administrator accounts pages.
+- **Access codes** on a busy network only slow down a student who has failed at least three times.
+- **Placeholder secrets:** production refuses to start with a placeholder `SESSION_SECRET`.
+- **Busy server:** a database pool timeout answers `503 SERVER_BUSY` with `Retry-After`; the exam page,
+  sign-in, start and submit retry such answers safely.
+- **Migration `0012`** (add-only, safe while running): sign-in delay bookkeeping and 17 foreign-key indexes.
+  Follow the safe migration order in [DEPLOYMENT.md](DEPLOYMENT.md).
+- **Interface redesign:** one design system for light and dark (legacy stylesheets removed), glass panels,
+  neumorphic controls, a glass 3D hero that loads only on the home page (static image with reduced motion),
+  tiles and quick actions on the dashboards, a "⋯" menu for table row actions, no chat button over
+  administration tables or the exam, and WCAG AA contrast in both themes.
+- **Capacity on a two-CPU server:** 500 simultaneous students passed (0 errors, 0 lost answers), but sign-in
+  p95 is about 40 s; use 4+ CPUs or staggered sign-in for large examinations
+  ([PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md)).
+
 ### Security
 
 - `npm audit` (frontend): 0 vulnerabilities. `pip-audit` (backend): no known vulnerabilities. The six moderate
@@ -88,7 +117,10 @@ Follow [DEPLOYMENT.md](DEPLOYMENT.md). After the first deployment, create the fi
 - **Google Sheets** sync is verified only against a mocked Google API. A real run needs the approved
   spreadsheet, a service-account key and written approval.
 - **Windows** scripts parse cleanly in PowerShell 7 but have not been executed on a Windows host.
-- **Ubuntu deployment** is verified in a clean Ubuntu 24.04 container (systemd unit files verified, services
-  started directly because the container does not run systemd as PID 1), not on the real server.
+- **Ubuntu deployment** is verified in a clean Ubuntu 24.04 container (29/29 staging checks; systemd unit
+  files verified, services started directly because the container does not run systemd as PID 1), not on
+  the real server.
 - The **official logo** is still to be confirmed; the current logo is kept.
+- About 60 MB of files in `frontend/public` appear unused; they are kept until the owner approves deleting
+  them (list in the acceptance report).
 - **Production deployment** has not been performed and needs explicit approval.
