@@ -17,7 +17,7 @@ Scheduler worker (python -m app.workers.run): email queue, news at 06:00 IST, cl
 | `backend/` | FastAPI, Pydantic, SQLAlchemy (psycopg), Alembic, managed with `uv` |
 | `backend/alembic/legacy_sql/` | the 20 historical SQL migrations, applied and checksummed by Alembic `0001` |
 | `server/` | legacy Express API, **temporary**: retired once every route has a verified FastAPI replacement |
-| `scripts/` | the management scripts (setup, start, stop, restart, status, logs, test, build, health, deploy, backup, restore, rollback, clean) — see [docs/SCRIPTS.md](docs/SCRIPTS.md) |
+| `scripts/` | the management scripts (setup, start, stop, restart, status, logs, test, build, health, deploy, backup, restore, rollback, clean) — see [docs/SCRIPTS.md](docs/SCRIPTS.md); Windows equivalents in `scripts/windows/` ([docs/WINDOWS_DEPLOYMENT.md](docs/WINDOWS_DEPLOYMENT.md)) |
 | `deploy/` | systemd units and Nginx configuration for Ubuntu 24.04 |
 | `docs/` | API contract, deployment guide and reports |
 | `.github/workflows/ci.yml` | CI: frontend, backend, legacy and shell-script jobs. It never deploys. |

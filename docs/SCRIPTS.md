@@ -35,3 +35,14 @@ file — after a reboot, or when the PID was reused — never causes an unrelate
 Verified behaviours (functional test with dummy services): start; duplicate start refused; stop terminates
 the whole group; stale PID file pointing at an unrelated live process is ignored; legacy PID file without a
 start time is ignored; a service that exits immediately is reported as a failed start.
+
+## Windows
+
+`scripts\windows\*.ps1` mirror the scripts above for Windows 10/11 and Windows Server (PowerShell 5.1 or 7,
+shared helpers in `scripts\windows\lib\Common.psm1`). Same names, with `-DryRun` instead of `--dry-run`,
+`-Yes` instead of `--yes`, and the same dev/prod detection. Production uses three Scheduled Tasks
+(`AIClub-API`, `AIClub-Worker`, `AIClub-Legacy`) instead of systemd, the API serves the built website itself
+(`FRONTEND_DIST`), and the `current` release is a directory junction. `test-db.ps1` and `run-service.ps1` are
+extra helpers. Dev process tracking uses `.local-runtime\run\<service>.json` holding the PID and process start
+time; `stop.ps1` terminates a process tree only when both still match. Full guide: [WINDOWS_DEPLOYMENT.md](WINDOWS_DEPLOYMENT.md).
+
