@@ -1,4 +1,4 @@
-# ruff: noqa: ASYNC110, ASYNC210, ASYNC220, ASYNC221, ASYNC230 - one-time harness setup in main(), before any measured load
+# ruff: noqa: ASYNC110, ASYNC210, ASYNC220, ASYNC221, ASYNC230, ASYNC251 - one-time harness setup in main(), before any measured load
 """Staged examination load test against a real multi-worker FastAPI + native PostgreSQL stack.
 
 Never touches the application database: it creates a scratch database on the isolated test cluster
@@ -463,7 +463,11 @@ async def main() -> int:
             server.wait(timeout=30)
         if not args.keep_db:
             with psycopg.connect(admin_url, autocommit=True) as conn:
-                conn.execute(f'DROP DATABASE IF EXISTS "{db_name}" WITH (FORCE)')
+                for _ in range(30):  # wait for the stopped server's connections to close
+                    if not conn.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = %s", (db_name,)).fetchone()[0]:
+                        break
+                    time.sleep(1)
+                conn.execute(f'DROP DATABASE IF EXISTS "{db_name}"')
 
 
 if __name__ == "__main__":

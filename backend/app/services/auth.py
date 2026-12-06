@@ -55,6 +55,9 @@ async def authenticate(db: AsyncSession, identifier: str, password: str, ip: str
     account_bucket = ratelimit.bucket_key("login-fail-account", user["id"] if user else normalized)
     if await ratelimit.current_count(db, account_bucket, LOGIN_WINDOW) >= ACCOUNT_FAILURE_LIMIT:
         raise LoginRateLimited
+    # End the read-only transaction so this request does not hold a pooled connection while it waits
+    # for (and runs) the deliberately slow scrypt check; a login storm would otherwise starve autosaves.
+    await db.commit()
     password_ok = await verify_password(password, user["password_hash"] if user else None)
     demo_blocked = bool(user) and settings.app_env == "production" and str(user["member_id"]).lower().startswith("demo-")
     if not user or not password_ok or demo_blocked:
