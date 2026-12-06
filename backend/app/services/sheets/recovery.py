@@ -1,8 +1,8 @@
 """Controlled user recovery from a members-sheet backup (CSV, XLSX or the live sheet).
 
 Preview classifies every row against the database; apply re-validates the selected rows and writes them in one
-transaction. Passwords of existing accounts and every role are left untouched, and super_admin is never created
-or modified here.
+transaction. Passwords of existing accounts and every role are left untouched. Only student accounts can be
+recovered: administrator rows are preview-only (never applied) and super_admin is never created or modified.
 """
 
 import csv
@@ -102,8 +102,10 @@ def validate(raw: dict[str, str], roles: dict[str, str]) -> tuple[dict[str, str]
         problems.append("super_admin accounts cannot be recovered")
     elif role not in roles:
         problems.append("role is not an allowed role")
-    elif roles[role] == "admin" and not data["email"]:
-        problems.append("email is required for staff roles")
+    elif roles[role] == "admin":
+        # Administrator privileges are never restored automatically: the row is shown for reference only.
+        problems.append("administrator accounts are not recovered automatically; the super administrator re-creates "
+                        "them on the Staff Accounts page")
     if data["status"] not in STATUSES:
         problems.append("status must be active, inactive or suspended")
     if data["register_number"] and not REGISTER_NUMBER_RE.match(data["register_number"]):
@@ -126,7 +128,7 @@ def _identifiers(data: dict[str, str]) -> set[str]:
 async def _database_state(db: Executor, items: list[dict]) -> tuple[dict[str, dict], list[dict]]:
     """Current export rows for the given user ids and every account that shares an identifier or email with them."""
     ids = [i["data"]["user_id"] for i in items]
-    current, _ = await export.load_export(db, ids)
+    current = await export.load_students(db, ids)
     current_by_id = {uid: dict(zip(export.COLUMNS, values, strict=True)) for uid, values in current.items()}
     for uid, record in (await _roles_of(db, ids)).items():
         current_by_id.setdefault(uid, {}).update(record)

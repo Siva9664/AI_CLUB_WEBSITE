@@ -86,7 +86,7 @@ async def test_member_id_change_updates_the_same_row(make_user, sql, google, con
     a, _ = make_user("student", member_id="STU-A")
     make_user("student", member_id="STU-B")
     await _run("incremental")
-    before = sql("SELECT row_number FROM sheets_sync_rows WHERE user_id = %s", (a["id"],), fetch="one")[0]
+    before = sql("SELECT row_number FROM sheets_sync_rows WHERE record_key = %s", (a["id"],), fetch="one")[0]
     google.calls.clear()
     sql("UPDATE users SET member_id = 'STU-RENAMED' WHERE id = %s", (a["id"],))
     run = await _run("incremental")
@@ -94,7 +94,7 @@ async def test_member_id_change_updates_the_same_row(make_user, sql, google, con
     [row] = google.data_rows()
     assert row[0] == a["id"] and row[1] == "STU-RENAMED"
     assert f"A{before}:Z{before}" in google.calls[0]["body"]["data"][0]["range"]
-    assert sql("SELECT row_number, member_id FROM sheets_sync_rows WHERE user_id = %s", (a["id"],), fetch="one") == (before, "STU-RENAMED")
+    assert sql("SELECT row_number, member_id FROM sheets_sync_rows WHERE record_key = %s", (a["id"],), fetch="one") == (before, "STU-RENAMED")
     assert sql("SELECT COUNT(*) FROM sheets_sync_rows", fetch="one")[0] == 2
 
 
@@ -102,14 +102,14 @@ async def test_deleted_user_row_is_blanked_and_untracked(make_user, sql, google,
     gone, _ = make_user("student", member_id="STU-GONE")
     make_user("student", member_id="STU-A")
     await _run("incremental")
-    number = sql("SELECT row_number FROM sheets_sync_rows WHERE user_id = %s", (gone["id"],), fetch="one")[0]
+    number = sql("SELECT row_number FROM sheets_sync_rows WHERE record_key = %s", (gone["id"],), fetch="one")[0]
     google.calls.clear()
     sql("DELETE FROM users WHERE id = %s", (gone["id"],))
     run = await _run("incremental")
     assert run["rows_removed"] == 1 and run["rows_upserted"] == 0
     assert google.calls[0]["body"]["data"][0]["range"].endswith(f"!A{number}:Z{number}")
     assert google.written_rows() == [["" for _ in export.COLUMNS]]
-    assert sql("SELECT COUNT(*) FROM sheets_sync_rows WHERE user_id = %s", (gone["id"],), fetch="one")[0] == 0
+    assert sql("SELECT COUNT(*) FROM sheets_sync_rows WHERE record_key = %s", (gone["id"],), fetch="one")[0] == 0
 
 
 async def test_failure_leaves_rows_pending_and_counts_attempts(make_user, sql, google, configured):

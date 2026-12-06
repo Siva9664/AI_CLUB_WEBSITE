@@ -20,7 +20,8 @@ async def test_disabled_status(signed_in, monkeypatch):
     root, _, _ = await signed_in("super_admin")
     body = (await root.get(BASE)).json()
     assert body["enabled"] is False and body["configured"] is False and body["state"] == "disabled"
-    assert body["worksheet"] == "Members" and body["spreadsheet_id_suffix"] is None
+    assert body["worksheets"] == {"students": "Students", "administrators": "Administrators", "groups": "Student Groups"}
+    assert body["spreadsheet_id_suffix"] is None
     assert set(body["missing"]) == {"GOOGLE_SHEETS_SPREADSHEET_ID", "GOOGLE_SERVICE_ACCOUNT_FILE"}
     # Sheets only synchronises as a step of Take Backup; there is no stand-alone sync endpoint.
     assert (await root.post(f"{BASE}/sync", json={"kind": "incremental"})).status_code in (404, 405)
@@ -47,14 +48,21 @@ async def test_first_sync_writes_all_rows_then_only_changes(make_user, sql, goog
     sql("INSERT INTO assessment_group_members (group_id, student_id) VALUES ('g1', %s)", (a["id"],))
 
     run = await _run("incremental")
-    assert run["status"] == "succeeded" and run["rows_upserted"] == 3
+    assert run["status"] == "succeeded" and run["rows_upserted"] == 4
+    assert run["per_sheet"] == {"students": {"written": 2, "removed": 0}, "administrators": {"written": 1, "removed": 0},
+                                "groups": {"written": 1, "removed": 0}}
+    ranges = {chunk["range"].split("!")[0] for call in google.calls for chunk in call["body"].get("data", [])}
+    assert ranges == {"'Students'", "'Administrators'", "'Student Groups'"}
     rows = {r[1]: r for r in google.data_rows()}
-    assert set(rows) == {"STU-A", "STU-B", "ADM-C"}
+    assert set(rows) == {"STU-A", "STU-B", "ADM-C", "Alpha"}
     assert rows["STU-A"][export.COLUMNS.index("groups")] == "Alpha"
     assert rows["STU-A"][export.COLUMNS.index("register_number")] == "R1"
-    assert rows["ADM-C"][export.COLUMNS.index("role")] == "administrator"
+    assert rows["ADM-C"][export.ADMIN_COLUMNS.index("role")] == "administrator" and len(rows["ADM-C"]) == len(export.ADMIN_COLUMNS)
+    group = rows["Alpha"]
+    assert group[export.GROUP_COLUMNS.index("member_count")] == "1" and group[export.GROUP_COLUMNS.index("member_ids")] == "STU-A"
     assert all(c["auth"] == "Bearer fake-token" for c in google.calls)
-    assert any(r == export.COLUMNS for r in google.written_rows())
+    written = google.written_rows()
+    assert export.COLUMNS in written and export.ADMIN_COLUMNS in written and export.GROUP_COLUMNS in written
 
     google.calls.clear()
     run = await _run("incremental")
@@ -65,7 +73,19 @@ async def test_first_sync_writes_all_rows_then_only_changes(make_user, sql, goog
     assert run["rows_upserted"] == 1
     assert [r[1] for r in google.data_rows()] == ["STU-B"]
     assert sql("SELECT row_number FROM sheets_sync_rows WHERE member_id = 'STU-B'", fetch="one")[0] >= 2
-    assert sql("SELECT COUNT(*) FROM sheets_sync_rows", fetch="one")[0] == 3
+
+    google.calls.clear()  # promotion moves the account from the Students to the Administrators worksheet
+    sql("UPDATE users SET role = 'admin', role_key = 'administrator' WHERE member_id = 'STU-B'")
+    run = await _run("incremental")
+    assert run["per_sheet"]["students"] == {"written": 0, "removed": 1} and run["per_sheet"]["administrators"]["written"] == 1
+    assert sql("SELECT sheet FROM sheets_sync_rows WHERE member_id = 'STU-B'") == [("administrators",)]
+
+    google.calls.clear()  # group changes reach the Student Groups worksheet without any user change
+    sql("UPDATE assessment_student_groups SET name = 'Alpha 2' WHERE id = 'g1'")
+    sql("DELETE FROM sheets_sync_outbox")
+    run = await _run("incremental")
+    assert run["per_sheet"]["groups"] == {"written": 1, "removed": 0}
+    assert sql("SELECT COUNT(*) FROM sheets_sync_rows", fetch="one")[0] == 4
 
 
 async def test_reconcile_removes_deleted_users(make_user, sql, google, configured):

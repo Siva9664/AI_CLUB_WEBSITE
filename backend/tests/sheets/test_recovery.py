@@ -15,7 +15,7 @@ HEADER = export.COLUMNS
 
 
 def _current(sql) -> list[dict[str, str]]:
-    return [{k: export._cell(v) for k, v in zip(HEADER, row, strict=True)} for row in sql(export.EXPORT_SQL)]
+    return [{k: export._cell(v) for k, v in zip(HEADER, row[:len(HEADER)], strict=True)} for row in sql(export.EXPORT_SQL)]
 
 
 def _row(**fields) -> dict[str, str]:
@@ -142,7 +142,9 @@ async def test_apply_creates_updates_and_never_touches_existing_passwords(signed
         _row(user_id=staff_id, member_id="ADM-REC", name="Staff Back", email="staff@example.test", role="administrator"),
     ]
     preview = (await _preview(root, rows)).json()
-    assert preview["summary"]["create"] == 2 and preview["summary"]["update"] == 1
+    assert preview["summary"]["create"] == 1 and preview["summary"]["update"] == 1 and preview["summary"]["invalid"] == 1
+    staff_row = next(r for r in preview["rows"] if r["member_id"] == "ADM-REC")
+    assert staff_row["action"] == "invalid" and any("not recovered automatically" in p for p in staff_row["problems"])
     other = str(uuid.uuid4())
     response = await root.post(
         f"{BASE}/apply",
@@ -150,16 +152,17 @@ async def test_apply_creates_updates_and_never_touches_existing_passwords(signed
     )
     assert response.status_code == 200, response.text
     body = response.json()
-    assert (body["created"], body["updated"]) == (2, 1)
-    assert body["skipped"] == [{"user_id": other, "reason": "not part of this preview"}]
+    assert (body["created"], body["updated"]) == (1, 1)
+    skipped = {item["user_id"]: item["reason"] for item in body["skipped"]}
+    assert set(skipped) == {other, staff_id} and skipped[other] == "not part of this preview"
     creds = {c["member_id"]: c["temporary_password"] for c in body["credentials"]}
-    assert set(creds) == {"STU-REC", "ADM-REC"} and all(len(p) >= 12 for p in creds.values())
+    assert set(creds) == {"STU-REC"} and all(len(p) >= 12 for p in creds.values())
     assert response.headers["cache-control"] == "no-store"
 
     recovered = sql("SELECT id, role, role_key, must_change_password, status FROM users WHERE member_id = 'STU-REC'", fetch="one")
     assert recovered == (new_id, "student", "student", True, "active")
     assert sql("SELECT academic_roll_number, batch FROM student_profiles WHERE user_id = %s", (new_id,), fetch="one") == ("REG-7001", "2024-2028")
-    assert sql("SELECT role, role_key, must_change_password FROM users WHERE id = %s", (staff_id,), fetch="one") == ("admin", "administrator", True)
+    assert sql("SELECT count(*) FROM users WHERE id = %s", (staff_id,), fetch="one")[0] == 0  # admin rows are never applied
     assert sql("SELECT name, status FROM users WHERE id = %s", (a["id"],), fetch="one") == ("Asha Updated", "suspended")
     assert sql("SELECT password_hash FROM users WHERE id = %s", (a["id"],), fetch="one")[0] == old_hash
 
@@ -224,7 +227,7 @@ async def test_super_admin_is_never_created_or_changed(signed_in, make_user, sql
             {**existing["STU-A"], "user_id": student["id"], "role": "administrator", "email": "a@example.test"},
             {**next(r for r in _current(sql) if r["user_id"] == actor["id"])}]
     preview = (await _preview(root, rows)).json()
-    assert [r["action"] for r in preview["rows"]] == ["invalid", "invalid", "conflict", "invalid"]
+    assert [r["action"] for r in preview["rows"]] == ["invalid", "invalid", "invalid", "invalid"]
     ids = [new_id, student["id"], actor["id"]]
     body = (await root.post(f"{BASE}/apply", json={"preview_id": preview["preview_id"], "user_ids": ids, "confirm": True})).json()
     assert body["created"] == body["updated"] == 0 and len(body["skipped"]) == 3

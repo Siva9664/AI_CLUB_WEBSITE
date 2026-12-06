@@ -34,7 +34,7 @@ class FakeGoogle:
         return out
 
     def data_rows(self) -> list[list[str]]:
-        return [r for r in self.written_rows() if r[0] != "user_id"]
+        return [r for r in self.written_rows() if r and r[0] not in ("user_id", "group_id")]
 
 
 @pytest.fixture

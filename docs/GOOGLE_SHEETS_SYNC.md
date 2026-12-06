@@ -1,52 +1,110 @@
-# Google Sheets backup sync
+# Google Sheets backup of essential member details
 
-A one-way, read-only mirror of the member directory (students and staff) into a private Google Sheet. The database stays the source of truth; the sheet is a convenience backup. Real-data sync stays disabled until institutional approval is given.
+Google Sheets is the only external backup destination, and it receives only essential member details. The
+PostgreSQL database stays the source of truth. Synchronisation runs **only as a step of an
+administrator-triggered backup** (Take Backup on the Backup/Restore page); there is no schedule and no
+separate sync button. Real synchronisation stays disabled until the institution approves it and provides the
+spreadsheet and credentials.
 
-## Setup
+## Worksheets
 
-1. In Google Cloud, create a project, enable the Google Sheets API and create a service account. Create a JSON key for it.
-2. Create a private spreadsheet with a tab named `Members` (or choose another name via `GOOGLE_SHEETS_WORKSHEET`). Share it with the service account's email address as Editor. Do not share it with anyone else beyond approved administrators.
-3. Store the key on the server, never in the repository:
+The spreadsheet has three worksheets (names configurable). Every row is keyed by an immutable UUID, so a
+change of member ID, name or email updates the same row.
 
-   ```
-   sudo install -m 640 -o root -g aiclub key.json /etc/ai-club/google-service-account.json
-   ```
+| Worksheet (default name) | One row per | Columns |
+|---|---|---|
+| `Students` | student account | `user_id`, `member_id`, `register_number`, `name`, `email`, `role`, `department`, `academic_year`, `batch`, `section`, `groups`, `status`, `updated_at` |
+| `Administrators` | staff account (any administrator role) | `user_id`, `member_id`, `name`, `email`, `role`, `status`, `updated_at` |
+| `Student Groups` | assessment student group | `group_id`, `name`, `description`, `batch`, `member_count`, `member_ids`, `created_at` |
 
-4. Set these variables in `/etc/ai-club/production.env`:
+Cells are written as raw text, so a value beginning with `=` is never evaluated as a formula. An account whose
+role changes between student and staff moves to the other worksheet (its old row is blanked).
+
+## What is never sent
+
+Passwords, password hashes, tokens, sessions, examination answers, access codes, permission lists and any
+other credential. A test fails if a column whose name contains a forbidden word is added to any worksheet,
+and another checks that a real password hash never appears in a request to Google.
+
+## How changes are found
+
+- **First synchronisation** (no tracking yet), or **Rebuild the spreadsheet in full** ticked on Take Backup:
+  every worksheet is cleared and rewritten from one consistent database snapshot.
+- **Later synchronisations** send only changes. Database triggers (migration `0010_sheets_outbox`) record
+  every insert, update or delete of a user, student profile or group membership in `sheets_sync_outbox` in
+  the same transaction as the change. The backup step sends the affected accounts, blanks the rows of
+  deleted accounts, and compares the (small) group list with what was last sent. Outbox entries are marked
+  processed in the same transaction that records what was written, so a failure leaves them pending.
+- `sheets_sync_rows` remembers, per worksheet, the row number and content hash of each record, so unchanged
+  rows are never rewritten.
+
+## Failures
+
+Requests time out after 20 seconds; HTTP 429 and 5xx responses are retried up to three times with backoff.
+A failed Sheets step is recorded on the backup run (**Retry Sheets** re-runs it) but never fails the
+database backup, never moves the backup checkpoint and never affects sign-in or examinations. A PostgreSQL
+advisory lock prevents overlapping synchronisations.
+
+## Setup (after institutional approval)
+
+1. In Google Cloud, create a project, enable the Google Sheets API and create a service account with a JSON
+   key.
+2. Create a **private** spreadsheet with three tabs (default names `Students`, `Administrators`,
+   `Student Groups`) and share it with the service account's email address as Editor. Share it with no one
+   else beyond approved administrators.
+3. Store the key outside the repository, readable only by the service account that runs the API:
+   - Ubuntu: `sudo install -m 640 -o root -g aiclub key.json /etc/ai-club/google-service-account.json`
+   - Windows: for example `C:\ProgramData\AIClub\google-service-account.json`, with access limited to the
+     service account.
+4. Set in the environment file (`/etc/ai-club/production.env`, or `.env` on Windows):
 
    ```
    GOOGLE_SHEETS_ENABLED=true
-   GOOGLE_SHEETS_SPREADSHEET_ID=<id from the sheet URL>
-   GOOGLE_SHEETS_WORKSHEET=Members
+   GOOGLE_SHEETS_SPREADSHEET_URL=https://docs.google.com/spreadsheets/d/<id>/edit   # or GOOGLE_SHEETS_SPREADSHEET_ID=<id>
    GOOGLE_SERVICE_ACCOUNT_FILE=/etc/ai-club/google-service-account.json
+   GOOGLE_SHEETS_WORKSHEET_STUDENTS=Students
+   GOOGLE_SHEETS_WORKSHEET_ADMINISTRATORS=Administrators
+   GOOGLE_SHEETS_WORKSHEET_GROUPS=Student Groups
    ```
 
-   `GOOGLE_SERVICE_ACCOUNT_FILE` is a path; the key content is never placed in the environment.
-5. Restart the API and worker services. Apply migrations first (`alembic upgrade head`, revision `0007_sheets_sync`).
+   `GOOGLE_SERVICE_ACCOUNT_FILE` is a path; the key itself is never put in the environment, the database or
+   the repository.
+5. Apply migrations (`alembic upgrade head`, through `0011_sheets_worksheets`) and restart the API.
+6. Take a backup with **Also update Google Sheets** ticked; the first one fills all three worksheets.
 
-Sync runs only when `GOOGLE_SHEETS_ENABLED` is true, the spreadsheet ID is set and the key file exists. Otherwise the status endpoint reports `disabled` or `not configured` and lists the missing variable names (never values).
+Until all of this is in place the dashboard shows *Turned off* or *Not configured* with the names (never the
+values) of the missing settings, and the Sheets step of each backup is recorded as *skipped*.
 
-Do not enable this with real member data until the institution has approved it.
+## Controlled account recovery
 
-## What is synced
+Administrators with `backup:recover` can rebuild **student** accounts from the Students worksheet (read live
+from Google) or from an uploaded CSV/XLSX export of it:
 
-One row per user, keyed by `member_id`: `member_id`, `register_number`, `name`, `email`, `role`, `department`, `academic_year`, `batch`, `section`, `groups`, `status`, `updated_at`. Cells are written as raw text, so values beginning with `=` are never evaluated as formulas.
+1. **Preview** classifies every row as *create*, *update*, *unchanged*, *conflict* (for example a member ID
+   or email already used by another account, or duplicated in the file) or *invalid*, with the reasons and a
+   field-by-field diff. Previews expire after 30 minutes.
+2. The administrator selects create/update rows and confirms; the selected rows are re-validated and
+   applied in one transaction. New accounts receive a one-time temporary password (shown once, never stored
+   or logged) and must change it at first sign-in. Existing passwords and roles are never changed.
 
-## What is never synced
+Administrator rows are **preview-only**: administrator privileges are never restored automatically, and
+super administrator accounts are never created or modified. The super administrator re-creates staff
+accounts on the Staff Accounts page.
 
-Passwords, password hashes, tokens, sessions, exam answers, access codes, permissions lists and any other credential. A test fails if a forbidden column name is added to the export.
+## API
 
-## Manual synchronization
+| Method and path | Permission | Purpose |
+|---|---|---|
+| `GET /api/v1/admin/backups/sheets` | `backup:run` | status: enabled/configured, missing setting names, worksheet names, last sync, pending changes |
+| `GET /api/v1/admin/backups/sheets/runs` | `backup:run` | history, with per-worksheet counts and the backup run each belongs to |
+| `POST /api/v1/admin/backups` (`sync_sheets`, `full_resync`) | `backup:run` | Take Backup, including the Sheets step |
+| `POST /api/v1/admin/backups/runs/{id}/sheets/retry` | `backup:run` | retry a failed or skipped Sheets step |
+| `POST /api/v1/admin/backups/recovery/preview`, `/apply` | `backup:recover` | account recovery |
 
-- Administrators explicitly initiate incremental sync or full reconciliation from the backup administration interface.
-- No periodic Sheets synchronization jobs are registered.
-- Requests time out after 20 seconds; 429 and 5xx responses are retried up to 3 attempts with exponential backoff. Failed runs are recorded for manual retry.
-- A PostgreSQL advisory lock prevents overlapping sync runs.
+## Tests
 
-Sheets failures never affect sign-in, exams or database writes; sync uses its own short read transactions in a background task.
-
-## Admin API (`backup:manage`, super administrator only)
-
-- `GET /api/v1/admin/backups/sheets` returns status.
-- `POST /api/v1/admin/backups/sheets/sync` with `{"kind": "incremental"|"reconcile"}` returns 202 `{run_id}`, 409 if a run is in progress, 400 if not configured. Manual triggers are audit-logged.
-- `GET /api/v1/admin/backups/sheets/runs?page=&page_size=` lists run history.
+`backend/tests/sheets/` runs every case against a mocked Google API (nothing leaves the machine): first sync
+of all three worksheets, change-only follow-ups, role changes moving rows between worksheets, group changes,
+deletions, retries and persistent failures, the overlap lock, credential exclusion, the Sheets step of a
+backup (skipped, succeeded, failed without failing the backup, retried), and every recovery rule. A real
+Google spreadsheet has **not** been tested: it needs the approved spreadsheet and service-account key.

@@ -54,7 +54,7 @@ async def preview(request: Request, response: Response, actor: dict = Depends(ma
         if not is_ready(cfg):
             raise HTTPException(400, "Google Sheets sync is disabled or not configured")
         try:
-            table = await service._client(cfg).read(cfg.worksheet)  # noqa: SLF001
+            table = await service._client(cfg).read(cfg.worksheet_students)  # noqa: SLF001
         except SheetsError as exc:
             raise fail(502, str(exc), "SHEETS_UNAVAILABLE") from None
         records = recovery.table_to_records(table)

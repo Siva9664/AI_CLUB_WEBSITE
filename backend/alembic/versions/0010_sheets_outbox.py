@@ -74,4 +74,18 @@ INSERT INTO sheets_sync_outbox(user_id, reason) SELECT user_id, 'migration' FROM
 
 
 def downgrade() -> None:
-    raise RuntimeError("Forward-only migration: preserve synchronization history.")
+    # Removes only what this revision adds. Tracking rows are keyed differently before this revision, so they are
+    # cleared (the next synchronisation rebuilds the sheet); sheets_sync_runs history is kept.
+    op.execute("""
+DROP TRIGGER IF EXISTS sheets_enqueue_group_rename ON assessment_student_groups;
+DROP TRIGGER IF EXISTS sheets_enqueue_members ON assessment_group_members;
+DROP TRIGGER IF EXISTS sheets_enqueue_profiles ON student_profiles;
+DROP TRIGGER IF EXISTS sheets_enqueue_users ON users;
+DROP FUNCTION IF EXISTS sheets_group_rename();
+DROP FUNCTION IF EXISTS sheets_enqueue();
+DROP TABLE IF EXISTS sheets_sync_outbox;
+DELETE FROM sheets_sync_rows;
+ALTER TABLE sheets_sync_rows DROP CONSTRAINT sheets_sync_rows_pkey;
+ALTER TABLE sheets_sync_rows DROP COLUMN user_id;
+ALTER TABLE sheets_sync_rows ADD PRIMARY KEY (member_id);
+""")

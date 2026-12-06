@@ -19,7 +19,7 @@ const OVERVIEW = {
   encryption: { enabled: true, required: true }, restore_test: { available: true, can_decrypt: false }, sheets: { state: 'disabled' },
 };
 const HISTORY = { items: [FAILED, RUN], total: 2, page: 1, page_size: 10 };
-const NOT_CONFIGURED = { enabled: false, configured: false, state: 'disabled', missing: ['GOOGLE_SHEETS_SPREADSHEET_ID', 'GOOGLE_SHEETS_CREDENTIALS_FILE'], spreadsheet_id_suffix: null, worksheet: 'Members', last_sync_at: null, last_status: null, last_error: null, last_reconciliation_at: null, rows_tracked: 0, pending_changes: 0 };
+const NOT_CONFIGURED = { enabled: false, configured: false, state: 'disabled', missing: ['GOOGLE_SHEETS_SPREADSHEET_ID', 'GOOGLE_SHEETS_CREDENTIALS_FILE'], spreadsheet_id_suffix: null, worksheets: { students: 'Students', administrators: 'Administrators', groups: 'Student Groups' }, last_sync_at: null, last_status: null, last_error: null, last_reconciliation_at: null, rows_tracked: 0, pending_changes: 0 };
 const CONFIGURED = { ...NOT_CONFIGURED, enabled: true, configured: true, state: 'ready', missing: [], spreadsheet_id_suffix: 'a1b2', last_sync_at: '2026-03-01T09:00:00Z', last_status: 'succeeded', rows_tracked: 42, pending_changes: 3 };
 const EMPTY_RUNS = { items: [], total: 0, page: 1, page_size: 10 };
 const BASE_ROUTES = {
@@ -127,9 +127,11 @@ describe('Google Sheets panel', () => {
 
   it('shows status and history when configured', async () => {
     setup({ '/api/v1/admin/backups/sheets': CONFIGURED,
-      '/api/v1/admin/backups/sheets/runs': { items: [{ id: 's1', kind: 'incremental', status: 'succeeded', started_at: '2026-03-01T10:00:00Z', finished_at: '2026-03-01T10:00:05Z', rows_upserted: 4, rows_removed: 0 }], total: 1, page: 1, page_size: 10 } });
+      '/api/v1/admin/backups/sheets/runs': { items: [{ id: 's1', kind: 'incremental', status: 'succeeded', started_at: '2026-03-01T10:00:00Z', finished_at: '2026-03-01T10:00:05Z', rows_upserted: 4, rows_removed: 0, per_sheet: { students: { written: 3, removed: 0 }, administrators: { written: 0, removed: 0 }, groups: { written: 1, removed: 0 } }, backup_run_id: 'run-1' }], total: 1, page: 1, page_size: 10 } });
     expect(await screen.findByText('42')).toBeInTheDocument();
     expect((await screen.findAllByText('4 / 0')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Students 3/0 · Administrators 0/0 · Groups 1/0').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Students, Administrators, Student Groups').length).toBeGreaterThan(0);
   });
 });
 

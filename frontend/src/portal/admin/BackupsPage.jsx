@@ -229,12 +229,14 @@ function BackupsSection({ pollMs }) {
   </section>;
 }
 
+const SHEET_LABEL = { students: 'Students', administrators: 'Administrators', groups: 'Groups' };
+
 const MISSING_LABEL = {
   GOOGLE_SHEETS_ENABLED: 'Turn on Google Sheets sync',
   GOOGLE_SHEETS_SPREADSHEET_ID: 'Spreadsheet ID',
   GOOGLE_SHEETS_CREDENTIALS_FILE: 'Service-account credentials file',
   GOOGLE_SERVICE_ACCOUNT_FILE: 'Service-account credentials file',
-  GOOGLE_SHEETS_WORKSHEET: 'Worksheet name',
+  GOOGLE_SHEETS_SPREADSHEET_URL: 'Spreadsheet URL',
 };
 
 export function SheetsPanel() {
@@ -254,6 +256,9 @@ export function SheetsPanel() {
     { key: 'started_at', header: 'Started', render: (item) => formatDateTime(item.started_at || item.created_at) || '—' },
     { key: 'finished_at', header: 'Finished', render: (item) => formatDateTime(item.finished_at) || '—' },
     { key: 'rows', header: 'Rows (written / removed)', render: (item) => (item.rows_upserted == null ? '—' : `${item.rows_upserted} / ${item.rows_removed ?? 0}`) },
+    { key: 'per_sheet', header: 'By worksheet', sortable: false, render: (item) => (item.per_sheet && Object.keys(item.per_sheet).length
+      ? Object.entries(item.per_sheet).map(([sheet, c]) => `${SHEET_LABEL[sheet] || sheet} ${c.written}/${c.removed}`).join(' · ') : '—') },
+    { key: 'backup', header: 'Backup', sortable: false, render: (item) => (item.backup_run_id ? 'With backup' : 'Before backups') },
     { key: 'error', header: 'Error', sortable: false, render: (item) => item.error || '—' },
   ];
 
@@ -279,7 +284,7 @@ export function SheetsPanel() {
       </div>}
       <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 text-sm md:grid-cols-4">
         <div><dt className="text-xs text-subtle">Spreadsheet</dt><dd className="m-0 font-medium">{info.spreadsheet_id_suffix ? `…${info.spreadsheet_id_suffix}` : '—'}</dd></div>
-        <div><dt className="text-xs text-subtle">Worksheet</dt><dd className="m-0 font-medium [overflow-wrap:anywhere]">{info.worksheet || '—'}</dd></div>
+        <div><dt className="text-xs text-subtle">Worksheets</dt><dd className="m-0 font-medium [overflow-wrap:anywhere]">{info.worksheets ? [info.worksheets.students, info.worksheets.administrators, info.worksheets.groups].join(', ') : '—'}</dd></div>
         <div><dt className="text-xs text-subtle">Last sync</dt><dd className="m-0 font-medium">{info.last_sync_at ? formatDateTime(info.last_sync_at) : 'Never'}</dd></div>
         <div><dt className="text-xs text-subtle">Last reconciliation</dt><dd className="m-0 font-medium">{info.last_reconciliation_at ? formatDateTime(info.last_reconciliation_at) : 'Never'}</dd></div>
         <div><dt className="text-xs text-subtle">Rows tracked</dt><dd className="m-0 font-medium">{info.rows_tracked ?? 0}</dd></div>
