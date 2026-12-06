@@ -69,17 +69,25 @@ setup_prod() {
   if [[ ! -f "${PROD_ENV_FILE}" ]]; then
     log "Creating ${PROD_ENV_FILE} and the PostgreSQL role/database"
     local db_pw secret; db_pw="$(openssl rand -hex 24)"; secret="$(openssl rand -base64 48 | tr -d '\n')"
-    if ! sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_roles WHERE rolname='aiclub_app'" | grep -q 1; then
-      run sudo -u postgres psql -Xqc "CREATE ROLE aiclub_app LOGIN PASSWORD '${db_pw}'"
+    if [[ "${DRY_RUN}" == "1" ]]; then
+      run sudo -u postgres psql -Xqc "CREATE ROLE aiclub_app LOGIN PASSWORD '<generated>'"
+      run sudo -u postgres createdb -O aiclub_app ai_club
     else
-      die "Role aiclub_app exists but ${PROD_ENV_FILE} is missing; restore the env file instead of resetting credentials"
+      if sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_roles WHERE rolname='aiclub_app'" | grep -q 1; then
+        die "Role aiclub_app exists but ${PROD_ENV_FILE} is missing; restore the env file instead of resetting credentials"
+      fi
+      # The password is passed on stdin so it never appears in the process list.
+      sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -v pw="${db_pw}" <<<"CREATE ROLE aiclub_app LOGIN PASSWORD :'pw';"
+      sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_database WHERE datname='ai_club'" | grep -q 1 \
+        || sudo -u postgres createdb -O aiclub_app ai_club
     fi
-    sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_database WHERE datname='ai_club'" | grep -q 1 \
-      || run sudo -u postgres createdb -O aiclub_app ai_club
     local origin host_ip
-    host_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+    host_ip="$( { hostname -I 2>/dev/null || ip -4 -o addr show scope global 2>/dev/null | awk '{sub("/.*","",$4); print $4}'; } | awk 'NF{print $1; exit}' || true)"
+    host_ip="${host_ip:-127.0.0.1}"
+    local insecure_http=true
     origin="http://${host_ip}"
-    [[ -n "${domain}" ]] && origin="https://${domain}"
+    # Without a domain the site is LAN-only over HTTP; with one it is HTTPS-only.
+    if [[ -n "${domain}" ]]; then origin="https://${domain}"; insecure_http=false; fi
     if [[ "${DRY_RUN}" != "1" ]]; then
       umask 027
       cat >"${PROD_ENV_FILE}" <<ENV
@@ -99,10 +107,12 @@ BACKUP_DIRECTORY=${APP_ROOT}/backups
 BACKUP_RETAIN_COUNT=14
 EMAIL_DELIVERY_ENABLED=false
 CHAT_PROVIDER=faq
+ALLOW_INSECURE_HTTP=${insecure_http}
 ENV
       chown root:"${app_user}" "${PROD_ENV_FILE}"; chmod 640 "${PROD_ENV_FILE}"
     fi
-    ok "Wrote ${PROD_ENV_FILE} (review it; SMTP and chatbot keys stay empty until you add them)"
+    if [[ "${DRY_RUN}" == "1" ]]; then log "[dry-run] would write ${PROD_ENV_FILE} (ALLOWED_ORIGINS=${origin}, ALLOW_INSECURE_HTTP=${insecure_http})"
+    else ok "Wrote ${PROD_ENV_FILE} (review it; SMTP and chatbot keys stay empty until you add them)"; fi
   else
     ok "${PROD_ENV_FILE} exists — left unchanged"
   fi

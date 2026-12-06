@@ -6,7 +6,7 @@ function cookieOptions() {
   return {
     httpOnly:false,
     sameSite:'strict',
-    secure:process.env.NODE_ENV === 'production',
+    secure:process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_HTTP !== 'true',
     path:'/',
     maxAge:24 * 60 * 60 * 1000,
   };
@@ -37,5 +37,5 @@ export function csrfProtection(req,res,next) {
 }
 
 export function clearCsrfToken(res) {
-  res.clearCookie(COOKIE,{ path:'/',sameSite:'strict',secure:process.env.NODE_ENV === 'production' });
+  res.clearCookie(COOKIE,{ path:'/',sameSite:'strict',secure:process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_HTTP !== 'true' });
 }

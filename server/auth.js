@@ -20,7 +20,7 @@ export async function createSession(res, userId, remember = true) {
   res.cookie(COOKIE, token, {
     httpOnly: true,
     sameSite: 'strict',
-    secure: process.env.NODE_ENV === 'production',
+    secure: process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_HTTP !== 'true',
     maxAge: remember ? maxAge : undefined,
     path: '/',
   });
@@ -31,7 +31,7 @@ export async function destroySession(req, res) {
   if (token) {
     await query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash(token)]);
   }
-  res.clearCookie(COOKIE, { path: '/', sameSite: 'strict', secure: process.env.NODE_ENV === 'production' });
+  res.clearCookie(COOKIE, { path: '/', sameSite: 'strict', secure: process.env.NODE_ENV === 'production' && process.env.ALLOW_INSECURE_HTTP !== 'true' });
 }
 
 export async function sessionUser(req) {

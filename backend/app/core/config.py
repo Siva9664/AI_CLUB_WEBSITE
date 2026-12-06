@@ -1,13 +1,26 @@
+import ipaddress
 import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_DIR.parent
+
+
+def _is_private_host(origin: str) -> bool:
+    host = urlsplit(origin).hostname or ""
+    if host == "localhost" or host.endswith((".local", ".lan", ".internal", ".home.arpa")):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_private or address.is_loopback or address.is_link_local
 
 
 class Settings(BaseSettings):
@@ -44,6 +57,10 @@ class Settings(BaseSettings):
     session_cookie_name: str = "aiclub_session"
     csrf_cookie_name: str = "aiclub_csrf"
     session_days: Annotated[int, Field(ge=1, le=90)] = 30
+    # LAN-only installations without a domain/certificate. Permits plain-HTTP origins in
+    # production only for private, loopback or *.local hosts, and drops the Secure cookie flag
+    # (browsers refuse Secure cookies over HTTP). Never enable for an Internet-facing site.
+    allow_insecure_http: bool = Field(default=False, validation_alias=AliasChoices("ALLOW_INSECURE_HTTP"))
 
     # Strangler migration: unported /api/* paths are forwarded to Express.
     legacy_api_upstream: str | None = Field(default=None, validation_alias=AliasChoices("LEGACY_API_UPSTREAM"))
@@ -107,13 +124,16 @@ class Settings(BaseSettings):
         if self.app_env == "production":
             if self.session_secret.lower().startswith(("replace-", "change-me", "changeme")):
                 raise ValueError("SESSION_SECRET must be replaced before production startup")
-            if any(origin.startswith("http://") for origin in self.allowed_origins):
-                raise ValueError("Production ALLOWED_ORIGINS must use HTTPS")
+            insecure = [origin for origin in self.allowed_origins if origin.startswith("http://")]
+            if insecure and not self.allow_insecure_http:
+                raise ValueError("Production ALLOWED_ORIGINS must use HTTPS (set ALLOW_INSECURE_HTTP=true only for a LAN-only install)")
+            if insecure and not all(_is_private_host(origin) for origin in insecure):
+                raise ValueError("ALLOW_INSECURE_HTTP only permits private-network, loopback or .local origins")
         return self
 
     @property
     def secure_cookies(self) -> bool:
-        return self.app_env in {"staging", "production"}
+        return self.app_env in {"staging", "production"} and not self.allow_insecure_http
 
     @property
     def sync_database_url(self) -> str:
