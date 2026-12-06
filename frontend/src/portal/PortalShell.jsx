@@ -7,7 +7,7 @@ import { useUnreadCount } from '../lib/useUnread';
 import { Avatar, Breadcrumbs, Drawer, cx } from '../ui';
 import { Brand } from '../site/Brand';
 import ThemeToggle from '../site/ThemeToggle';
-import { navigationFor } from './navigation';
+import { navigationFor, primaryRouteFor } from './navigation';
 import { hasEligibleAssessment } from './student/assessment-state';
 import { useStudentAssessmentsV1 } from './student/useStudentAssessmentsV1';
 import '../components/Dashboard.css';
@@ -19,7 +19,7 @@ function readCollapsed() {
   try { return window.localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
 }
 
-function SidebarNav({ groups, collapsed, unread, onNavigate, onLogout }) {
+function SidebarNav({ groups, collapsed, unread, onNavigate, onLogout, pathname }) {
   return <>
     <nav aria-label="Workspace" className="grid gap-5">
       {groups.map((group) => <div key={group.label} className="grid gap-1">
@@ -29,7 +29,7 @@ function SidebarNav({ groups, collapsed, unread, onNavigate, onLogout }) {
             const Icon = item.icon;
             const count = item.badge === 'unread' && unread > 0 ? (unread > 99 ? '99+' : String(unread)) : null;
             return <li key={item.to}>
-              <NavLink to={item.to} onClick={onNavigate} title={collapsed ? item.label : undefined} className={({ isActive }) => cx('portal-link', isActive && 'is-active', collapsed && 'is-collapsed')}>
+              <NavLink to={item.to} onClick={onNavigate} title={collapsed ? item.label : undefined} className={() => cx('portal-link', primaryRouteFor(pathname) === item.to && 'is-active', collapsed && 'is-collapsed')}>
                 <Icon size={18} aria-hidden="true" className="flex-none" />
                 <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate'}>{item.label}</span>
                 {count && <span className={cx('portal-count', collapsed && 'portal-count--dot')} aria-label={`${count} unread`}>{collapsed ? '' : count}</span>}
@@ -90,7 +90,7 @@ export default function PortalShell({ section, children, legacy = false, crumbs 
           {collapsed ? <ChevronsRight size={16} aria-hidden="true" /> : <ChevronsLeft size={16} aria-hidden="true" />}
         </button>
       </div>
-      <SidebarNav groups={groups} collapsed={collapsed} unread={unread} onLogout={logout} />
+      <SidebarNav groups={groups} collapsed={collapsed} unread={unread} pathname={pathname} onLogout={logout} />
     </aside>
 
     <div className="portal-main">
@@ -115,7 +115,7 @@ export default function PortalShell({ section, children, legacy = false, crumbs 
     <Drawer open={drawer} onClose={() => setDrawer(false)} title={role === 'admin' ? 'Administration' : 'Student portal'} side="left" id="portal-drawer">
       <div className="flex flex-1 flex-col gap-4">
         <ThemeToggle showLabel className="sm:hidden" />
-        <SidebarNav groups={groups} collapsed={false} unread={unread} onNavigate={() => setDrawer(false)} onLogout={logout} />
+        <SidebarNav groups={groups} collapsed={false} unread={unread} pathname={pathname} onNavigate={() => setDrawer(false)} onLogout={logout} />
       </div>
     </Drawer>
     <ChatWidget />

@@ -227,16 +227,16 @@ async def test_manual_collect_is_rate_limited(client, editor, no_network):
     assert (await client.post(f"{NEWS}/collect")).status_code == 429
 
 
-def test_daily_schedule_is_0500_ist():
+def test_daily_schedule_is_0600_ist():
     import app.services.news.jobs  # noqa: F401 - registers the job
     from app.workers.scheduler import REGISTRY
 
     job = REGISTRY["news.collect"]
-    assert job.daily_at_ist == time(5, 0) and job.every is None
+    assert job.daily_at_ist == time(6, 0) and job.every is None
     job.schedule_next(datetime(2026, 12, 5, 23, 0, tzinfo=UTC))   # 04:30 IST on 6 Dec
-    assert job.next_run == datetime(2026, 12, 5, 23, 30, tzinfo=UTC)
-    job.schedule_next(datetime(2026, 12, 5, 23, 30, tzinfo=UTC))  # exactly 05:00 IST: next day
-    assert job.next_run == datetime(2026, 12, 6, 23, 30, tzinfo=UTC)
+    assert job.next_run == datetime(2026, 12, 6, 0, 30, tzinfo=UTC)
+    job.schedule_next(datetime(2026, 12, 6, 0, 30, tzinfo=UTC))  # exactly 06:00 IST: next day
+    assert job.next_run == datetime(2026, 12, 7, 0, 30, tzinfo=UTC)
     job.schedule_next(datetime(2026, 12, 6, 6, 0, tzinfo=UTC))    # 11:30 IST
-    assert job.next_run == datetime(2026, 12, 6, 23, 30, tzinfo=UTC)
+    assert job.next_run == datetime(2026, 12, 7, 0, 30, tzinfo=UTC)
     job.schedule_next(datetime.now(UTC))

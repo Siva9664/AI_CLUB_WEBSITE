@@ -14,10 +14,8 @@ test('student sidebar has exactly the requested sections in order', () => {
   const block = navigation.match(/export const STUDENT_NAV = \[(.*?)\];/s)?.[1];
   assert.ok(block, 'student navigation is defined');
   assert.deepEqual(Array.from(block.matchAll(/to: '([^']+)', label: '([^']+)'/g), (match) => [match[1], match[2]]), [
-    ['/student/dashboard', 'Dashboard'], ['/student/profile', 'Profile'], ['/student/assessments', 'Assessments'],
-    ['/student/history', 'History'], ['/student/community', 'Community'], ['/student/news', 'News'],
-    ['/student/gallery', 'Gallery'], ['/student/achievements', 'Achievements'], ['/student/notifications', 'Notifications'],
-    ['/student/settings', 'Settings'],
+    ['/student/dashboard', 'Dashboard'], ['/student/assessments', 'Assessments'],
+    ['/student/community', 'Community'], ['/student/explore', 'Explore'], ['/student/account', 'My Account'],
   ]);
   assert.doesNotMatch(block, /Member directory/);
 });

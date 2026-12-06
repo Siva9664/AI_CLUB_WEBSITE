@@ -160,16 +160,26 @@ def classify(items: list[dict], current_by_id: dict[str, dict], others: list[dic
             seen_idents.setdefault(ident, set()).add(data["user_id"])
         if data["email"]:
             seen_emails.setdefault(data["email"].lower(), set()).add(data["user_id"])
+    owners: dict[str, str] = {}
+    for other in others:
+        for ident in (other["member_id"], other["roll"], other["register"]):
+            if ident:
+                owners[ident] = other["id"]
+        if other["email"]:
+            owners["email:" + other["email"]] = other["id"]
     for item in items:
         if item["action"] == "invalid":
             continue
         data, uid, problems = item["data"], item["data"]["user_id"], item["problems"]
         if seen_ids[uid] > 1:
             problems.append("user_id appears more than once in the file")
+        # A row for the account that already owns an identifier keeps it; the other rows in the file
+        # that claim it are reported below as "already used by another user".
         for ident in sorted(_identifiers(data)):
-            if len(seen_idents[ident]) > 1:
+            if len(seen_idents[ident]) > 1 and owners.get(ident) != uid:
                 problems.append(f"{ident} is used by more than one user in the file")
-        if data["email"] and len(seen_emails[data["email"].lower()]) > 1:
+        email = data["email"].lower()
+        if email and len(seen_emails[email]) > 1 and owners.get("email:" + email) != uid:
             problems.append("email is used by more than one user in the file")
         for other in others:
             if other["id"] == uid:

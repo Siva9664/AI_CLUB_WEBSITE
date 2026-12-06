@@ -8,7 +8,7 @@ Browser ──► Nginx (HTTPS, static React build, rate limits)
               └─► FastAPI (uvicorn, /api/v1)  ──► native PostgreSQL
                     │                         └─► local disk storage (private media)
                     └─► legacy Express (temporary, only for routes not yet ported)
-Scheduler worker (python -m app.workers.run): email queue, news at 05:00 IST, cleanup
+Scheduler worker (python -m app.workers.run): email queue, news at 06:00 IST, cleanup
 ```
 
 | Path | Contents |

@@ -122,6 +122,52 @@ function Network({ mobile, theme, pointer }) {
   </group>;
 }
 
+
+/** Procedural crystalline AI core; no external models or textures required. */
+function IntelligenceCore({ theme, mobile }) {
+  const core = useRef(null);
+  const rings = useRef(null);
+  const light = theme === 'light';
+  useFrame(({ clock }, delta) => {
+    if (core.current) {
+      core.current.rotation.y += delta * 0.22;
+      core.current.rotation.x = Math.sin(clock.elapsedTime * 0.35) * 0.24;
+    }
+    if (rings.current) rings.current.rotation.z += delta * 0.075;
+  });
+  return <group position={[0.7, 0, 0]} scale={mobile ? 0.72 : 1}>
+    <ambientLight intensity={0.8} />
+    <pointLight position={[3, 4, 5]} color="#67e8f9" intensity={32} />
+    <pointLight position={[-4, -2, 3]} color="#a78bfa" intensity={24} />
+    <group ref={core}>
+      <mesh>
+        <icosahedronGeometry args={[1.05, 1]} />
+        <meshStandardMaterial color={light ? '#164e63' : '#152b52'} metalness={0.72} roughness={0.23} flatShading />
+      </mesh>
+      <mesh scale={1.035}>
+        <icosahedronGeometry args={[1.05, 1]} />
+        <meshBasicMaterial color={light ? '#0891b2' : '#67e8f9'} wireframe transparent opacity={0.72} />
+      </mesh>
+      <mesh scale={1.25}>
+        <icosahedronGeometry args={[1.05, 0]} />
+        <meshBasicMaterial color="#8b5cf6" wireframe transparent opacity={0.38} depthWrite={false} />
+      </mesh>
+    </group>
+    <group ref={rings}>
+      {[0, 1, 2].map((index) => <group key={index} rotation={[0.65 + index * 0.85, index * 1.1, 0.3]}>
+        <mesh>
+          <torusGeometry args={[1.65 + index * 0.22, 0.012, 6, 96]} />
+          <meshBasicMaterial color={index === 1 ? '#a78bfa' : '#22d3ee'} transparent opacity={light ? 0.65 : 0.8} />
+        </mesh>
+        <mesh position={[1.65 + index * 0.22, 0, 0]}>
+          <sphereGeometry args={[0.055, 12, 8]} />
+          <meshBasicMaterial color={index === 1 ? '#c4b5fd' : '#a5f3fc'} />
+        </mesh>
+      </group>)}
+    </group>
+  </group>;
+}
+
 /**
  * Interactive WebGL neural network. Loaded lazily (separate chunk). `active`
  * false stops the render loop entirely (off-screen or hidden tab).
@@ -145,5 +191,6 @@ export default function NeuralScene({ active, theme, mobile, onReady }) {
     aria-hidden="true"
   >
     <Network mobile={mobile} theme={theme} pointer={pointer} />
+    <IntelligenceCore mobile={mobile} theme={theme} />
   </Canvas>;
 }

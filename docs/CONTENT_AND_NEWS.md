@@ -132,7 +132,7 @@ Approval rules:
 
 The trending score combines recency (exponential decay with a 72-hour time constant), the `trending` flag (+50), `featured` (+20) and `trending_boost` × 5.
 
-The `news.collect` job runs daily at 05:00 Asia/Kolkata. It takes a database lease, so a scheduled run and a manual run cannot overlap. Run history is in `news_ingestion_runs`.
+The `news.collect` job runs daily at **06:00 Asia/Kolkata** in the single FastAPI scheduler worker. It takes a database lease, so a scheduled run and a manual run cannot overlap. Run history is in `news_ingestion_runs`.
 
 ## Chatbot (`POST /api/v1/public/chat`)
 - Rate limit: 20 requests per minute per IP. Messages are limited to 500 characters; at most 10 history turns are accepted and the last 6 are sent to a model.

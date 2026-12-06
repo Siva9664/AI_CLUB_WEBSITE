@@ -20,7 +20,8 @@ test('the sidebar hides Assessments until eligible and keeps History', () => {
   const navigation = read('portal/navigation.js');
   const shell = read('portal/PortalShell.jsx');
   assert.match(navigation, /item\.to !== '\/student\/assessments' \|\| showAssessments/);
-  assert.match(navigation, /to: '\/student\/history', label: 'History'/);
+  assert.match(navigation, /to: '\/student\/account', label: 'My Account'/);
+  assert.match(read('portal/student/StudentWorkspacePage.jsx'), /to: '\/student\/history', label: 'Assessment history'/);
   assert.match(shell, /showAssessments: hasEligibleAssessment\(assessments\.items\)/);
 });
 

@@ -60,7 +60,7 @@ edit `ALLOWED_ORIGINS`, `PUBLIC_SITE_URL` and set `ALLOW_INSECURE_HTTP=false` in
 |---|---|
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `EMAIL_DELIVERY_ENABLED=true` | real email delivery (otherwise emails stay queued as "held") |
 | `CHAT_PROVIDER` (`faq`, `openai`, `anthropic`, `gemini`, `local`), `CHAT_MODEL`, the matching `*_API_KEY` / `LOCAL_LLM_URL` | chatbot provider; FAQ fallback when unset |
-| `BACKUP_RETAIN_COUNT` | nightly backups kept (pre-deploy and pre-restore backups are never pruned) |
+| `BACKUP_RETAIN_COUNT` | retention for manual/operator backups if enabled; routine backups are **not** scheduled (pre-deploy and pre-restore backups are never pruned) |
 
 Keys go only in this file. Never paste them into chat, tickets or the repository.
 

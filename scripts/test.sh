@@ -33,7 +33,7 @@ if ((quick == 0)); then
   gate "npm audit (frontend)" npm --prefix frontend audit --audit-level=low
   gate "npm audit (legacy server, production deps)" npm audit --omit=dev --audit-level=high
 fi
-if ((e2e)); then gate "Browser e2e (Playwright)" npm --prefix frontend run e2e; fi
+if ((e2e)); then gate "Browser e2e (Playwright)" bash scripts/dev/e2e.sh --browsers "${E2E_BROWSERS:-chromium,firefox,webkit}"; fi
 printf '\n'; for line in "${results[@]}"; do
   if [[ "${line}" == PASS* ]]; then printf '%s%s%s\n' "${C_GREEN}" "${line}" "${C_RESET}"; else printf '%s%s%s\n' "${C_RED}" "${line}" "${C_RESET}"; fi
 done

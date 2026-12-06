@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Archive, BarChart3, ClipboardCheck, ClipboardList, MonitorPlay, Pencil, Plus, Trash2, Undo2, XCircle } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Archive, BarChart3, ClipboardCheck, ClipboardList, MonitorPlay, Pencil, Plus, RotateCw, Trash2, Undo2, XCircle } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
 import { v1 } from '../../lib/apiV1';
 import { allowed, P } from '../../lib/permissions';
@@ -17,6 +17,7 @@ const LIFECYCLE = {
 };
 const FILTERS = [{ value: '', label: 'Any status' }, { value: 'draft', label: 'Draft' }, { value: 'published', label: 'Published' }, { value: 'closed', label: 'Closed' }, { value: 'archived', label: 'Archived' }];
 const COPY = {
+  'conduct-again': { title: 'Conduct this assessment again?', text: 'A new independent draft will use the same title and question settings. Select the new students and set a new schedule before publishing. Previous answers, marks and results are preserved.', button: 'Create new session' },
   unpublish: { title: 'Unpublish this assessment?', text: 'It returns to draft so you can edit it. This is possible only while nobody has started an attempt.', button: 'Unpublish' },
   close: { title: 'Close this assessment now?', text: 'Attempts in progress are submitted immediately and nobody can start a new one.', button: 'Close assessment' },
   archive: { title: 'Archive this assessment?', text: 'It is removed from active lists but its results stay available.', button: 'Archive' },
@@ -25,6 +26,7 @@ const COPY = {
 
 export default function AssessmentsPage() {
   const toast = useToast();
+  const navigate = useNavigate();
   const { session } = useAuth();
   const canManage = allowed(session, P.ASSESS_MANAGE);
   const canMonitor = allowed(session, P.ASSESS_MONITOR);
@@ -41,7 +43,14 @@ export default function AssessmentsPage() {
     setBusy(true);
     const base = `/admin/assessments/${encodeURIComponent(item.id)}`;
     try {
-      if (action === 'delete') await v1.del(base); else await v1.post(`${base}/${action}`, {});
+      if (action === 'delete') await v1.del(base);
+      else if (action === 'conduct-again') {
+        const created = await v1.post(`${base}/conduct-again`, {});
+        setPending(null);
+        toast({ title: 'New assessment session created', description: 'Choose the students and schedule before publishing.', tone: 'success' });
+        navigate(`/admin/assessments/${encodeURIComponent(created.id)}/edit`);
+        return;
+      } else await v1.post(`${base}/${action}`, {});
       toast({ title: `${COPY[action].button} done`, description: item.config.title, tone: 'success' });
       setPending(null); retry();
     } catch (cause) { toast({ title: 'Action failed', description: errorText(cause), tone: 'danger' }); setPending(null); } finally { setBusy(false); }
@@ -58,6 +67,7 @@ export default function AssessmentsPage() {
       const published = item.status === 'published';
       const label = item.title;
       return <div className="flex flex-wrap gap-1.5">
+        {canManage && v2 && ['closed', 'archived'].includes(item.status) && <Button size="sm" icon={RotateCw} onClick={() => setPending({ action: 'conduct-again', item })} aria-label={`Conduct ${label} again`}>Conduct again</Button>}
         {canManage && v2 && item.status === 'draft' && <Button size="sm" icon={Pencil} to={`/admin/assessments/${encodeURIComponent(item.id)}/edit`} aria-label={`Edit ${label}`}>Edit</Button>}
         {canMonitor && published && <Button size="sm" icon={MonitorPlay} to={`/admin/live-monitoring/${encodeURIComponent(item.id)}`} aria-label={`Monitor ${label}`}>Monitor</Button>}
         {item.status !== 'draft' && <Button size="sm" icon={ClipboardCheck} to={`/admin/assessment-review/${encodeURIComponent(item.id)}`} aria-label={`Review ${label}`}>Review</Button>}
@@ -71,7 +81,7 @@ export default function AssessmentsPage() {
   ];
 
   return <PortalShell section="Assessments">
-    <PortalHeading eyebrow="Academics" title="Assessments" description="Create, schedule and manage assessments. Open one in monitoring while it runs, and review it afterwards."
+    <PortalHeading eyebrow="Academics" title="Assessments" description="Create assessments, monitor live sessions, review results and conduct completed assessments again for new groups."
       actions={canManage && <Button to="/admin/assessments/new" variant="primary" icon={Plus}>New assessment</Button>} />
     <div className="mb-5 grid gap-3 sm:grid-cols-[minmax(0,24rem)_12rem]">
       <SearchInput label="Search assessments" placeholder="Search by title" value={search} onChange={(value) => { setSearch(value); setPage(1); }} />
@@ -84,7 +94,7 @@ export default function AssessmentsPage() {
     {data && <Pagination className="mt-4" page={data.page} pageSize={data.page_size} total={data.total} onChange={setPage} label="Assessment pages" />}
     {data && <p className="mt-4 text-xs text-subtle">Question banks are managed under <Link to="/admin/question-banks">Question Banks</Link>.</p>}
     {pending && <Modal open onClose={() => setPending(null)} title={COPY[pending.action].title} description={pending.item.config.title}
-      footer={<><Button onClick={() => setPending(null)}>Cancel</Button><Button variant={pending.action === 'unpublish' ? 'primary' : 'danger'} loading={busy} onClick={confirm}>{COPY[pending.action].button}</Button></>}>
+      footer={<><Button onClick={() => setPending(null)}>Cancel</Button><Button variant={['unpublish', 'conduct-again'].includes(pending.action) ? 'primary' : 'danger'} loading={busy} onClick={confirm}>{COPY[pending.action].button}</Button></>}>
       <p className="m-0 text-sm">{COPY[pending.action].text}</p>
     </Modal>}
   </PortalShell>;

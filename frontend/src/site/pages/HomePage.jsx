@@ -17,6 +17,7 @@ const grid = 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3';
 function Hero({ site, loading }) {
   return <section aria-labelledby="hero-title" className="relative isolate overflow-hidden">
     <HeroVisual className="inset-0 -z-10 opacity-60 md:opacity-80 lg:left-[34%] lg:opacity-100" />
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[var(--surface,transparent)] via-transparent to-transparent" />
     <div className="site-container grid min-h-[min(86svh,54rem)] items-center py-16 md:py-24">
       <div className="max-w-[40rem]">
         <p className="eyebrow m-0 mb-5">{INSTITUTION}</p>

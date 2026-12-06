@@ -241,6 +241,30 @@ async def duplicate(assessment_id: str, user: dict = Depends(manage), db: AsyncS
     return await _view(db, copy_id)
 
 
+@router.post("/{assessment_id}/conduct-again", status_code=201)
+async def conduct_again(assessment_id: str, user: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    """Prepare another independent run under the same title without altering earlier attempts.
+
+    The original must be closed or archived. The new run is a draft; the
+    administrator must select its audience and time window before publishing.
+    """
+    source = await _load(db, assessment_id)
+    _require_v2(source)
+    if source["status"] not in {"closed", "archived"}:
+        raise problem(409, "Close the previous assessment before conducting it again.", "NOT_COMPLETED")
+    config = wizard.config_from_row(source, await wizard.bank_ids_of(db, assessment_id))
+    config["title"] = source["title"]
+    config["opens_at"] = config["closes_at"] = None
+    # Prevent accidentally reassigning the previous cohort. Administrators must
+    # explicitly choose a new audience when they prepare the next run.
+    config["eligibility"] = {}
+    next_id = await wizard.create(db, wizard.parse_config(config), user["id"])
+    await audit(db, user["id"], "assessment.conduct_again", "assessment", next_id,
+                {"source_assessment_id": assessment_id})
+    await db.commit()
+    return {**await _view(db, next_id), "source_assessment_id": assessment_id}
+
+
 @router.post("/{assessment_id}/archive")
 async def archive(assessment_id: str, user: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
     row = await _load(db, assessment_id, lock=True)

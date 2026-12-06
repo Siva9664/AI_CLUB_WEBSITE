@@ -61,6 +61,8 @@ export default defineConfig(({ mode }) => {
       },
     },
     test: {
+      // Parallel jsdom workers saturate low-memory sandboxes and can cause false 5s timeouts.
+      fileParallelism: false,
       environment: 'jsdom',
       globals: true,
       setupFiles: ['./src/test/setup.js'],

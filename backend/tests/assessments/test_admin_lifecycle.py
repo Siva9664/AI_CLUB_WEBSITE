@@ -39,6 +39,44 @@ async def test_duplicate_creates_independent_draft(manager, frozen, signed_in):
     assert (await evaluator.post(f"{ADMIN}/{source}/duplicate")).status_code == 403
 
 
+async def test_conduct_again_creates_fresh_draft_with_same_title(manager, frozen, signed_in):
+    await signed_in("student")
+    bank = await _bank(manager)
+    original = await create_assessment(manager, [bank], frozen.now, title="Python Programming",
+                                       category="Programming")
+    await publish(manager, original)
+    still_running = await manager.post(f"{ADMIN}/{original}/conduct-again")
+    assert still_running.status_code == 409
+    assert still_running.json()["code"] == "NOT_COMPLETED"
+    closed = await manager.post(f"{ADMIN}/{original}/close")
+    assert closed.status_code == 200, closed.text
+
+    response = await manager.post(f"{ADMIN}/{original}/conduct-again")
+    assert response.status_code == 201, response.text
+    repeated = response.json()
+    assert repeated["id"] != original
+    assert repeated["source_assessment_id"] == original
+    assert repeated["status"] == "draft"
+    assert repeated["config"]["title"] == "Python Programming"
+    assert repeated["config"]["bank_ids"] == [bank]
+    assert repeated["config"]["opens_at"] is None
+    assert repeated["config"]["closes_at"] is None
+    assert repeated["config"]["eligibility"] == {
+        "all_students": False,
+        "student_ids": [],
+        "identifiers": [],
+        "group_ids": [],
+        "departments": [],
+        "academic_years": [],
+        "batches": [],
+        "sections": [],
+    }
+    assert (await manager.get(f"{ADMIN}/{original}")).json()["status"] == "closed"
+
+    student_api, _ = await signed_in("student")
+    assert (await student_api.post(f"{ADMIN}/{original}/conduct-again")).status_code == 403
+
+
 async def test_cancel_finalizes_running_attempts_and_blocks_new_ones(manager, frozen, signed_in, sql):
     running_api, _ = await signed_in("student")
     late_api, _ = await signed_in("student")

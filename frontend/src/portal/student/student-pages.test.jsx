@@ -67,7 +67,7 @@ describe('student dashboard', () => {
     expect(screen.queryByRole('heading', { name: 'Upcoming deadlines' })).not.toBeInTheDocument();
     const sidebar = screen.getByRole('complementary', { name: 'Workspace sidebar' });
     expect(within(sidebar).queryByRole('link', { name: 'Assessments' })).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole('link', { name: 'History' })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: 'My Account' })).toHaveAttribute('href', '/student/account');
     expect(screen.getByRole('link', { name: 'Study group' })).toHaveAttribute('href', '/student/community/posts/p1');
   });
 

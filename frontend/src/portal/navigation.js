@@ -1,22 +1,17 @@
-import { Activity, Archive, BarChart3, Bell, BookOpenCheck, CalendarDays, ClipboardCheck, ClipboardList, FileClock, FolderKanban, Globe2, History, Images, Inbox, KeyRound, LayoutDashboard, Megaphone, MessagesSquare, MonitorPlay, Newspaper, Settings, ShieldCheck, Trophy, UserRound, UsersRound } from 'lucide-react';
+import { Activity, Archive, BarChart3, Bell, BookOpenCheck, CalendarDays, ClipboardCheck, ClipboardList, FileClock, FolderKanban, Globe2, Images, Inbox, KeyRound, LayoutDashboard, Megaphone, MessagesSquare, MonitorPlay, Newspaper, Settings, ShieldCheck, Trophy, UserRound, UsersRound } from 'lucide-react';
 import { allowed, P } from '../lib/permissions';
 
-// Student sidebar — exactly these items, in this order (Logout is rendered as an action).
+// Five primary destinations. Detail routes remain accessible through the hub pages.
 export const STUDENT_NAV = [
   { to: '/student/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/student/profile', label: 'Profile', icon: UserRound },
   { to: '/student/assessments', label: 'Assessments', icon: ClipboardList },
-  { to: '/student/history', label: 'History', icon: History },
   { to: '/student/community', label: 'Community', icon: MessagesSquare },
-  { to: '/student/news', label: 'News', icon: Newspaper },
-  { to: '/student/gallery', label: 'Gallery', icon: Images },
-  { to: '/student/achievements', label: 'Achievements', icon: Trophy },
-  { to: '/student/notifications', label: 'Notifications', icon: Bell, badge: 'unread' },
-  { to: '/student/settings', label: 'Settings', icon: Settings },
+  { to: '/student/explore', label: 'Explore', icon: Globe2 },
+  { to: '/student/account', label: 'My Account', icon: UserRound },
 ];
 
-// Admin sidebar groups. `requires` is any-of; visibility only — the backend enforces access.
-export const ADMIN_GROUPS = [
+// Permission-bearing feature routes. Always retain these guards even when their links move into a hub.
+export const ADMIN_MODULE_GROUPS = [
   { label: 'Overview', items: [
     { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { to: '/admin/system-health', label: 'System Health', icon: Activity, requires: [P.HEALTH, P.SETTINGS] },
@@ -55,6 +50,20 @@ export const ADMIN_GROUPS = [
   ] },
 ];
 
+// Eight primary destinations, with feature routes available in context.
+export const ADMIN_GROUPS = [
+  { label: 'Administration', items: [
+    { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/admin/students', label: 'Students', icon: UsersRound, requires: [P.STUDENTS] },
+    { to: '/admin/assessment-center', label: 'Assessments', icon: ClipboardList, requires: [P.QB_MANAGE, P.QB_APPROVE, P.ASSESS_MANAGE, P.ASSESS_MONITOR, P.ASSESS_GRADE, P.ASSESS_RELEASE, P.ANALYTICS, P.REPORTS] },
+    { to: '/admin/website-management', label: 'Website Management', icon: Globe2, requires: [P.SITE, P.ABOUT, P.EVENTS, P.PROJECTS, P.GALLERY, P.AWARDS] },
+    { to: '/admin/news', label: 'News', icon: Newspaper, requires: [P.NEWS] },
+    { to: '/admin/moderation', label: 'Community', icon: ShieldCheck, requires: [P.MODERATE] },
+    { to: '/admin/communications', label: 'Communications', icon: Bell, requires: [P.NOTIFY, P.EMAIL, P.CONTACT, P.ANNOUNCEMENTS] },
+    { to: '/admin/administration', label: 'Administration', icon: Settings, requires: [P.ADMINS, P.ROLES, P.AUDIT, P.MEDIA, P.SETTINGS, P.BACKUP, P.HEALTH] },
+  ] },
+];
+
 /**
  * Groups/items the user may see (empty groups removed). For students the
  * Assessments item appears only when `showAssessments` is true (an eligible
@@ -69,9 +78,31 @@ export function navigationFor(user, { showAssessments = false } = {}) {
   return [{ label: 'Workspace', items: STUDENT_NAV.filter((item) => item.to !== '/student/assessments' || showAssessments) }];
 }
 
+
+/** Primary navigation destination for a deep, permission-guarded module route. */
+export function primaryRouteFor(path) {
+  if (typeof path !== 'string') return null;
+  const matches = (base) => path === base || path.startsWith(`${base}/`);
+  if (matches('/student/attempts') || matches('/student/assessments')) return '/student/assessments';
+  if (matches('/student/profile') || matches('/student/history') || matches('/student/settings')
+      || matches('/student/notifications')) return '/student/account';
+  if (matches('/student/news') || matches('/student/gallery') || matches('/student/achievements')) return '/student/explore';
+  if (matches('/admin/question-banks') || matches('/admin/assessments') || matches('/admin/live-monitoring')
+      || matches('/admin/assessment-review') || matches('/admin/analytics')) return '/admin/assessment-center';
+  if (matches('/admin/content') || matches('/admin/events') || matches('/admin/projects')
+      || matches('/admin/gallery') || matches('/admin/achievements')) return '/admin/website-management';
+  if (matches('/admin/notifications') || matches('/admin/inbox') || matches('/admin/announcements')
+      || matches('/admin/contact-enquiries')) return '/admin/communications';
+  if (matches('/admin/system-health') || matches('/admin/accounts') || matches('/admin/roles')
+      || matches('/admin/audit-logs') || matches('/admin/media') || matches('/admin/settings')
+      || matches('/admin/backups')) return '/admin/administration';
+  if (matches('/admin/community') || matches('/admin/moderation')) return '/admin/moderation';
+  return path;
+}
+
 /** Permission required for an admin route path (used by route guards). */
 export function requirementFor(path) {
-  for (const group of ADMIN_GROUPS) {
+  for (const group of [...ADMIN_GROUPS, ...ADMIN_MODULE_GROUPS]) {
     const item = group.items.find((entry) => entry.to === path);
     if (item) return item.requires;
   }

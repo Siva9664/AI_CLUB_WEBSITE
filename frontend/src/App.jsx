@@ -24,8 +24,10 @@ const ResetPasswordPage = lazy(() => import('./auth/ResetPasswordPage'));
 const ChangePasswordPage = lazy(() => import('./auth/ChangePasswordPage'));
 const UnauthorizedPage = lazy(() => import('./auth/StatusPages').then((m) => ({ default: m.UnauthorizedPage })));
 const SessionExpiredPage = lazy(() => import('./auth/StatusPages').then((m) => ({ default: m.SessionExpiredPage })));
-const ModulePendingPage = lazy(() => import('./portal/ModulePendingPage'));
+const ContactEnquiriesPage = lazy(() => import('./portal/admin/ContactEnquiriesPage'));
 const StudentSettingsPage = lazy(() => import('./portal/student/StudentSettingsPage'));
+const StudentWorkspacePage = lazy(() => import('./portal/student/StudentWorkspacePage'));
+const AdminWorkspacePage = lazy(() => import('./portal/admin/AdminWorkspacePage'));
 
 const StudentDashboardPage = lazy(() => import('./portal/student/StudentDashboardPage'));
 const StudentProfilePage = lazy(() => import('./portal/student/StudentProfilePage'));
@@ -83,7 +85,6 @@ function NotificationsRedirect() {
 
 const student = (element) => <RequireAuth role="student">{element}</RequireAuth>;
 const admin = (path, element, permission = requirementFor(path)) => <RequireAuth role="admin" permission={permission}>{element}</RequireAuth>;
-const pending = (title, description, endpoints) => <ModulePendingPage title={title} description={description} endpoints={endpoints} />;
 
 export function AppRoutes() {
   return <>
@@ -113,6 +114,8 @@ export function AppRoutes() {
 
         <Route path="/student" element={<Navigate to="/student/dashboard" replace />} />
         <Route path="/student/dashboard" element={student(<StudentDashboardPage />)} />
+        <Route path="/student/explore" element={student(<StudentWorkspacePage section="explore" />)} />
+        <Route path="/student/account" element={student(<StudentWorkspacePage section="account" />)} />
         <Route path="/student/profile" element={student(<StudentProfilePage />)} />
         <Route path="/student/assessments" element={student(<StudentAssessmentsPage />)} />
         <Route path="/student/assessments/:assessmentId" element={student(<AssessmentDetailPage />)} />
@@ -133,6 +136,10 @@ export function AppRoutes() {
 
         <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="/admin/dashboard" element={admin('/admin/dashboard', <AdminDashboardPage />)} />
+        <Route path="/admin/assessment-center" element={admin('/admin/assessment-center', <AdminWorkspacePage section="assessments" />)} />
+        <Route path="/admin/website-management" element={admin('/admin/website-management', <AdminWorkspacePage section="website" />)} />
+        <Route path="/admin/communications" element={admin('/admin/communications', <AdminWorkspacePage section="communications" />)} />
+        <Route path="/admin/administration" element={admin('/admin/administration', <AdminWorkspacePage section="administration" />)} />
         <Route path="/admin/system-health" element={admin('/admin/system-health', <SystemHealthPage />)} />
         <Route path="/admin/content" element={admin('/admin/content', <AdminContentPage />)} />
         <Route path="/admin/events" element={admin('/admin/events', <AdminContentPage pageKey="events" contentType="event" pageTitle="Events" />)} />
@@ -141,7 +148,7 @@ export function AppRoutes() {
         <Route path="/admin/achievements" element={admin('/admin/achievements', <AdminCatalogPage kind="achievements" />)} />
         <Route path="/admin/news" element={admin('/admin/news', <AdminNewsPage />)} />
         <Route path="/admin/announcements" element={admin('/admin/announcements', <AdminContentPage pageKey="home" contentType="announcement" pageTitle="Announcements" />)} />
-        <Route path="/admin/contact-enquiries" element={admin('/admin/contact-enquiries', pending('Contact Enquiries', 'Messages sent through the public Contact Us form.', ['GET /api/v1/admin/contact-enquiries']))} />
+        <Route path="/admin/contact-enquiries" element={admin('/admin/contact-enquiries', <ContactEnquiriesPage />)} />
         <Route path="/admin/students" element={admin('/admin/students', <StudentsPage />)} />
         <Route path="/admin/question-banks" element={admin('/admin/question-banks', <QuestionBanksPage />)} />
         <Route path="/admin/question-banks/:bankId" element={admin('/admin/question-banks', <QuestionBanksPage />)} />

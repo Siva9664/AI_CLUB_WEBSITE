@@ -1,41 +1,48 @@
-# Daily news scheduler
+# News collection scheduler — FastAPI worker
 
-The repository includes a systemd oneshot service and timer. The timer is configured for **05:00 every day in `Asia/Kolkata`**. It invokes `server/scripts/collect-news.js`, which calls the application's authenticated internal collection endpoint. It does not connect directly to PostgreSQL or run migrations.
+**Current target: 06:00 Asia/Kolkata (IST), once daily.**
 
-## Release requirements
+The active scheduler lives in `backend/app/workers/run.py` and imports
+`backend/app/services/news/jobs.py`, where `@daily_ist("news.collect", 6, 0)`
+registers the collection job. The worker is started with
+`uv --directory backend run python -m app.workers.run` and
+`JOBS_OWNER=fastapi`. Its PostgreSQL advisory leader lock prevents two
+copies of this worker from running jobs against the same database.
+The news service has a separate collection lease so admin-triggered and
+scheduled collection do not overlap.
 
-- The API must be deployed with an approved, enabled source and a random `NEWS_CRON_SECRET` of at least 32 characters.
-- The timer host's protected `/etc/ai-club/production.env` must contain the same `NEWS_CRON_SECRET` and an HTTPS-only `NEWS_API_ORIGIN` consisting of the API origin (scheme and host, no path or query).
-- Do not put either value in a `VITE_` variable, source control, or a command argument.
-- A source still defaults to disabled. Review the source permission and attribution before enabling it through News Management.
+This document **supersedes** the legacy Express/Railway instructions that
+used `server/scripts/collect-news.js` and the optional
+`ai-club-news-collect.timer` at 05:00. Do not enable those old timers while
+the FastAPI scheduler is active; doing so could schedule duplicate collection.
+The files may still exist for migration/rollback compatibility.
 
-## Candidate host checks
-
-```bash
-sudo systemd-analyze calendar '*-*-* 05:00:00 Asia/Kolkata'
-sudo install -o root -g root -m 0644 deploy/systemd/ai-club-news-collect.service /etc/systemd/system/
-sudo install -o root -g root -m 0644 deploy/systemd/ai-club-news-collect.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now ai-club-news-collect.timer
-sudo systemctl list-timers ai-club-news-collect.timer
-```
-
-Run those commands only after the normal backup, isolated migration and release gate pass. The unit files have **not** been installed or enabled on a server by this implementation.
-
-## Verify and roll back
-
-For a deliberate post-release smoke run, use the unit and inspect the service journal and News Management collection history:
+## Pre-deployment inspection (no changes to live services)
 
 ```bash
-sudo systemctl start ai-club-news-collect.service
-sudo systemctl status ai-club-news-collect.service
-sudo journalctl -u ai-club-news-collect.service --since today
+# Confirm the configured job and the single worker's environment.
+grep -R 'daily_ist("news.collect"' backend/app/services/news/jobs.py
+systemctl cat ai-club-worker.service
+systemctl list-timers --all | grep -E 'ai-club-news-collect|ai-club-backup' || true
 ```
 
-Disable scheduled collection without changing the web service:
+Before cutover, an authorized operator should confirm the existing worker is
+running exactly once, `JOBS_OWNER=fastapi`, and the legacy news timer is not
+enabled. If an old timer is present, disable it deliberately under the standard
+deployment change approval, rather than silently changing live configuration.
 
-```bash
-sudo systemctl disable --now ai-club-news-collect.timer
-```
+## Functional verification
 
-A successful local build or a checked-in timer file does not verify DNS, TLS, source availability, host timezone data, credentials, or an actual scheduled execution.
+- News sources must first be reviewed and enabled by an authorized administrator.
+- The daily trigger must be verified against `Asia/Kolkata` including the
+  UTC offset and next-day rollover.
+- Verify `news_ingestion_runs`, job audit history, attribution and public
+  publishing behavior after an actual run.
+- A source outage or unauthorized collection must be visible as a failure,
+  without interrupting exams or sign-in.
+- Run manual collection through the secured admin News screen when needed.
+
+The matching schedule test is
+`backend/tests/content/test_content_news.py::test_daily_schedule_is_0600_ist`.
+A successful local lint/build does not prove that an actual Ubuntu service or
+scheduled collection is functioning. Deployment changes are manual.
