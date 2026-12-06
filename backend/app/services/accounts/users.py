@@ -90,6 +90,17 @@ async def reset_password(db: Executor, actor: dict, user_id: str, role: str, ent
     return target, password
 
 
+async def unlock_sign_in(db: Executor, actor: dict, user_id: str, role: str, entity: str) -> dict:
+    """Clear the recent failed sign-ins of an account, so its progressive delay ends immediately."""
+    from app.services.auth import clear_login_failures
+
+    target = await load_for_update(db, user_id, role)
+    policy.require_can_manage(actor, target)
+    await clear_login_failures(db, target)
+    await audit(db, actor["id"], f"{entity}.sign_in_unlocked", entity, user_id, {"memberId": target["member_id"]})
+    return target
+
+
 HISTORY_TABLES = (("assessment_attempts", "student_id", "assessment attempts"),
                   ("achievement_students", "student_id", "linked achievements"))
 

@@ -99,6 +99,14 @@ async def reactivate_account(user_id: str, actor: dict = Depends(manage), db: As
     return {"account": await staff.get_staff(db, user_id)}
 
 
+@router.post("/{user_id}/unlock")
+async def unlock_account_sign_in(user_id: str, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    """End the sign-in delay caused by recent failed attempts (for example after a classmate's wrong guesses)."""
+    await users.unlock_sign_in(db, actor, user_id, "admin", "staff")
+    await db.commit()
+    return {"ok": True, **{"account": await staff.get_staff(db, user_id)}}
+
+
 @router.post("/{user_id}/reset-password")
 async def reset_account_password(user_id: str, response: Response, actor: dict = Depends(manage),
                                  db: AsyncSession = Depends(get_session)) -> dict:

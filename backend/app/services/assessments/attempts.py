@@ -24,8 +24,10 @@ from app.services.assessments.common import iso, new_id, problem
 from app.services.assessments.selection import InsufficientPool, draw, ordered, served_snapshot, student_question
 
 START_LIMIT, START_WINDOW = 10, 600
-# Failed codes per client IP. Generous because a whole lab can share one NAT address.
+# Failed codes per client IP. A whole lab or campus can share one NAT address, so a busy network never blocks
+# a correct code: it only lowers how many wrong codes each student may enter (BUSY_NETWORK_STUDENT_FAILURES).
 IP_FAILURE_LIMIT = 300
+BUSY_NETWORK_STUDENT_FAILURES = 3
 EVENT_LIMIT, EVENT_WINDOW = 60, 60
 EVENT_TYPES = ("tab_switch", "fullscreen_exit", "visibility_hidden", "visibility_visible", "window_blur", "window_focus",
                "copy", "paste", "context_menu", "network_offline", "network_online")
@@ -115,9 +117,10 @@ MAX_QUEUE_CREDIT_SECONDS = 120  # never credit more than this much server-side w
 async def start(db: AsyncSession, assessment_id: str, student: dict, code: str, ip: str = "unknown",
                 received_monotonic: float | None = None) -> dict:
     ip_bucket = ratelimit.bucket_key("assessment-code-fail-ip", ip)
-    if await ratelimit.current_count(db, ip_bucket, START_WINDOW) >= IP_FAILURE_LIMIT:
-        raise problem(429, "Too many incorrect access codes from this network. Wait a few minutes and try again.",
-                      "RATE_LIMITED")
+    student_fail_bucket = ratelimit.bucket_key("assessment-code-fail-student", student["id"])
+    if (await ratelimit.current_count(db, ip_bucket, START_WINDOW) >= IP_FAILURE_LIMIT
+            and await ratelimit.current_count(db, student_fail_bucket, START_WINDOW) >= BUSY_NETWORK_STUDENT_FAILURES):
+        raise problem(429, "Too many incorrect access codes. Wait a few minutes and try again.", "RATE_LIMITED")
     await ratelimit.enforce(db, ratelimit.bucket_key("assessment-start", student["id"]), START_LIMIT, START_WINDOW,
                             "Too many access-code attempts. Wait a few minutes and try again.")
     assessment = await one(db, "SELECT * FROM assessments WHERE id = :id", {"id": assessment_id})
@@ -140,6 +143,7 @@ async def start(db: AsyncSession, assessment_id: str, student: dict, code: str, 
             window = access_codes.verify(secret, code, now - timedelta(seconds=waited))
     if window is None:
         await ratelimit.hit(db, ip_bucket, START_WINDOW)
+        await ratelimit.hit(db, student_fail_bucket, START_WINDOW)
         await audit(db, student["id"], "assessment.access_code_rejected", "assessment", assessment_id, status="failure")
         await db.commit()
         raise problem(403, "The access code is incorrect or has expired. Ask the invigilator for the current code.",

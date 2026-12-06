@@ -50,12 +50,75 @@ async def test_inactive_account_is_blocked(client, make_user):
     assert response.status_code == 403
 
 
-async def test_account_lockout_after_ten_failures(client, make_user):
+async def _fail(client, identifier: str, times: int) -> None:
+    for _ in range(times):
+        assert (await client.post("/api/v1/auth/login", json={"identifier": identifier, "password": "bad"})).status_code == 401
+
+
+def _age_failures(sql, seconds: int) -> None:
+    sql("UPDATE rate_limit_counters SET updated_at = updated_at - make_interval(secs => %s)", (seconds,))
+
+
+def test_failure_delay_grows_and_is_capped():
+    from app.services.auth import MAX_DELAY, failure_delay
+
+    assert [failure_delay(n) for n in range(5)] == [0] * 5
+    assert [failure_delay(n) for n in (5, 6, 7, 8)] == [1, 2, 4, 8]
+    assert failure_delay(500) == MAX_DELAY == 60
+    assert failure_delay(1, free=1) == 1
+
+
+async def test_failed_sign_ins_slow_down_but_never_lock_the_account(client, make_user, sql):
     _, password = make_user("student", member_id="AIC-4")
-    for _ in range(10):
-        assert (await client.post("/api/v1/auth/login", json={"identifier": "AIC-4", "password": "bad"})).status_code == 401
-    blocked = await client.post("/api/v1/auth/login", json={"identifier": "AIC-4", "password": password})
-    assert blocked.status_code == 429
+    await _fail(client, "AIC-4", 5)
+    waiting = await client.post("/api/v1/auth/login", json={"identifier": "AIC-4", "password": password})
+    assert waiting.status_code == 429 and 1 <= int(waiting.headers["Retry-After"]) <= 60
+    assert "seconds" in waiting.json()["error"]
+    _age_failures(sql, 61)  # the delay (never longer than a minute) has passed
+    assert (await client.login("AIC-4", password))["member_id"] == "AIC-4"
+    # Success forgets the failures: the next wrong password is not delayed.
+    assert (await client.post("/api/v1/auth/login", json={"identifier": "AIC-4", "password": "bad"})).status_code == 401
+
+
+async def test_one_busy_network_never_blocks_a_correct_password(client, make_user, sql, monkeypatch):
+    """Everyone on campus shares one IP: many failures from it must not stop other people signing in."""
+    from app.services import auth
+
+    monkeypatch.setattr(auth, "IP_FAILURE_LIMIT", 3)
+    _, password = make_user("student", member_id="AIC-5")
+    make_user("student", member_id="AIC-6")
+    for identifier in ("nobody-1", "nobody-2", "nobody-3", "nobody-4"):
+        await _fail(client, identifier, 1)
+    assert (await client.login("AIC-5", password))["member_id"] == "AIC-5"
+    # On a busy network an account's delay starts after its first failure instead of its fifth.
+    await _fail(client, "AIC-6", 1)
+    assert (await client.post("/api/v1/auth/login", json={"identifier": "AIC-6", "password": "bad"})).status_code == 429
+
+
+async def test_administrator_can_unlock_a_delayed_account(client, make_user, sql):
+    student, password = make_user("student", member_id="AIC-7")
+    admin, admin_password = make_user("super_admin", member_id="ADMIN-7")
+    await _fail(client, "AIC-7", 5)
+    assert (await client.post("/api/v1/auth/login", json={"identifier": "AIC-7", "password": password})).status_code == 429
+    await client.login("ADMIN-7", admin_password)
+    unlocked = await client.post(f"/api/v1/admin/students/{student['id']}/unlock")
+    assert unlocked.status_code == 200 and unlocked.json()["ok"] is True
+    assert sql("SELECT count(*) FROM activity_logs WHERE action = 'student.sign_in_unlocked'", fetch="one")[0] == 1
+    await client.post("/api/v1/auth/logout")
+    client.csrf = None
+    assert (await client.login("AIC-7", password))["member_id"] == "AIC-7"
+
+
+async def test_unlock_requires_permission_and_matches_the_role(client, make_user):
+    student, _ = make_user("student", member_id="AIC-8")
+    other, other_password = make_user("student", member_id="AIC-9")
+    await client.login("AIC-9", other_password)
+    assert (await client.post(f"/api/v1/admin/students/{student['id']}/unlock")).status_code == 403
+    await client.post("/api/v1/auth/logout")
+    client.csrf = None
+    _, admin_password = make_user("super_admin", member_id="ADMIN-8")
+    await client.login("ADMIN-8", admin_password)
+    assert (await client.post(f"/api/v1/admin/accounts/{student['id']}/unlock")).status_code == 404
 
 
 async def test_csrf_required_for_writes(client):

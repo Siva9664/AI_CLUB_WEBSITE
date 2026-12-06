@@ -176,6 +176,14 @@ async def reactivate_student(user_id: str, actor: dict = Depends(manage), db: As
     return {"student": await students.get_student(db, user_id)}
 
 
+@router.post("/{user_id}/unlock")
+async def unlock_student_sign_in(user_id: str, actor: dict = Depends(manage), db: AsyncSession = Depends(get_session)) -> dict:
+    """End the sign-in delay caused by recent failed attempts (for example after a classmate's wrong guesses)."""
+    await users.unlock_sign_in(db, actor, user_id, "student", "student")
+    await db.commit()
+    return {"ok": True, **{"student": await students.get_student(db, user_id)}}
+
+
 @router.post("/{user_id}/reset-password")
 async def reset_student_password(user_id: str, response: Response, actor: dict = Depends(manage),
                                  db: AsyncSession = Depends(get_session)) -> dict:

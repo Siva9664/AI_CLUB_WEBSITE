@@ -14,13 +14,38 @@ from app.core.passwords import verify_password
 from app.core.security import hash_session_token, new_session_token
 
 LOGIN_WINDOW = 15 * 60
-ACCOUNT_FAILURE_LIMIT = 10
+# Failed sign-ins never lock an account and never block a whole network. After a few failures for one account
+# each further attempt must wait a little longer (1, 2, 4 ... seconds, at most MAX_DELAY); a correct password is
+# accepted as soon as the wait is over. A network (one IP, which may be a whole campus behind NAT) with many
+# failures only makes those waits start after the first failure instead of the fifth.
+FREE_FAILURES = 5
+BUSY_NETWORK_FREE_FAILURES = 1
+MAX_DELAY = 60
 IP_FAILURE_LIMIT = 120
 RESET_TTL = timedelta(minutes=30)
 
 
 class LoginRateLimited(Exception):
-    pass
+    def __init__(self, retry_after: int):
+        super().__init__(retry_after)
+        self.retry_after = retry_after
+
+
+def failure_delay(failures: int, free: int = FREE_FAILURES) -> int:
+    """Seconds an account must wait after ``failures`` recent failed sign-ins."""
+    if failures < free:
+        return 0
+    return min(2 ** (failures - free), MAX_DELAY)
+
+
+def account_bucket(user_id_or_identifier: str) -> str:
+    return ratelimit.bucket_key("login-fail-account", user_id_or_identifier)
+
+
+async def clear_login_failures(db: AsyncSession, user: dict) -> None:
+    """Administrator "Unlock": forget recent failed sign-ins for this account."""
+    keys = {user["id"], str(user.get("member_id") or "").lower(), str(user.get("email") or "").lower()}
+    await ratelimit.clear(db, *(account_bucket(key) for key in keys if key))
 
 
 class AccountInactive(Exception):
@@ -48,25 +73,28 @@ async def authenticate(db: AsyncSession, identifier: str, password: str, ip: str
     """Return the user for valid credentials. Ambiguous identifiers never match."""
     normalized = identifier.strip().lower()
     ip_bucket = ratelimit.bucket_key("login-fail-ip", ip)
-    if await ratelimit.current_count(db, ip_bucket, LOGIN_WINDOW) >= IP_FAILURE_LIMIT:
-        raise LoginRateLimited
+    busy_network = await ratelimit.current_count(db, ip_bucket, LOGIN_WINDOW) >= IP_FAILURE_LIMIT
     candidates = await find_candidates(db, normalized)
     user = candidates[0] if len(candidates) == 1 else None
-    account_bucket = ratelimit.bucket_key("login-fail-account", user["id"] if user else normalized)
-    if await ratelimit.current_count(db, account_bucket, LOGIN_WINDOW) >= ACCOUNT_FAILURE_LIMIT:
-        raise LoginRateLimited
+    bucket = account_bucket(user["id"] if user else normalized)
+    failures, since_last = await ratelimit.state(db, bucket, LOGIN_WINDOW)
+    wait = failure_delay(failures, BUSY_NETWORK_FREE_FAILURES if busy_network else FREE_FAILURES) - since_last
+    if wait > 0:
+        raise LoginRateLimited(max(1, int(wait + 0.999)))
     # End the read-only transaction so this request does not hold a pooled connection while it waits
     # for (and runs) the deliberately slow scrypt check; a login storm would otherwise starve autosaves.
     await db.commit()
     password_ok = await verify_password(password, user["password_hash"] if user else None)
     demo_blocked = bool(user) and settings.app_env == "production" and str(user["member_id"]).lower().startswith("demo-")
     if not user or not password_ok or demo_blocked:
-        await ratelimit.hit(db, account_bucket, LOGIN_WINDOW)
+        await ratelimit.hit(db, bucket, LOGIN_WINDOW)
         await ratelimit.hit(db, ip_bucket, LOGIN_WINDOW)
         await db.commit()
         return None
     if user["status"] != "active":
         raise AccountInactive(user)
+    if failures:
+        await ratelimit.clear(db, bucket)
     user["permissions"] = from_json(user.get("permissions"), []) or []
     return user
 

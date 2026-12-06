@@ -10,7 +10,7 @@ import hashlib
 from fastapi import HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import execute, scalar
+from app.core.database import execute, one, scalar
 
 
 def client_ip(request: Request) -> str:
@@ -32,13 +32,29 @@ async def current_count(db: AsyncSession, bucket: str, window_seconds: int) -> i
     return int(value or 0)
 
 
+async def state(db: AsyncSession, bucket: str, window_seconds: int) -> tuple[int, float]:
+    """Hits in the current window and seconds since the latest one (0 hits: infinity)."""
+    row = await one(
+        db,
+        """SELECT count, extract(epoch FROM NOW() - updated_at)::float8 AS age FROM rate_limit_counters
+           WHERE bucket = :bucket
+             AND window_start = to_timestamp(floor(extract(epoch FROM NOW()) / :window) * :window)""",
+        {"bucket": bucket, "window": window_seconds},
+    )
+    return (int(row["count"]), float(row["age"])) if row else (0, float("inf"))
+
+
+async def clear(db: AsyncSession, *buckets: str) -> int:
+    return await execute(db, "DELETE FROM rate_limit_counters WHERE bucket = ANY(:buckets)", {"buckets": list(buckets)})
+
+
 async def hit(db: AsyncSession, bucket: str, window_seconds: int) -> int:
     """Increment a bucket in its own short transaction and return the new count."""
     value = await scalar(
         db,
         """INSERT INTO rate_limit_counters (bucket, window_start, count)
            VALUES (:bucket, to_timestamp(floor(extract(epoch FROM NOW()) / :window) * :window), 1)
-           ON CONFLICT (bucket, window_start) DO UPDATE SET count = rate_limit_counters.count + 1
+           ON CONFLICT (bucket, window_start) DO UPDATE SET count = rate_limit_counters.count + 1, updated_at = NOW()
            RETURNING count""",
         {"bucket": bucket, "window": window_seconds},
     )

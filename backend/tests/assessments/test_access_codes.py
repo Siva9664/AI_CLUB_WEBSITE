@@ -89,6 +89,25 @@ async def test_wrong_code_rejected_rate_limited_and_never_logged(manager, signed
     assert logged and all(code not in text and wrong not in text for (text,) in logged)
 
 
+async def test_busy_shared_network_never_blocks_a_correct_code(manager, signed_in, frozen, monkeypatch):
+    """A whole lab shares one IP: other students' wrong codes must not stop a student with the right code."""
+    from app.services.assessments import attempts
+
+    monkeypatch.setattr(attempts, "IP_FAILURE_LIMIT", 2)
+    guesser_api, _ = await signed_in("student")
+    honest_api, _ = await signed_in("student")
+    assessment_id = await _published(manager, frozen)
+    code = (await manager.get(f"/api/v1/admin/assessments/{assessment_id}/access-code")).json()["code"]
+    wrong = f"{(int(code) + 1) % 1_000_000:06d}"
+    for _ in range(3):
+        assert (await start(guesser_api, assessment_id, wrong)).json()["code"] == "INVALID_ACCESS_CODE"
+    honest = await start(honest_api, assessment_id, code)
+    assert honest.status_code == 200, honest.text
+    # On a busy network the student who kept guessing waits instead.
+    limited = await start(guesser_api, assessment_id, code)
+    assert limited.status_code == 429 and limited.json()["code"] == "RATE_LIMITED"
+
+
 async def test_rotation_never_affects_started_attempt(manager, signed_in, frozen):
     student_api, _ = await signed_in("student")
     assessment_id = await _published(manager, frozen)

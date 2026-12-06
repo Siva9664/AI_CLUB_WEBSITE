@@ -77,11 +77,13 @@ async def _login(body: LoginInput, request: Request, response: Response, db: Asy
     identifier_hash = ratelimit.bucket_key("identifier", body.identifier.strip().lower())
     try:
         user = await authenticate(db, body.identifier, body.password, ip)
-    except LoginRateLimited:
-        await audit(db, None, "auth.login_rate_limited", "authentication", None, {"identifierHash": identifier_hash}, "blocked")
+    except LoginRateLimited as limited:
+        await audit(db, None, "auth.login_rate_limited", "authentication", None,
+                    {"identifierHash": identifier_hash, "retryAfter": limited.retry_after}, "blocked")
         await db.commit()
-        raise HTTPException(status_code=429, detail="Too many failed sign-in attempts. Try again in 15 minutes.",
-                            headers={"Retry-After": "900", "X-Error-Code": "RATE_LIMITED"}) from None
+        raise HTTPException(status_code=429,
+                            detail=f"Too many failed sign-in attempts. Wait {limited.retry_after} seconds and try again.",
+                            headers={"Retry-After": str(limited.retry_after), "X-Error-Code": "RATE_LIMITED"}) from None
     except AccountInactive as inactive:
         account = inactive.args[0]
         await audit(db, account["id"], "auth.login_blocked", "user", account["id"], {"status": account["status"]}, "blocked")
