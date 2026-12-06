@@ -34,3 +34,15 @@ def test_lan_mode_allows_private_http_and_disables_secure_cookies(origin):
 def test_lan_mode_rejects_public_http_origins(origin):
     with pytest.raises(ValidationError, match="private-network"):
         build(allowed_origins=origin, allow_insecure_http=True)
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_empty_frontend_dist_means_not_served(value):
+    assert build(app_env="development", allowed_origins="http://127.0.0.1:5174", frontend_dist=value).frontend_dist is None
+
+
+def test_relative_frontend_dist_is_anchored_to_the_repository():
+    from app.core.config import REPO_ROOT
+
+    settings = build(app_env="development", allowed_origins="http://127.0.0.1:5174", frontend_dist="frontend/dist")
+    assert settings.frontend_dist == (REPO_ROOT / "frontend" / "dist").resolve()

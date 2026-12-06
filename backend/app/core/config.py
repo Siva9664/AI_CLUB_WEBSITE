@@ -103,6 +103,11 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL must use PostgreSQL with the psycopg driver")
         return value
 
+    @field_validator("frontend_dist", mode="before")
+    @classmethod
+    def empty_frontend_dist_is_off(cls, value):
+        return None if value is None or (isinstance(value, str) and not value.strip()) else value
+
     @field_validator("frontend_dist", mode="after")
     @classmethod
     def anchor_frontend_dist(cls, value: Path | None) -> Path | None:
