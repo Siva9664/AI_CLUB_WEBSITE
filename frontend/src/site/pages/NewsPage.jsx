@@ -54,9 +54,9 @@ export default function NewsPage({ portal = false }) {
   }
 
   return <>
-    {portal ? <PortalHeading eyebrow="News" title="AI news" description="Curated artificial intelligence news from external publishers. Retrieved daily at 5:00 AM IST." />
+    {portal ? <PortalHeading eyebrow="News" title="AI news" description="Curated artificial intelligence news from external publishers. Retrieved daily at 6:00 AM IST." />
       : <PageHeader eyebrow="News" title="AI news" description="Curated artificial intelligence news from external publishers, with links to every original article.">
-      <p className="mb-0 mt-4 inline-flex items-center gap-2 text-sm text-subtle"><Clock3 size={15} aria-hidden="true" />Retrieved daily at 5:00 AM IST. Articles belong to their original publishers.</p>
+      <p className="mb-0 mt-4 inline-flex items-center gap-2 text-sm text-subtle"><Clock3 size={15} aria-hidden="true" />Retrieved daily at 6:00 AM IST. Articles belong to their original publishers.</p>
     </PageHeader>}
     <div className={portal ? 'grid min-w-0 gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]' : 'site-container grid gap-10 py-10 lg:grid-cols-[minmax(0,1fr)_20rem]'}>
       <div className="grid min-w-0 content-start gap-6">
