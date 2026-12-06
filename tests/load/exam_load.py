@@ -203,11 +203,22 @@ async def student_session(base: str, member_id: str, assessment_id: str, code_bo
         if not await timed(stats, "login", lambda: session.send("POST", "/api/v1/auth/login", json={"identifier": member_id, "password": PASSWORD})):
             return
         start_url = f"/api/v1/student/assessments/{assessment_id}/start"
+
+        async def start():
+            # Like a student: if the code expired while the request waited (a busy server can hold it longer than
+            # the 60 s window plus 10 s grace), read the code on the screen again and re-enter it once.
+            send = lambda: session.send("POST", start_url, json={"access_code": code_box["code"]})  # noqa: E731
+            response = await timed(stats, "start", send, expect=(200, 201, 403))
+            if response is None or response.status_code != 403:
+                return response
+            if response.json().get("code") != "INVALID_ACCESS_CODE":
+                stats.add("start", 0, False, f"403 {response.text}")
+                return None
+            stats.retries["start_code_reentry"] = stats.retries.get("start_code_reentry", 0) + 1
+            return await timed(stats, "start", send)
+
         # Two concurrent start requests (double click / two tabs) must yield one attempt.
-        first, second = await asyncio.gather(
-            timed(stats, "start", lambda: session.send("POST", start_url, json={"access_code": code_box["code"]})),
-            timed(stats, "start", lambda: session.send("POST", start_url, json={"access_code": code_box["code"]})),
-        )
+        first, second = await asyncio.gather(start(), start())
         ids = {r.json()["attempt_id"] for r in (first, second) if r is not None}
         if not ids:
             return  # both start requests failed (already counted as start errors)
@@ -248,7 +259,8 @@ async def refresh_code(admin: Session, assessment_id: str, code_box: dict, stop:
         if response.status_code == 200:
             code_box["code"] = response.json()["code"]
         try:
-            await asyncio.wait_for(stop.wait(), 10)
+            # The invigilator's screen always shows the live code; poll often so a re-entered code is current.
+            await asyncio.wait_for(stop.wait(), 2)
         except TimeoutError:
             pass
 
@@ -441,7 +453,9 @@ def write_summary(out: Path, results: dict) -> None:
         f"Host: {results['host']['cpus']} CPUs, {results['host']['mem_gb']} GB RAM (load generator and server on the same machine).",
         f"Server: uvicorn, {results['workers']} workers, PostgreSQL {results['postgres']} (isolated test cluster)"
         + (f"; API and database pinned to {len(results['server_cpus'])} CPUs {results['server_cpus']}." if results.get("server_cpus") else "."),
-        "Clients retry 503/429 like the exam page (Retry-After or 1, 2, 4 s, five attempts); a request counts as an error only if it still fails.",
+        "Clients retry 503/429 like the exam page (Retry-After or 1, 2, 4 s, five attempts); "
+        "a student whose access code expired while the request waited re-enters the current code once "
+        "(counted in client retries as start_code_reentry); a request counts as an error only if it still fails.",
         f"Session: login, double start, load attempt, {results['questions']} autosaves, submit twice (idempotent).",
         "",
         "| Users | Result | Duration s | Requests | Req/s | Errors % | autosave p95 ms | start p95 ms | submit p95 ms | "
