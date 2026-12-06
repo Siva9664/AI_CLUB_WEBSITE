@@ -15,10 +15,9 @@ const list = (value) => (Array.isArray(value) ? value : []);
 const grid = 'grid gap-5 sm:grid-cols-2 lg:grid-cols-3';
 
 function Hero({ site, loading }) {
-  return <section aria-labelledby="hero-title" className="relative isolate overflow-hidden">
-    <HeroVisual className="inset-0 -z-10 opacity-60 md:opacity-80 lg:left-[34%] lg:opacity-100" />
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-r from-[var(--surface,transparent)] via-transparent to-transparent" />
-    <div className="site-container grid min-h-[min(86svh,54rem)] items-center py-16 md:py-24">
+  // Below 1024 px the 3D visual is a band under the text, never behind it, so the text stays readable.
+  return <section aria-labelledby="hero-title" className="hero relative isolate overflow-hidden">
+    <div className="site-container grid items-center pt-14 pb-4 md:pt-20 lg:min-h-[min(86svh,54rem)] lg:py-24">
       <div className="max-w-[40rem]">
         <p className="eyebrow m-0 mb-5">{INSTITUTION}</p>
         <h1 id="hero-title" className="m-0 text-5xl font-bold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-7xl">
@@ -35,6 +34,7 @@ function Hero({ site, loading }) {
         </div>
       </div>
     </div>
+    <HeroVisual className="hero-visual--placed" />
   </section>;
 }
 

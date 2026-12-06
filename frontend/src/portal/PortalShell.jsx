@@ -4,7 +4,7 @@ import { Bell, ChevronsLeft, ChevronsRight, Globe2, LogOut, Menu } from 'lucide-
 import ChatWidget from '../chat/ChatWidget';
 import { useAuth } from '../context/useAuth';
 import { useUnreadCount } from '../lib/useUnread';
-import { Avatar, Breadcrumbs, Drawer, cx } from '../ui';
+import { Avatar, Breadcrumbs, Drawer, cx, useCardTilt } from '../ui';
 import { Brand } from '../site/Brand';
 import ThemeToggle from '../site/ThemeToggle';
 import { navigationFor, primaryRouteFor } from './navigation';
@@ -47,6 +47,7 @@ function SidebarNav({ groups, collapsed, unread, onNavigate, onLogout, pathname 
 /** Role-based workspace shell: collapsible sidebar on desktop, drawer on mobile. */
 export default function PortalShell({ section, children, crumbs }) {
   const { session, signOut } = useAuth();
+  useCardTilt();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const unread = useUnreadCount(Boolean(session));
@@ -77,6 +78,7 @@ export default function PortalShell({ section, children, crumbs }) {
 
   const name = session?.name || session?.member_id || 'Member';
   return <div className={cx('portal', collapsed && 'portal--collapsed')}>
+    <div className="portal-aurora" aria-hidden="true" />
     <a href="#workspace-content" className="skip-link">Skip to content</a>
     <aside className="portal-sidebar" aria-label="Workspace sidebar">
       <div className={cx('mb-6 flex items-center gap-2', collapsed ? 'justify-center' : 'justify-between')}>

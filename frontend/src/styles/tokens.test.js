@@ -26,7 +26,7 @@ const luminance = (channels) => {
 const contrast = (a, b) => { const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y); return (high + 0.05) / (low + 0.05); };
 
 const THEMES = { dark: block(':root[data-theme="dark"]'), light: block(':root[data-theme="light"]') };
-const SURFACES = ['bg', 'surface-solid', 'surface-2', 'surface-3'];
+const SURFACES = ['bg', 'surface-solid', 'surface-2', 'surface-3', 'glass-card'];
 const TEXT = ['ink', 'muted', 'subtle', 'link', 'violet-ink', 'danger', 'success', 'warning'];
 const BADGES = { link: 'info-soft', 'violet-ink': 'violet-soft', success: 'success-soft', warning: 'warning-soft', danger: 'danger-soft' };
 
@@ -35,16 +35,19 @@ describe.each(Object.entries(THEMES))('%s theme tokens', (theme, tokens) => {
     for (const name of [...SURFACES, ...TEXT, ...Object.values(BADGES)]) expect(tokens[name], `${theme} --${name}`).toBeTruthy();
   });
 
+  // A translucent surface is measured where it is placed: over the page background.
+  const solid = (surface) => over(rgb(tokens[surface]), rgb(tokens.bg).channels);
+
   it.each(TEXT)('--%s reaches 4.5:1 on every surface', (name) => {
     for (const surface of SURFACES) {
-      const ratio = contrast(rgb(tokens[name]).channels, rgb(tokens[surface]).channels);
+      const ratio = contrast(rgb(tokens[name]).channels, solid(surface));
       expect(ratio, `${theme}: --${name} on --${surface}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   it.each(Object.entries(BADGES))('badge text --%s reaches 4.5:1 on --%s over every surface', (name, soft) => {
     for (const surface of SURFACES) {
-      const background = over(rgb(tokens[soft]), rgb(tokens[surface]).channels);
+      const background = over(rgb(tokens[soft]), solid(surface));
       const ratio = contrast(rgb(tokens[name]).channels, background);
       expect(ratio, `${theme}: --${name} badge on --${surface}`).toBeGreaterThanOrEqual(4.5);
     }

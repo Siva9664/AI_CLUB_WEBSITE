@@ -145,13 +145,21 @@ function IntelligenceCore({ theme, mobile }) {
     <pointLight position={[3, 4, 5]} color="#67e8f9" intensity={32} />
     <pointLight position={[-4, -2, 3]} color="#a78bfa" intensity={24} />
     <group ref={core}>
+      {/* Glass core: refractive on desktop; phones get a cheaper translucent glass without the extra render pass. */}
       <mesh>
-        <icosahedronGeometry args={[1.05, 1]} />
-        <meshStandardMaterial color={light ? '#164e63' : '#152b52'} metalness={0.72} roughness={0.23} flatShading />
+        <icosahedronGeometry args={[1.05, mobile ? 1 : 3]} />
+        {mobile
+          ? <meshPhysicalMaterial color={light ? '#a5f3fc' : '#67e8f9'} transparent opacity={0.42} roughness={0.08} metalness={0.1} clearcoat={1} clearcoatRoughness={0.1} depthWrite={false} />
+          : <meshPhysicalMaterial color={light ? '#cffafe' : '#a5f3fc'} transmission={1} thickness={1.4} ior={1.45} roughness={0.06} metalness={0}
+            clearcoat={1} clearcoatRoughness={0.05} iridescence={0.6} iridescenceIOR={1.3} attenuationColor={light ? '#67e8f9' : '#a5f3fc'} attenuationDistance={8} />}
+      </mesh>
+      <mesh scale={0.34}>
+        <icosahedronGeometry args={[1.05, 0]} />
+        <meshStandardMaterial color={light ? '#6d28d9' : '#a78bfa'} emissive={light ? '#4c1d95' : '#7c3aed'} emissiveIntensity={light ? 0.25 : 0.45} roughness={0.3} flatShading />
       </mesh>
       <mesh scale={1.035}>
         <icosahedronGeometry args={[1.05, 1]} />
-        <meshBasicMaterial color={light ? '#0891b2' : '#67e8f9'} wireframe transparent opacity={0.72} />
+        <meshBasicMaterial color={light ? '#0891b2' : '#67e8f9'} wireframe transparent opacity={0.28} depthWrite={false} />
       </mesh>
       <mesh scale={1.25}>
         <icosahedronGeometry args={[1.05, 0]} />

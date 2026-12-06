@@ -18,3 +18,5 @@ export { initials } from './text';
 export { Breadcrumbs } from './Breadcrumbs';
 export { useFocusTrap, focusableWithin } from './useFocusTrap';
 export { RowActions } from './RowActions';
+export { GlassIcon } from './GlassIcon';
+export { useCardTilt } from './useCardTilt';

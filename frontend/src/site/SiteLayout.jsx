@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import ChatWidget from '../chat/ChatWidget';
+import { useCardTilt } from '../ui';
 import Footer from './Footer';
 import Navbar from './Navbar';
 
@@ -12,6 +13,7 @@ function ScrollReset() {
 
 /** Public marketing chrome: skip link, sticky navbar, footer and the assistant. */
 export default function SiteLayout() {
+  useCardTilt();
   return <>
     <a href="#main-content" className="skip-link">Skip to main content</a>
     <div className="lab-backdrop" aria-hidden="true" />

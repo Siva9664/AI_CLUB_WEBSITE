@@ -49,6 +49,7 @@
   --surface-3: #1a2131;
   --glass: rgba(14, 18, 28, 0.72);
   --glass-strong: rgba(12, 15, 24, 0.86);
+  --glass-card: rgba(14, 18, 28, 0.8);
   --glass-highlight: rgba(255, 255, 255, 0.06);
   --line: rgba(148, 163, 184, 0.16);
   --line-strong: rgba(148, 163, 184, 0.3);
@@ -89,6 +90,7 @@
   --surface-3: #e5e9f1;
   --glass: rgba(255, 255, 255, 0.74);
   --glass-strong: rgba(255, 255, 255, 0.9);
+  --glass-card: rgba(255, 255, 255, 0.78);
   --glass-highlight: rgba(255, 255, 255, 0.9);
   --line: rgba(15, 23, 42, 0.1);
   --line-strong: rgba(15, 23, 42, 0.2);
@@ -265,13 +267,22 @@
   }
   .ui-card {
     position: relative;
-    background: var(--surface-solid);
+    background: var(--glass-card);
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
     box-shadow: var(--shadow-panel);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
   }
-  .ui-card--interactive { transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease; }
-  .ui-card--interactive:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+  /* Interactive cards lift and tilt slightly toward the pointer (ui/useCardTilt.js sets --tilt-x/--tilt-y). */
+  .ui-card--interactive {
+    transform: perspective(900px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg));
+    transition: border-color 0.2s ease, transform 0.25s ease, box-shadow 0.2s ease;
+  }
+  .ui-card--interactive:hover {
+    border-color: var(--line-strong);
+    transform: perspective(900px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg)) translateY(-2px);
+  }
 
   /* Buttons */
   .ui-btn {
@@ -812,8 +823,9 @@
 .hero-visual {
   position: absolute;
   pointer-events: none;
-  -webkit-mask-image: radial-gradient(ellipse 70% 70% at 60% 50%, #000 40%, transparent 100%);
-  mask-image: radial-gradient(ellipse 70% 70% at 60% 50%, #000 40%, transparent 100%);
+  z-index: -1;
+  -webkit-mask-image: radial-gradient(ellipse 58% 62% at 58% 50%, #000 38%, transparent 100%);
+  mask-image: radial-gradient(ellipse 58% 62% at 58% 50%, #000 38%, transparent 100%);
 }
 .hero-visual canvas { pointer-events: none; }
 
@@ -821,7 +833,7 @@
 .hp-field { position: absolute !important; left: -10000px !important; width: 1px; height: 1px; overflow: hidden; }
 
 /* ── Portal shell ─────────────────────────────────────────────────────────── */
-.portal { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 100dvh; background: var(--bg); }
+.portal { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr); min-height: 100dvh; background: var(--bg); }
 @media (min-width: 1024px) {
   .portal { grid-template-columns: 16.5rem minmax(0, 1fr); }
   .portal--collapsed { grid-template-columns: 4.75rem minmax(0, 1fr); }
@@ -835,7 +847,9 @@
   flex-direction: column;
   padding: 1.25rem 0.85rem;
   border-right: 1px solid var(--line);
-  background: color-mix(in srgb, var(--surface-solid) 88%, transparent);
+  background: var(--glass);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
 @media (min-width: 1024px) { .portal-sidebar { display: flex; } }
 .portal-group-label { margin: 0 0 0.25rem; padding: 0 0.75rem; font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--subtle); }
@@ -1069,4 +1083,74 @@
   .ui-menu__item:hover, .ui-menu__item:focus-visible { background: var(--surface-2); }
   .ui-menu__item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .ui-menu__item--danger { color: var(--danger); }
+}
+
+/* ── Redesign: hero placement, portal aurora, glass icons, exam simplicity ── */
+/* Small screens: the 3D visual is a band under the hero text, never behind it. */
+.hero-visual--placed { position: relative; display: block; width: 100%; height: clamp(15rem, 62vw, 24rem); }
+@media (min-width: 1024px) {
+  .hero-visual--placed { position: absolute; inset: 0 0 0 34%; width: auto; height: auto; }
+}
+
+/* Portal background: two soft auras drifting slowly behind the glass panels. */
+.portal-aurora {
+  position: fixed;
+  inset: -20vmax;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(38vmax 30vmax at 20% 15%, var(--aura-1), transparent 70%),
+    radial-gradient(34vmax 28vmax at 85% 30%, var(--aura-2), transparent 70%),
+    radial-gradient(30vmax 26vmax at 55% 95%, var(--aura-1), transparent 70%);
+  animation: portal-aurora 48s ease-in-out infinite alternate;
+}
+@keyframes portal-aurora {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  to { transform: translate3d(-4vmax, 3vmax, 0) rotate(8deg); }
+}
+
+/* 3D glass icon (ui/GlassIcon.jsx) */
+.glass-icon { --gi: 3rem; display: inline-block; width: var(--gi); height: var(--gi); perspective: 360px; }
+.glass-icon--sm { --gi: 2.25rem; }
+.glass-icon__body {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: rotateX(14deg) rotateY(-18deg);
+  animation: glass-icon-float 7s ease-in-out infinite alternate;
+}
+.glass-icon__back, .glass-icon__front { position: absolute; inset: 0; border-radius: 0.9rem; }
+.glass-icon__back { transform: translateZ(-10px) translate(5px, 5px); background: var(--gi-tone); opacity: 0.85; filter: blur(0.5px); }
+.glass-icon__front {
+  display: grid;
+  place-items: center;
+  transform: translateZ(6px);
+  border: 1px solid var(--line);
+  background: var(--glass);
+  color: var(--gi-ink);
+  backdrop-filter: blur(10px) saturate(160%);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+}
+.glass-icon--cyan { --gi-tone: linear-gradient(135deg, var(--cyan), color-mix(in srgb, var(--cyan) 40%, var(--violet))); --gi-ink: var(--link); }
+.glass-icon--violet { --gi-tone: linear-gradient(135deg, var(--violet), color-mix(in srgb, var(--violet) 50%, var(--cyan))); --gi-ink: var(--violet-ink); }
+.glass-icon--cyan .glass-icon__front { box-shadow: inset 0 1px 0 var(--glass-highlight), 0 10px 24px -12px var(--cyan); border-color: color-mix(in srgb, var(--cyan) 45%, transparent); }
+.glass-icon--violet .glass-icon__front { box-shadow: inset 0 1px 0 var(--glass-highlight), 0 10px 24px -12px var(--violet); border-color: color-mix(in srgb, var(--violet) 45%, transparent); }
+@keyframes glass-icon-float {
+  from { transform: rotateX(14deg) rotateY(-18deg) translateY(0); }
+  to { transform: rotateX(6deg) rotateY(12deg) translateY(-3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-aurora, .glass-icon__body { animation: none; }
+  .ui-card--interactive, .ui-card--interactive:hover { transform: none; }
+}
+
+/* Exam screen: plain, solid surfaces; no blur, no 3D, no motion. */
+.exam-shell .ui-card, .exam-shell .ui-glass {
+  background: var(--surface-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
 }
