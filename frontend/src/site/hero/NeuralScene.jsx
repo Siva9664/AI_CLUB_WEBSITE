@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { AdditiveBlending, BufferGeometry, Color, Float32BufferAttribute, NormalBlending } from 'three';
 import { buildNetwork, DESKTOP_LAYERS, MOBILE_LAYERS } from './network-layout';
+import './three-setup';
 
 const PALETTES = {
   dark: { a: '#22d3ee', b: '#8b5cf6', core: '#e6eaf2', edgeOpacity: 0.34, nodeOpacity: 1, blending: AdditiveBlending },
@@ -90,8 +91,10 @@ function Network({ mobile, theme, pointer }) {
 
   useEffect(() => () => { points.dispose(); lines.dispose(); signals.dispose(); }, [points, lines, signals]);
 
-  useFrame((state, delta) => {
-    const time = state.clock.elapsedTime;
+  const elapsed = useRef(0);
+  useFrame((_, delta) => {
+    elapsed.current += delta;
+    const time = elapsed.current;
     if (nodeMaterial.current) nodeMaterial.current.uniforms.uTime.value = time;
     if (signalMaterial.current) signalMaterial.current.uniforms.uTime.value = time;
     const target = pointer.current;
@@ -128,10 +131,12 @@ function IntelligenceCore({ theme, mobile }) {
   const core = useRef(null);
   const rings = useRef(null);
   const light = theme === 'light';
-  useFrame(({ clock }, delta) => {
+  const elapsed = useRef(0);
+  useFrame((_, delta) => {
+    elapsed.current += delta;
     if (core.current) {
       core.current.rotation.y += delta * 0.22;
-      core.current.rotation.x = Math.sin(clock.elapsedTime * 0.35) * 0.24;
+      core.current.rotation.x = Math.sin(elapsed.current * 0.35) * 0.24;
     }
     if (rings.current) rings.current.rotation.z += delta * 0.075;
   });
