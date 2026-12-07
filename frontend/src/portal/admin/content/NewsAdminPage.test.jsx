@@ -8,7 +8,11 @@ const auth = authValue({ session: ADMIN });
 const NEWS = '/api/v1/admin/content/news';
 const ROUTES = {
   '/api/v1/auth/csrf': { csrfToken: 'csrf-abcdefghijklmnopqrstuvwxyz012345' },
-  [`${NEWS}/categories`]: { items: [{ key: 'ai-news', label: 'AI News' }, { key: 'technology-news', label: 'Technology News' }] },
+  [`${NEWS}/categories`]: { items: [
+    { key: 'ai-news', label: 'AI News', builtin: true, enabled: true, keywords: [], article_count: 3, sort_order: 10, description: null },
+    { key: 'technology-news', label: 'Technology News', builtin: true, enabled: true, keywords: [], article_count: 0, sort_order: 20, description: null },
+    { key: 'space-tech', label: 'Space Tech', builtin: false, enabled: true, keywords: ['satellite', 'rocket'], article_count: 2, sort_order: 5, description: 'Space news' },
+  ] },
 };
 const ARTICLE = { id: 'n1', title: 'Robots learn to stack', summary: 'Short.', category: 'ai-news', category_label: 'AI News', source_name: 'Synthetic Wire', source_id: 'custom-1', is_manual: false,
   status: 'published', approval: 'approved', published_at: '2026-12-01T06:00:00Z', original_url: 'https://example.org/a', featured: false, trending: false };
@@ -18,7 +22,7 @@ const SOURCES = { items: [
   { id: 'custom-1', name: 'Synthetic Wire', url: 'http://feeds.example.org/rss.xml', verified: true, enabled: false, custom: true, category: 'AI News', interval_hours: 6,
     last_run: { at: '2026-12-05T00:30:00Z', result: { status: 'failed', error: 'Source HTTP 500; redirects are not followed.' } }, item_count: 2 },
 ] };
-const RUNS = { items: [{ id: 'r1', trigger_type: 'scheduler', status: 'partial', started_at: '2026-12-05T00:30:00Z', actor_name: null, results: [
+const RUNS = { items: [{ id: 'r1', trigger_type: 'scheduler', mode: 'incremental', archived: 2, status: 'partial', started_at: '2026-12-05T00:30:00Z', actor_name: null, results: [
   { source_id: 'custom-1', status: 'failed', error: 'Source HTTP 500; redirects are not followed.' },
   { source_id: 'nasa-technology', status: 'success', fetched: 10, inserted: 4, duplicate: 6, rejected: 0 },
 ] }], total: 1, page: 1, page_size: 20 };
@@ -134,5 +138,78 @@ describe('news administration', () => {
     expect(await screen.findByText('partial')).toBeInTheDocument();
     expect(screen.getByText('Source HTTP 500; redirects are not followed.')).toBeInTheDocument();
     expect(screen.getByText(/10 fetched, 4 new, 6 duplicates, 0 rejected/)).toBeInTheDocument();
+  });
+
+  it('archives an article after confirmation and lists archived articles on request', async () => {
+    const { calls } = setup({ [`POST ${NEWS}/items/n1/archive`]: { ...ARTICLE, archived: true } });
+    await waitFor(() => expect(calls.some((call) => call.url.includes('/items') && call.url.includes('archived=active'))).toBe(true));
+    await chooseRowAction('Robots learn to stack', 'Archive');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Nothing is deleted/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.path === `${NEWS}/items/n1/archive`)).toBe(true));
+    fireEvent.change(screen.getByLabelText('Archive'), { target: { value: 'archived' } });
+    await waitFor(() => expect(calls.some((call) => call.url.includes('archived=archived'))).toBe(true));
+  });
+
+  it('edits tags of an article', async () => {
+    const { calls } = setup({ [`PATCH ${NEWS}/items/n1`]: { ...ARTICLE, tags: ['Robotics', 'Research'] } });
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit Robots learn to stack' }))[0]);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/^Tags/), { target: { value: 'Robotics, Research, ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((call) => call.method === 'PATCH')?.body.tags).toEqual(['Robotics', 'Research']));
+  });
+
+  it('refreshes one source, shows its health and asks before allowing images', async () => {
+    const failing = { ...SOURCES.items[1], enabled: true, health: { consecutive_failures: 3, next_check_after: '2026-12-05T02:00:00Z', last_error: 'Source DNS lookup failed.' } };
+    const { calls } = setup({
+      [`${NEWS}/sources`]: { items: [SOURCES.items[0], failing] },
+      [`POST ${NEWS}/sources/nasa-technology/collect`]: { id: 'r3', status: 'success', mode: 'source', results: [{ source_id: 'nasa-technology', status: 'success', inserted: 2, duplicate: 1 }] },
+      [`PUT ${NEWS}/sources/custom-1/images`]: { id: 'custom-1', show_images: true },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Sources' }));
+    expect((await screen.findAllByText(/3 failed runs in a row/)).length).toBeGreaterThan(0);
+    fireEvent.click(await firstButton('Refresh NASA Technology now'));
+    expect(await screen.findByText('NASA Technology refreshed')).toBeInTheDocument();
+    expect(screen.getByText('2 new, 1 duplicates.')).toBeInTheDocument();
+    fireEvent.click(await firstButton('Allow images from Synthetic Wire'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/permits other sites to show the images/)).toBeInTheDocument();
+    expect(calls.some((call) => call.path.endsWith('/images'))).toBe(false);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Allow images' }));
+    await waitFor(() => expect(calls.find((call) => call.method === 'PUT' && call.path === `${NEWS}/sources/custom-1/images`)?.body).toEqual({ show_images: true }));
+  });
+
+  it('manages categories: add with keywords, and delete one in use only after choosing where its articles go', async () => {
+    const { calls } = setup({
+      [`POST ${NEWS}/categories`]: [201, { key: 'quantum', label: 'Quantum', builtin: false, enabled: true, keywords: ['qubit'], article_count: 0, sort_order: 100 }],
+      [`DELETE ${NEWS}/categories/space-tech`]: { deleted: 'space-tech', moved_articles: 2, moved_to: 'Technology News' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Categories' }));
+    expect((await screen.findAllByText('satellite, rocket')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Delete AI News' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add category' }));
+    let dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Quantum' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Keywords/), { target: { value: 'qubit, quantum computer' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add category' }));
+    await waitFor(() => expect(calls.find((call) => call.method === 'POST' && call.path === `${NEWS}/categories`)?.body).toMatchObject({ label: 'Quantum', keywords: ['qubit', 'quantum computer'] }));
+
+    fireEvent.click(await firstButton('Delete Space Tech'));
+    dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete category' }));
+    expect(await within(dialog).findByText('Choose the category that receives its articles.')).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+    fireEvent.change(within(dialog).getByLabelText('Move articles to'), { target: { value: 'technology-news' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete category' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'DELETE' && call.url === `${NEWS}/categories/space-tech?reassign_to=technology-news`)).toBe(true));
+  });
+
+  it('labels the run mode and archived count in the history', async () => {
+    setup();
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh history' }));
+    expect(await screen.findByText(/Every-30-minute run/)).toBeInTheDocument();
+    expect(screen.getByText(/2 archived/)).toBeInTheDocument();
   });
 });

@@ -118,7 +118,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - name: Build, serve frontend/dist with Nginx, run Playwright (home page with motion, exam, data-backed overflow)
-        run: scripts/dev/e2e.sh --dist --browsers chromium -- e2e/public.spec.js e2e/student-exam.spec.js e2e/portal-data-overflow.spec.js
+        run: scripts/dev/e2e.sh --dist --browsers chromium -- e2e/public.spec.js e2e/student-exam.spec.js e2e/portal-data-overflow.spec.js e2e/news.spec.js
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

@@ -74,10 +74,12 @@ async def student_news(
     category: str | None = Query(None, max_length=60),
     q: str | None = Query(None, max_length=200),
     source: str | None = Query(None, max_length=60),
+    tag: str | None = Query(None, max_length=40),
+    archived: bool = False,
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(12, ge=1, le=50),
     user: dict = Depends(require_student),
     db: AsyncSession = Depends(get_session),
 ) -> dict:
     response.headers.update(NO_STORE)
-    return await news.public_list(db, category=category, q=q, source=source, page=page, page_size=page_size)
+    return await news.public_list(db, category=category, q=q, source=source, tag=tag, archived=archived, page=page, page_size=page_size)

@@ -12,6 +12,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
+from app.core.config import settings
 from app.core.database import Executor, from_json, one
 from app.services.content.common import FIXED_SITE, achievement_public, live
 from app.services.news import catalog
@@ -60,7 +61,7 @@ CORPUS_SQL = f"""SELECT
 
 
 async def build_corpus(db: Executor) -> list[Doc]:
-    row = await one(db, CORPUS_SQL, {"approved": catalog.APPROVED_IDS}) or {}
+    row = await one(db, CORPUS_SQL, {"approved": catalog.APPROVED_IDS, "archive_days": settings.news_archive_days}) or {}
     docs: list[Doc] = []
     for item in from_json(row.get("faq"), []) or []:
         keywords = " ".join(item.get("keywords") or [])

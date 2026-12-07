@@ -95,10 +95,15 @@ export function PersonCard({ person }) {
   </Card>;
 }
 
-export function NewsCard({ item, compact = false }) {
-  return <Card as="article" interactive className="grid content-start gap-3 p-5">
+/** News article card. ``onPreview`` adds a "Preview" button; ``onTag`` turns tags into filter buttons. */
+export function NewsCard({ item, compact = false, onPreview, onTag }) {
+  const tags = Array.isArray(item.tags) ? item.tags.slice(0, compact ? 0 : 3) : [];
+  return <Card as="article" interactive className="grid content-start gap-3 overflow-hidden p-5">
+    {!compact && item.image && <img src={item.image} alt="" loading="lazy" decoding="async" width="640" height="360"
+      className="-mx-5 -mt-5 mb-1 aspect-[16/9] w-[calc(100%+2.5rem)] max-w-none object-cover" />}
     <div className="flex flex-wrap items-center gap-2">
       {item.category_label && <Badge tone="cyan">{item.category_label}</Badge>}
+      {item.archived && <Badge tone="neutral">Archived</Badge>}
       {item.published_at && <span className="text-xs text-subtle"><time dateTime={item.published_at}>{formatDate(item.published_at)}</time></span>}
     </div>
     <h3 className="m-0 text-base leading-snug md:text-lg">
@@ -106,11 +111,20 @@ export function NewsCard({ item, compact = false }) {
       {!safeUrl(item.original_url) && item.title}
     </h3>
     {!compact && item.summary && <p className="m-0 line-clamp-3 text-sm text-muted">{item.summary}</p>}
+    {tags.length > 0 && <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="Tags">
+      {tags.map((tag) => <li key={tag}>{onTag
+        ? <button type="button" className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-muted hover:text-link focus-visible:text-link" onClick={() => onTag(tag)} aria-label={`Show articles tagged ${tag}`}>#{tag}</button>
+        : <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-muted">#{tag}</span>}</li>)}
+    </ul>}
     <p className="m-0 text-xs text-subtle">
       Source: {safeUrl(item.source_url) ? <OutboundLink href={item.source_url} className="font-semibold text-muted underline-offset-2 hover:underline" icon={false}>{item.source_name}</OutboundLink> : <span className="font-semibold text-muted">{item.source_name}</span>}
       {item.attribution && item.attribution !== item.source_name ? ` · ${item.attribution}` : ''}
+      {item.coverage > 1 ? ` · Reported by ${item.coverage} publishers` : ''}
     </p>
-    {safeUrl(item.original_url) && <OutboundLink href={item.original_url} className="text-sm font-semibold text-link">Read original<span className="sr-only">: {item.title}</span></OutboundLink>}
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {onPreview && <button type="button" className="text-sm font-semibold text-link underline-offset-2 hover:underline" onClick={() => onPreview(item)}>Preview<span className="sr-only">: {item.title}</span></button>}
+      {safeUrl(item.original_url) && <OutboundLink href={item.original_url} className="text-sm font-semibold text-link">Read original<span className="sr-only">: {item.title}</span></OutboundLink>}
+    </div>
   </Card>;
 }
 

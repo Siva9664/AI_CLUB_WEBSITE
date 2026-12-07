@@ -2,12 +2,14 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.services.content import public, site
 from app.services.content.common import not_found
+from app.services.news import images as news_images
 from app.services.news import queries as news
 
 router = APIRouter()
@@ -78,18 +80,58 @@ async def list_news(
     category: str | None = Query(None, max_length=60),
     q: str | None = Query(None, max_length=200),
     source: str | None = Query(None, max_length=60),
+    tag: str | None = Query(None, max_length=40),
+    archived: bool = False,
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(12, ge=1, le=50),
     db: AsyncSession = Depends(get_session),
 ) -> dict:
     _cache(response)
-    return await news.public_list(db, category=category, q=q, source=source, page=page, page_size=page_size)
+    return await news.public_list(db, category=category, q=q, source=source, tag=tag, archived=archived, page=page, page_size=page_size)
 
 
 @router.get("/news/trending")
 async def trending_news(response: Response, db: AsyncSession = Depends(get_session)) -> dict:
     _cache(response)
     return {"items": await news.trending(db, 6)}
+
+
+@router.get("/news/featured")
+async def featured_news(response: Response, db: AsyncSession = Depends(get_session)) -> dict:
+    _cache(response)
+    return {"items": await news.featured(db, 3)}
+
+
+@router.get("/news/tags")
+async def news_tags(response: Response, db: AsyncSession = Depends(get_session)) -> dict:
+    _cache(response)
+    return {"items": await news.tags(db, 20)}
+
+
+@router.get("/news/images/{name}")
+async def news_image(name: str = Path(max_length=60), db: AsyncSession = Depends(get_session)) -> FileResponse:
+    path = news_images.path_for(name)
+    if path is None or not await news.image_visible(db, name):
+        raise not_found("Image")
+    return FileResponse(
+        path,
+        media_type=news_images.media_type(name),
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
+
+
+@router.get("/news/items/{entry_id}")
+async def news_item(response: Response, entry_id: str = Path(max_length=100), db: AsyncSession = Depends(get_session)) -> dict:
+    item = await news.public_get(db, entry_id)
+    if not item:
+        raise not_found("News article")
+    _cache(response)
+    return item
 
 
 @router.get("/news/categories")

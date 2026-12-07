@@ -137,6 +137,12 @@ class Settings(BaseSettings):
     smtp_from: str | None = None
     email_delivery_enabled: bool = False
 
+    # News: published articles older than this many days are archived (never deleted).
+    news_archive_days: Annotated[int, Field(ge=7, le=3650)] = Field(default=90, validation_alias=AliasChoices("NEWS_ARCHIVE_DAYS"))
+    # Secret for /api/v1/internal/cron/news (Vercel Cron sends it as "Authorization: Bearer ..."; CRON_SECRET is
+    # the name Vercel uses). Unset: the endpoint does not exist (404). At least 32 characters.
+    news_cron_secret: str | None = Field(default=None, validation_alias=AliasChoices("NEWS_CRON_SECRET", "CRON_SECRET"))
+
     chat_provider: str = Field(default="faq", validation_alias=AliasChoices("CHAT_PROVIDER"))
     chat_model: str | None = None
     openai_api_key: str | None = None
@@ -187,6 +193,15 @@ class Settings(BaseSettings):
         if any(not origin.startswith(("https://", "http://")) for origin in origins):
             raise ValueError("Each allowed origin must be an explicit HTTP(S) origin")
         return origins
+
+    @field_validator("news_cron_secret", mode="after")
+    @classmethod
+    def strong_cron_secret(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        if len(value) < 32 or is_placeholder_secret(value):
+            raise ValueError("NEWS_CRON_SECRET/CRON_SECRET must be a random value of at least 32 characters (openssl rand -hex 32)")
+        return value
 
     @model_validator(mode="after")
     def production_guardrails(self) -> "Settings":

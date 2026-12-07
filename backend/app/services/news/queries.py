@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from app.core.config import settings
 from app.core.database import Executor, from_json, rows, scalar
 from app.services.content.common import envelope, iso, like, page_params
 from app.services.news import catalog
@@ -17,24 +18,31 @@ CATEGORY_SQL = """COALESCE(n.category, CASE
   WHEN lower(COALESCE(c.payload->>'category', c.type)) ~ 'workshop|training|lab' THEN 'Workshops'
   WHEN lower(COALESCE(c.payload->>'category', c.type)) ~ 'announc|update' THEN 'Announcements'
   ELSE 'Events' END)"""
+# Archived: flagged by the archive job, or (so that reads are right even before the next run, e.g. on Vercel
+# without a scheduler) past its end date or older than NEWS_ARCHIVE_DAYS while automatic archiving is on.
 ARCHIVED_SQL = (
-    "COALESCE(n.archived, FALSE) OR COALESCE(COALESCE(n.auto_archive, FALSE) AND "
-    "COALESCE(NULLIF(n.opportunity->>'endDate', '')::timestamptz, n.expires_at) <= NOW(), FALSE)"
+    "COALESCE(n.archived, FALSE) OR COALESCE(COALESCE(n.auto_archive, FALSE) AND ("
+    "COALESCE(NULLIF(n.opportunity->>'endDate', '')::timestamptz, n.expires_at) <= NOW() "
+    "OR COALESCE(n.published_at, c.published_at, c.created_at) <= NOW() - make_interval(days => :archive_days)), FALSE)"
 )
-PUBLIC_SQL = f"""c.page_key = 'news' AND c.status = 'published'
+VISIBLE_SQL = """c.page_key = 'news' AND c.status = 'published'
   AND (n.content_id IS NULL OR (n.approval = 'approved' AND (n.source_id IS NULL
-       OR (s.enabled = TRUE AND (s.is_custom OR n.source_id = ANY(:approved))))))
-  AND NOT ({ARCHIVED_SQL})"""
+       OR (s.enabled = TRUE AND (s.is_custom OR n.source_id = ANY(:approved))))))"""
+PUBLIC_SQL = f"{VISIBLE_SQL} AND NOT ({ARCHIVED_SQL})"
 SCORE_SQL = """ROUND((COALESCE(n.trending_boost, 0) * 5
   + CASE WHEN COALESCE(n.trending, FALSE) THEN 50 ELSE 0 END
   + CASE WHEN COALESCE(n.featured, (c.payload->>'featured') = 'true', FALSE) THEN 20 ELSE 0 END
+  + 15 * LEAST(5, GREATEST(0, COALESCE(n.coverage, 1) - 1))
   + 100 * exp(-LEAST(50.0, GREATEST(0.0, extract(epoch FROM NOW() - COALESCE(n.published_at, c.published_at, c.created_at)) / 259200.0)))
   )::numeric, 2)"""
 COLUMNS = f"""c.id, c.title, c.excerpt, c.body, c.status, c.payload, c.published_at AS entry_published_at, c.created_at, c.updated_at,
   n.source_id, n.canonical_url, n.approval, n.featured, n.trending, n.trending_boost, n.archived, n.auto_archive, n.expires_at,
   s.name AS db_source_name, s.homepage AS db_homepage, s.attribution AS db_attribution, COALESCE(s.is_custom, FALSE) AS source_custom,
   n.opportunity, n.content_type, n.collected_at, n.published_at AS source_published_at,
+  COALESCE(n.tags, '{{}}') AS tags, n.image_file, n.image_url, COALESCE(n.coverage, 1) AS coverage, n.archived_at,
+  COALESCE(s.show_images, FALSE) AS show_images, ({ARCHIVED_SQL}) AS is_archived,
   {CATEGORY_SQL} AS category_label, {SCORE_SQL} AS trending_score"""
+IMAGE_PATH = "/api/v1/public/news/images/"
 
 
 def public_item(row: dict) -> dict:
@@ -58,6 +66,11 @@ def public_item(row: dict) -> dict:
         "published_at": iso(row.get("source_published_at") or row.get("entry_published_at") or row.get("created_at")),
         "attribution": (source or {}).get("attribution") or catalog.MANUAL_ATTRIBUTION,
         "trending_score": float(row.get("trending_score") or 0),
+        "tags": list(row.get("tags") or []),
+        "image": IMAGE_PATH + row["image_file"] if row.get("image_file") and row.get("show_images") else None,
+        "coverage": int(row.get("coverage") or 1),
+        "featured": bool(row["featured"] if row.get("featured") is not None else (from_json(row.get("payload"), {}) or {}).get("featured")),
+        "archived": bool(row.get("is_archived")),
     }
 
 
@@ -75,6 +88,8 @@ def admin_item(row: dict) -> dict:
             "trending": bool(row.get("trending")),
             "trending_boost": int(row.get("trending_boost") or 0),
             "archived": bool(row.get("archived")),
+            "archived_at": row.get("archived_at"),
+            "image_url": row.get("image_url"),
             "auto_archive": row.get("auto_archive") if row.get("auto_archive") is not None else True,
             "expires_at": row.get("expires_at"),
             "opportunity": from_json(row.get("opportunity"), {}) or {},
@@ -87,15 +102,25 @@ def admin_item(row: dict) -> dict:
     return item
 
 
-def _public_filters(category: str | None, q: str | None, source: str | None) -> tuple[str, dict[str, Any]]:
-    clauses = [PUBLIC_SQL]
-    params: dict[str, Any] = {"approved": catalog.APPROVED_IDS}
+async def category_label(db: Executor, key: str) -> str:
+    """Label for a category key (built-in or administrator-managed); unknown keys are compared as given."""
+    return KEY_TO_LABEL.get(key) or await scalar(db, "SELECT label FROM news_categories WHERE key = :key", {"key": key}) or key
+
+
+async def _public_filters(
+    db: Executor, category: str | None, q: str | None, source: str | None, *, tag: str | None = None, archived: bool = False
+) -> tuple[str, dict[str, Any]]:
+    clauses = [f"{VISIBLE_SQL} AND {'' if archived else 'NOT '}({ARCHIVED_SQL})"]
+    params: dict[str, Any] = {"approved": catalog.APPROVED_IDS, "archive_days": settings.news_archive_days}
     if category:
-        params["category"] = KEY_TO_LABEL.get(category, category)
+        params["category"] = await category_label(db, category)
         clauses.append(f"{CATEGORY_SQL} = :category")
     if q:
         params["q"] = like(q.strip())
-        clauses.append("(c.title ILIKE :q OR c.excerpt ILIKE :q)")
+        clauses.append("(c.title ILIKE :q OR c.excerpt ILIKE :q OR array_to_string(COALESCE(n.tags, '{}'), ' ') ILIKE :q)")
+    if tag:
+        params["tag"] = tag.strip().lower()
+        clauses.append("EXISTS (SELECT 1 FROM unnest(COALESCE(n.tags, '{}')) AS t(tag) WHERE lower(t.tag) = :tag)")
     if source:
         if source == "manual":
             clauses.append("n.source_id IS NULL")
@@ -106,23 +131,34 @@ def _public_filters(category: str | None, q: str | None, source: str | None) -> 
 
 
 async def public_list(
-    db: Executor, *, category: str | None = None, q: str | None = None, source: str | None = None, page: int = 1, page_size: int = 12
+    db: Executor,
+    *,
+    category: str | None = None,
+    q: str | None = None,
+    source: str | None = None,
+    tag: str | None = None,
+    archived: bool = False,
+    page: int = 1,
+    page_size: int = 12,
 ) -> dict:
     page, page_size, offset = page_params(page, page_size)
-    where, params = _public_filters(category, q, source)
+    where, params = await _public_filters(db, category, q, source, tag=tag, archived=archived)
     total = await scalar(db, f"SELECT count(*) {JOINED} WHERE {where}", params)
+    order = (
+        "COALESCE(n.published_at, c.published_at, c.created_at) DESC"
+        if archived
+        else "COALESCE(n.featured, (c.payload->>'featured') = 'true', FALSE) DESC, COALESCE(n.published_at, c.published_at, c.created_at) DESC"
+    )
     found = await rows(
         db,
-        f"""SELECT {COLUMNS} {JOINED} WHERE {where}
-        ORDER BY COALESCE(n.featured, (c.payload->>'featured') = 'true', FALSE) DESC,
-                 COALESCE(n.published_at, c.published_at, c.created_at) DESC, c.id LIMIT :limit OFFSET :offset""",
+        f"SELECT {COLUMNS} {JOINED} WHERE {where} ORDER BY {order}, c.id LIMIT :limit OFFSET :offset",
         {**params, "limit": page_size, "offset": offset},
     )
     return envelope([public_item(row) for row in found], total, page, page_size)
 
 
 async def trending(db: Executor, limit: int = 6) -> list[dict]:
-    where, params = _public_filters(None, None, None)
+    where, params = await _public_filters(db, None, None, None)
     found = await rows(
         db,
         f"""SELECT {COLUMNS} {JOINED} WHERE {where}
@@ -133,10 +169,72 @@ async def trending(db: Executor, limit: int = 6) -> list[dict]:
     return [public_item(row) for row in found]
 
 
+async def featured(db: Executor, limit: int = 3) -> list[dict]:
+    """Articles an administrator marked as featured (newest first); if there are none, the top trending article."""
+    where, params = await _public_filters(db, None, None, None)
+    found = await rows(
+        db,
+        f"""SELECT {COLUMNS} {JOINED} WHERE {where} AND COALESCE(n.featured, (c.payload->>'featured') = 'true', FALSE)
+        ORDER BY COALESCE(n.published_at, c.published_at, c.created_at) DESC, c.id LIMIT :limit""",
+        {**params, "limit": limit},
+    )
+    return [public_item(row) for row in found] or await trending(db, 1)
+
+
+async def public_get(db: Executor, entry_id: str) -> dict | None:
+    """One public article (current or archived) with the other publishers that carried the same story."""
+    where, params = await _public_filters(db, None, None, None)
+    where = where.replace(f"AND NOT ({ARCHIVED_SQL})", "")
+    found = await rows(db, f"SELECT {COLUMNS} {JOINED} WHERE {where} AND c.id = :id", {**params, "id": entry_id})
+    if not found:
+        return None
+    item = public_item(found[0])
+    coverage = await rows(
+        db,
+        "SELECT source_id, url, title, seen_at FROM news_coverage WHERE content_id = :id ORDER BY seen_at LIMIT 10",
+        {"id": entry_id},
+    )
+    item["also_reported_by"] = [
+        {
+            "source_name": (catalog.source(row["source_id"]) or {}).get("name") or await _source_name(db, row["source_id"]),
+            "url": row["url"],
+            "title": row["title"],
+        }
+        for row in coverage
+    ]
+    return item
+
+
+async def _source_name(db: Executor, source_id: str) -> str:
+    return await scalar(db, "SELECT name FROM news_sources WHERE id = :id", {"id": source_id}) or "Another publisher"
+
+
+async def image_visible(db: Executor, name: str) -> bool:
+    """An image is served only while a visible article uses it and its source still permits images."""
+    where, params = await _public_filters(db, None, None, None)
+    where = where.replace(f"AND NOT ({ARCHIVED_SQL})", "")
+    return bool(
+        await scalar(
+            db, f"SELECT 1 {JOINED} WHERE {where} AND n.image_file = :name AND COALESCE(s.show_images, FALSE) LIMIT 1", {**params, "name": name}
+        )
+    )
+
+
 async def categories(db: Executor) -> list[dict]:
-    where, params = _public_filters(None, None, None)
+    where, params = await _public_filters(db, None, None, None)
     found = await rows(db, f"SELECT {CATEGORY_SQL} AS label, count(*) AS count {JOINED} WHERE {where} GROUP BY 1 ORDER BY 2 DESC, 1", params)
     return [{"key": category_key(row["label"]), "label": row["label"], "count": int(row["count"])} for row in found]
+
+
+async def tags(db: Executor, limit: int = 20) -> list[dict]:
+    where, params = await _public_filters(db, None, None, None)
+    found = await rows(
+        db,
+        f"""SELECT t.tag, count(*) AS count {JOINED} CROSS JOIN LATERAL unnest(COALESCE(n.tags, '{{}}')) AS t(tag)
+            WHERE {where} GROUP BY t.tag ORDER BY 2 DESC, 1 LIMIT :limit""",
+        {**params, "limit": limit},
+    )
+    return [{"tag": row["tag"], "count": int(row["count"])} for row in found]
 
 
 async def admin_list(
@@ -150,10 +248,19 @@ async def admin_list(
     trending_only: bool,
     page: int,
     page_size: int,
+    archived: str | None = None,
+    tag: str | None = None,
 ) -> dict:
     page, page_size, offset = page_params(page, page_size, 100)
     clauses = ["c.page_key = 'news'"]
-    params: dict[str, Any] = {}
+    params: dict[str, Any] = {"archive_days": settings.news_archive_days}
+    if archived == "archived":
+        clauses.append(f"({ARCHIVED_SQL})")
+    elif archived == "active":
+        clauses.append(f"NOT ({ARCHIVED_SQL})")
+    if tag:
+        params["tag"] = tag.strip().lower()
+        clauses.append("EXISTS (SELECT 1 FROM unnest(COALESCE(n.tags, '{}')) AS t(tag) WHERE lower(t.tag) = :tag)")
     if approval:
         params["approval"] = approval
         clauses.append("COALESCE(n.approval, 'approved') = :approval")
@@ -161,7 +268,7 @@ async def admin_list(
         params["status"] = status
         clauses.append("c.status = :status")
     if category:
-        params["category"] = KEY_TO_LABEL.get(category, category)
+        params["category"] = await category_label(db, category)
         clauses.append(f"{CATEGORY_SQL} = :category")
     if source:
         if source == "manual":
@@ -185,5 +292,7 @@ async def admin_list(
 
 
 async def admin_get(db: Executor, entry_id: str) -> dict | None:
-    found = await rows(db, f"SELECT {COLUMNS} {JOINED} WHERE c.id = :id AND c.page_key = 'news'", {"id": entry_id})
+    found = await rows(
+        db, f"SELECT {COLUMNS} {JOINED} WHERE c.id = :id AND c.page_key = 'news'", {"id": entry_id, "archive_days": settings.news_archive_days}
+    )
     return admin_item(found[0]) if found else None

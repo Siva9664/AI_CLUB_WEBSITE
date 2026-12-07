@@ -7,7 +7,9 @@
   keep the real hostname, so certificates are still verified) to prevent DNS
   rebinding between check and use;
 * redirects are never followed; non-200 responses are errors;
-* content type must be XML/RSS/Atom, body capped at 1 MiB, total time capped.
+* content type must be XML/RSS/Atom or JSON Feed, body capped at 1 MiB, total time capped;
+* publisher images (``fetch_image``) go through the same pinned, redirect-free path: HTTPS only, JPEG/PNG/WebP
+  only, at most 3 MiB, and are re-encoded by the caller before anything is stored.
 """
 
 import asyncio
@@ -24,7 +26,12 @@ from app.services.news import catalog, feeds
 from app.services.news.categories import safe_news_url
 
 MAX_BYTES = 1024 * 1024
+MAX_IMAGE_BYTES = 3 * 1024 * 1024
 TOTAL_TIMEOUT = 12.0
+IMAGE_TIMEOUT = 8.0
+FEED_ACCEPT = "application/atom+xml,application/rss+xml,application/feed+json,application/xml,text/xml"
+FEED_TYPES = ("xml", "rss", "atom", "json")
+IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp")
 DNS_TIMEOUT = 3.0
 USER_AGENT = "SIETAIClubNews/1.0 (metadata discovery; daily polling)"
 BLOCKED_NETWORKS = [
@@ -103,7 +110,24 @@ async def fetch_source(source: dict, *, resolver: Resolver = system_resolver, tr
         raise FetchError("Source request timeout.") from None
 
 
+async def fetch_image(url: str, *, resolver: Resolver = system_resolver, transport: httpx.AsyncBaseTransport | None = None) -> bytes:
+    """Download one publisher image (HTTPS, public address, no redirects, image types only, size-capped)."""
+    if not safe_news_url(url):
+        raise FetchError("Image address is not a public HTTPS URL.")
+    try:
+        return await asyncio.wait_for(
+            _get(url, resolver, transport, accept=",".join(IMAGE_TYPES), types=IMAGE_TYPES, limit=MAX_IMAGE_BYTES), IMAGE_TIMEOUT
+        )
+    except TimeoutError:
+        raise FetchError("Image request timeout.") from None
+
+
 async def _fetch(url: str, resolver: Resolver, transport: httpx.AsyncBaseTransport | None) -> str:
+    body = await _get(url, resolver, transport, accept=FEED_ACCEPT, types=FEED_TYPES, limit=MAX_BYTES)
+    return body.decode("utf-8", errors="replace")
+
+
+async def _get(url: str, resolver: Resolver, transport: httpx.AsyncBaseTransport | None, *, accept: str, types: tuple[str, ...], limit: int) -> bytes:
     parts = urlsplit(url)
     host = parts.hostname or ""
     try:
@@ -117,7 +141,7 @@ async def _fetch(url: str, resolver: Resolver, transport: httpx.AsyncBaseTranspo
     pinned = urlunsplit((parts.scheme, addresses[0], parts.path, parts.query, ""))
     headers = {
         "Host": host,
-        "Accept": "application/atom+xml,application/rss+xml,application/xml,text/xml",
+        "Accept": accept,
         "User-Agent": USER_AGENT,
         "Accept-Encoding": "identity",
     }
@@ -132,15 +156,13 @@ async def _fetch(url: str, resolver: Resolver, transport: httpx.AsyncBaseTranspo
                     )
                 content_type = response.headers.get("content-type", "")
                 declared = response.headers.get("content-length")
-                if not any(token in content_type.lower() for token in ("xml", "rss", "atom")) or (
-                    declared and declared.isdigit() and int(declared) > MAX_BYTES
-                ):
+                if not any(token in content_type.lower() for token in types) or (declared and declared.isdigit() and int(declared) > limit):
                     raise FetchError("Source content type or length rejected.")
                 body = bytearray()
                 async for chunk in response.aiter_bytes():  # decoded size is what is capped
                     body.extend(chunk)
-                    if len(body) > MAX_BYTES:
+                    if len(body) > limit:
                         raise FetchError("Source body exceeds limit.")
         except httpx.HTTPError as error:
             raise FetchError(f"Source request failed: {type(error).__name__}.") from None
-    return bytes(body).decode("utf-8", errors="replace")
+    return bytes(body)

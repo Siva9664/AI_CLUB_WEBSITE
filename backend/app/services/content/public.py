@@ -6,6 +6,7 @@ statistics are omitted when there is no real data.
 
 from typing import Any
 
+from app.core.config import settings
 from app.core.database import Executor, from_json, one, rows, scalar
 from app.services.content import serializers
 from app.services.content.common import (
@@ -39,7 +40,7 @@ async def extra_flags(db: Executor) -> dict[str, bool]:
         EXISTS (SELECT 1 FROM achievements x WHERE {achievement_public("x")}) AS achievements,
         EXISTS (SELECT 1 FROM gallery_items g LEFT JOIN gallery_albums a ON a.id = g.album_id WHERE {_gallery_where("public")}) AS gallery,
         EXISTS (SELECT 1 {news_queries.JOINED} WHERE {news_queries.PUBLIC_SQL}) AS news""",
-        {"approved": catalog.APPROVED_IDS},
+        {"approved": catalog.APPROVED_IDS, "archive_days": settings.news_archive_days},
     )
     flags = dict(row or {})
     return {key: bool(value) for key, value in flags.items()}

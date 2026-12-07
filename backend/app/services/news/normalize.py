@@ -1,11 +1,13 @@
 """Feed parsing and metadata-only normalisation (port of server/news/normalize.js).
 
-Only title, link, identifiers, dates and source classification are kept, plus a
-short summary: the leading one or two sentences of the feed description,
-trimmed deterministically to a few hundred characters (see ``feeds``). Full
-descriptions, abstracts, article bodies and images are never stored.
+Only title, link, identifiers, dates, source classification, tags and the address of the image the publisher
+attaches to the entry are kept, plus a short summary: the leading one or two sentences of the feed description,
+trimmed deterministically to a few hundred characters (see ``feeds``). Full descriptions, abstracts and article
+bodies are never stored, and article pages are never fetched. RSS 2.0, RSS 1.0 (RDF), Atom and JSON Feed
+(https://jsonfeed.org, the format of many publisher APIs) are understood.
 """
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -17,8 +19,15 @@ from defusedxml.common import DefusedXmlException
 from app.services.content.common import plain_text
 from app.services.news import feeds
 from app.services.news.categories import NEWS_CATEGORIES, news_category, safe_news_url, title_key
+from app.services.news.tags import auto_tags, keyword_category
 
 MAX_FEED_BYTES = 1024 * 1024
+MRSS = "http://search.yahoo.com/mrss/"
+MIN_TITLE_LENGTH = 10
+PROMOTIONAL = re.compile(
+    r"\b(promo codes?|coupons?|discount codes?|deals? of the day|gift cards?|buy now|cashback|sponsored|affiliate)\b", re.IGNORECASE
+)
+NOT_A_PHOTO = re.compile(r"(pixel|tracker|tracking|spacer|1x1|feedburner|\.gif(\?|$)|\.svg(\?|$))", re.IGNORECASE)
 
 
 class FeedError(ValueError):
@@ -57,8 +66,62 @@ def normalize_date(value: str | None) -> datetime | None:
     return parsed.astimezone(UTC)
 
 
+def _namespace(tag: str) -> str:
+    return tag[1:].split("}", 1)[0] if isinstance(tag, str) and tag.startswith("{") else ""
+
+
+def _entry_image(entry, description: str) -> str | None:
+    """The publisher's own image for the entry: Media RSS, an image enclosure, or the first <img> of the summary."""
+    for element in entry.iter():
+        local, namespace = _local(element.tag), _namespace(element.tag)
+        kind = (element.get("type") or "").lower()
+        if namespace == MRSS and local in ("content", "thumbnail") and element.get("url"):
+            if local == "thumbnail" or element.get("medium") == "image" or kind.startswith("image/") or (not kind and not element.get("medium")):
+                return element.get("url")
+        if local == "enclosure" and kind.startswith("image/") and element.get("url"):
+            return element.get("url")
+        if local == "link" and element.get("rel") == "enclosure" and kind.startswith("image/") and element.get("href"):
+            return element.get("href")
+    found = re.search(r"""<img[^>]+src=["']([^"']+)["']""", description or "", re.IGNORECASE)
+    return found.group(1) if found else None
+
+
+def _parse_json_feed(text: str) -> list[dict]:
+    try:
+        document = json.loads(text)
+    except ValueError as error:
+        raise FeedError("Malformed JSON feed.") from error
+    if not isinstance(document, dict) or not str(document.get("version", "")).startswith("https://jsonfeed.org/version/"):
+        raise FeedError("Not a JSON Feed.")
+    entries = document.get("items")
+    if not isinstance(entries, list):
+        raise FeedError("The JSON Feed has no items.")
+    items = []
+    for entry in entries[:100]:
+        if not isinstance(entry, dict):
+            continue
+        description = entry.get("summary") or entry.get("content_text") or entry.get("content_html") or ""
+        tags = entry.get("tags") if isinstance(entry.get("tags"), list) else []
+        items.append(
+            {
+                "title": str(entry.get("title") or ""),
+                "url": str(entry.get("url") or entry.get("external_url") or ""),
+                "external_id": str(entry.get("id") or ""),
+                "published_at": str(entry.get("date_published") or entry.get("date_modified") or ""),
+                "categories": [str(tag) for tag in tags if isinstance(tag, (str, int))],
+                "description": str(description),
+                "image": str(entry.get("image") or entry.get("banner_image") or "") or None,
+            }
+        )
+    return items
+
+
 def parse_feed(xml: str) -> list[dict]:
-    if len(xml.encode("utf-8")) > MAX_FEED_BYTES or re.search(r"<!DOCTYPE|<!ENTITY", xml, re.IGNORECASE):
+    if len(xml.encode("utf-8")) > MAX_FEED_BYTES:
+        raise FeedError("Unsafe or oversized XML.")
+    if xml.lstrip().startswith("{"):
+        return _parse_json_feed(xml)
+    if re.search(r"<!DOCTYPE|<!ENTITY", xml, re.IGNORECASE):
         raise FeedError("Unsafe or oversized XML.")
     try:
         root = ElementTree.fromstring(xml, forbid_dtd=True, forbid_entities=True, forbid_external=True)
@@ -86,6 +149,7 @@ def parse_feed(xml: str) -> list[dict]:
             url = _text(entry, "link")
         published = next((_text(entry, name) for name in ("published", "pubDate", "date", "updated") if _text(entry, name)), "")
         categories = [item.get("term") or "".join(item.itertext()).strip() for item in _children(entry, "category")]
+        description = _text(entry, "description") or _text(entry, "summary") or _text(entry, "subtitle")
         items.append(
             {
                 "title": _text(entry, "title"),
@@ -93,16 +157,38 @@ def parse_feed(xml: str) -> list[dict]:
                 "external_id": _text(entry, "id") or _text(entry, "guid"),
                 "published_at": published,
                 "categories": [value for value in categories if value],
-                "description": _text(entry, "description") or _text(entry, "summary") or _text(entry, "subtitle"),
+                "description": description,
+                "image": _entry_image(entry, description or _text(entry, "content") or _text(entry, "encoded")),
             }
         )
     return items
 
 
-def normalize_article(entry: dict, source: dict, clock: datetime | None = None) -> dict:
-    """Raise ``ValueError`` for anything that is not safe, complete, allowlisted metadata."""
+def feed_image(value: str | None) -> str | None:
+    """A publisher image address worth keeping: public HTTPS, no tracking pixels, icons or SVG."""
+    url = safe_news_url(value)
+    if not url or len(url) > 1000 or NOT_A_PHOTO.search(url):
+        return None
+    return url
+
+
+def normalize_article(
+    entry: dict,
+    source: dict,
+    clock: datetime | None = None,
+    *,
+    rules: list[tuple[str, list[str]]] | None = None,
+    archive_days: int | None = None,
+) -> dict:
+    """Raise ``ValueError`` for anything that is not safe, complete, allowlisted metadata.
+
+    ``rules`` are administrator keyword rules (category label, keywords); ``archive_days`` rejects entries that
+    would be archived at once.
+    """
     now = clock or datetime.now(UTC)
     title = plain_text(entry.get("title"), 220)
+    if title and (len(title) < MIN_TITLE_LENGTH or PROMOTIONAL.search(title)):
+        raise ValueError("Promotional or too-short title.")
     raw_url = str(entry.get("url") or "")
     if source["id"] == "arxiv-research" and raw_url.startswith("http://arxiv.org/abs/"):
         raw_url = "https:" + raw_url[len("http:") :]
@@ -116,6 +202,8 @@ def normalize_article(entry: dict, source: dict, clock: datetime | None = None) 
         raise ValueError("Invalid feed event date.")
     if not title or not canonical or not published or published > now + timedelta(minutes=5):
         raise ValueError("Missing or invalid article metadata.")
+    if archive_days and source.get("feedDateMeaning") != "event-start" and published < now - timedelta(days=archive_days):
+        raise ValueError("Older than the archive window.")
     host = urlsplit(canonical).hostname
     if not custom and host not in (source.get("articleHosts") or []):
         raise ValueError("Article publisher is not allowlisted.")
@@ -133,7 +221,8 @@ def normalize_article(entry: dict, source: dict, clock: datetime | None = None) 
     elif source.get("categoryPolicy") == "fixed":
         category = source["category"]
     else:
-        category = detected if detected in NEWS_CATEGORIES else source["category"]
+        ruled = keyword_category(" ".join([title, *entry.get("categories", []), str(entry.get("description") or "")[:2000]]), rules or [])
+        category = ruled or (detected if detected in NEWS_CATEGORIES else source["category"])
     mode = source.get("summaryMode")
     if mode not in ("research-metadata", "metadata", "feed"):
         raise ValueError("No reviewed summary adapter for source.")
@@ -171,6 +260,8 @@ def normalize_article(entry: dict, source: dict, clock: datetime | None = None) 
         "category": category,
         "content_type": content_type,
         "opportunity": {},
+        "tags": auto_tags(title, excerpt, entry.get("categories", [])),
+        "image_url": feed_image(entry.get("image")),
     }
     if event_start:
         article["opportunity"] = {"startDate": event_start.isoformat(), "verificationStatus": "unverified"}
