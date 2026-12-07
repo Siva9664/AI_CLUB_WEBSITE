@@ -8,14 +8,13 @@ examination queues briefly instead of exhausting memory and CPU.
 
 import asyncio
 import os
-import re
 import secrets
 import string
 from functools import lru_cache
 
 from app.core.security import hash_node_scrypt, verify_node_scrypt
 
-MIN_LENGTH = 12
+MIN_LENGTH = 8
 MAX_LENGTH = 128
 
 
@@ -52,19 +51,13 @@ def _dummy_hash() -> str:
 
 
 def password_problems(password: str, identifiers: list[str] | None = None) -> list[str]:
+    """The only rule is the length: at least MIN_LENGTH characters (``identifiers`` is accepted for callers but not used)."""
+    del identifiers
     problems: list[str] = []
     if len(password) < MIN_LENGTH:
         problems.append(f"Use at least {MIN_LENGTH} characters.")
     if len(password) > MAX_LENGTH:
         problems.append(f"Use at most {MAX_LENGTH} characters.")
-    classes = sum(bool(re.search(pattern, password)) for pattern in (r"[a-z]", r"[A-Z]", r"\d", r"[^A-Za-z0-9]"))
-    if classes < 3:
-        problems.append("Mix at least three of: lowercase, uppercase, digits and symbols.")
-    lowered = password.lower()
-    for identifier in identifiers or []:
-        if identifier and len(identifier) >= 4 and identifier.lower() in lowered:
-            problems.append("Do not include your name, email or member ID.")
-            break
     return problems
 
 

@@ -20,6 +20,8 @@ Operations and hosting (added on 2026-12-07):
   (`scripts/dev/e2e.sh --dist`, also in CI).
 - Environment templates list only what must be filled in, including an empty Google Sheets link line.
 - Historical reports moved to `docs/reports/`.
+- Password rule simplified at the owner's request: at least 8 characters (at most 128) for every account; the
+  character-mix and "no name, email or member ID" rules are removed. Passwords are still hashed with scrypt.
 - Load test `--via-nginx`: 500 students from one IP address fail on the per-IP Nginx limits (about 4 % refused,
   0 lost answers, 0 duplicates); limits unchanged pending the owner's decision. Evidence:
   [FULL_REPOSITORY_VERIFICATION_REPORT.md](../FULL_REPOSITORY_VERIFICATION_REPORT.md).

@@ -71,3 +71,13 @@ async def test_password_hashing_concurrency_is_bounded(monkeypatch):
     monkeypatch.setattr(passwords, "verify_node_scrypt", slow_verify)
     await asyncio.gather(*(passwords.verify_password("x", "scrypt:stored") for _ in range(10)))
     assert peak == 2
+
+
+def test_the_password_rule_is_only_a_minimum_of_eight_characters():
+    from app.core.passwords import password_problems, temporary_password
+
+    assert password_problems("abcdefg") == ["Use at least 8 characters."]
+    for accepted in ("abcdefgh", "12345678", "ROOT-1-pass"):
+        assert password_problems(accepted, ["ROOT-1", "Club Root"]) == []
+    assert password_problems("x" * 129) == ["Use at most 128 characters."]
+    assert password_problems(temporary_password()) == []
