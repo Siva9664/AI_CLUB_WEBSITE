@@ -19,7 +19,6 @@ import http.server
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,7 +35,6 @@ sys.path.insert(0, str(ROOT / "tests/load"))
 sys.path.insert(0, str(ROOT / "backend"))
 import exam_load as harness  # noqa: E402
 
-NGINX_IMAGE = "nginx:1.24"
 results: list[tuple[str, bool, str]] = []
 
 
@@ -63,40 +61,7 @@ class Echo(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def render_nginx(directory: Path, listen: int, upstream: int) -> None:
-    source = ROOT / "deploy/nginx"
-    (directory / "conf.d").mkdir(parents=True)
-    (directory / "snippets").mkdir()
-    for name in ("ai-club-common.conf", "ai-club-proxy.conf", "ai-club-headers-repeat.conf"):
-        shutil.copy(source / name, directory / "snippets" / name)
-    ratelimit = (source / "ai-club-ratelimit.conf").read_text().replace("server 127.0.0.1:8000;", f"server 127.0.0.1:{upstream};")
-    (directory / "conf.d/ai-club-ratelimit.conf").write_text(ratelimit)
-    site = (source / "ai-club-http.conf.template").read_text().replace("__DOMAIN__", "_")
-    site = re.sub(r"listen (\[::\]:)?80 default_server;", lambda m: f"listen {m.group(1) or ''}{listen} default_server;", site)
-    (directory / "conf.d/ai-club.conf").write_text(site)
-
-
-def start_nginx(directory: Path, name: str) -> None:
-    subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)  # noqa: S603, S607
-    subprocess.run(  # noqa: S603
-        [  # noqa: S607
-            "docker",
-            "run",
-            "-d",
-            "--rm",
-            "--name",
-            name,
-            "--network",
-            "host",
-            "-v",
-            f"{directory}/conf.d:/etc/nginx/conf.d:ro",
-            "-v",
-            f"{directory}/snippets:/etc/nginx/snippets:ro",
-            NGINX_IMAGE,
-        ],
-        check=True,
-        capture_output=True,
-    )
+render_nginx, start_nginx = harness.render_nginx, harness.start_nginx
 
 
 def wait_http(url: str, seconds: int = 60) -> None:

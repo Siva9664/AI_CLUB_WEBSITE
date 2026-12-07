@@ -23,6 +23,7 @@ import asyncio
 import json
 import os
 import random
+import re
 import secrets
 import shutil
 import signal
@@ -41,6 +42,8 @@ import psycopg
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "backend"
 ORIGIN = "http://127.0.0.1:5174"
+NGINX_IMAGE = "nginx:1.24"  # the Nginx version of Ubuntu 24.04
+CLIENT_STAMPS = True  # stamp X-Request-Start in the client when there is no Nginx in front (--via-nginx turns it off)
 PASSWORD = "Load-Test-" + secrets.token_urlsafe(9)
 
 
@@ -118,9 +121,10 @@ class Session:
         self.csrf = response.json()["csrfToken"]
 
     def send(self, method: str, url: str, **kwargs):
-        # Production has Nginx in front, which stamps the arrival time (X-Request-Start). The load test talks
-        # to uvicorn directly, so the client stamps the moment it sends (same machine: arrival = send).
-        headers = {"X-CSRF-Token": self.csrf, "X-Request-Start": f"t={time.time():.3f}", **kwargs.pop("headers", {})}
+        # Production has Nginx in front, which stamps the arrival time (X-Request-Start). Without --via-nginx
+        # the load test talks to uvicorn directly, so the client stamps the moment it sends (same machine).
+        stamp = {"X-Request-Start": f"t={time.time():.3f}"} if CLIENT_STAMPS else {}
+        headers = {"X-CSRF-Token": self.csrf, **stamp, **kwargs.pop("headers", {})}
         return self.http.request(method, url, headers=headers, **kwargs)
 
     async def close(self) -> None:
@@ -265,6 +269,51 @@ async def refresh_code(admin: Session, assessment_id: str, code_box: dict, stop:
             await asyncio.wait_for(stop.wait(), 2)
         except TimeoutError:
             pass
+
+
+def render_nginx(directory: Path, listen: int, upstream: int) -> None:
+    """The production Nginx files from deploy/nginx, rendered as scripts/setup.sh renders the HTTP site, with the
+    listen port and the API upstream port changed."""
+    source = ROOT / "deploy/nginx"
+    (directory / "conf.d").mkdir(parents=True)
+    (directory / "snippets").mkdir()
+    for name in ("ai-club-common.conf", "ai-club-proxy.conf", "ai-club-headers-repeat.conf"):
+        shutil.copy(source / name, directory / "snippets" / name)
+    ratelimit = (source / "ai-club-ratelimit.conf").read_text().replace("server 127.0.0.1:8000;", f"server 127.0.0.1:{upstream};")
+    (directory / "conf.d/ai-club-ratelimit.conf").write_text(ratelimit)
+    site = (source / "ai-club-http.conf.template").read_text().replace("__DOMAIN__", "_")
+    site = re.sub(r"listen (\[::\]:)?80 default_server;", lambda m: f"listen {m.group(1) or ''}{listen} default_server;", site)
+    (directory / "conf.d/ai-club.conf").write_text(site)
+
+
+def start_nginx(directory: Path, name: str, cpus: set[int] | None = None) -> None:
+    """Nginx in Docker with host networking (optionally pinned to the server CPUs)."""
+    subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)  # noqa: S603, S607
+    pin = ["--cpuset-cpus", ",".join(map(str, sorted(cpus)))] if cpus else []
+    subprocess.run(  # noqa: S603
+        [  # noqa: S607
+            "docker",
+            "run",
+            "-d",
+            "--rm",
+            "--name",
+            name,
+            "--network",
+            "host",
+            *pin,
+            "-v",
+            f"{directory}/conf.d:/etc/nginx/conf.d:ro",
+            "-v",
+            f"{directory}/snippets:/etc/nginx/snippets:ro",
+            NGINX_IMAGE,
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
+def stop_nginx(name: str) -> None:
+    subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)  # noqa: S603, S607
 
 
 def csv_questions(count: int) -> bytes:
@@ -454,9 +503,15 @@ def write_summary(out: Path, results: dict) -> None:
         "",
         f"Host: {results['host']['cpus']} CPUs, {results['host']['mem_gb']} GB RAM (load generator and server on the same machine).",
         f"Server: uvicorn, {results['workers']} workers, PostgreSQL {results['postgres']} (isolated test cluster)"
-        + (f"; API and database pinned to {len(results['server_cpus'])} CPUs {results['server_cpus']}." if results.get("server_cpus") else "."),
+        + (
+            f"; API, database and Nginx pinned to {len(results['server_cpus'])} CPUs {results['server_cpus']}." if results.get("server_cpus") else "."
+        ),
+        (
+            f"Traffic passes through the production Nginx configuration ({NGINX_IMAGE}, rate limits and arrival stamp included)."
+            if results.get("via_nginx")
+            else "Direct to uvicorn (no Nginx); requests carry an Nginx-style arrival stamp set by the client."
+        ),
         "Clients retry 503/429 like the exam page (Retry-After or 1, 2, 4 s, five attempts); "
-        "requests carry an Nginx-style arrival stamp (X-Request-Start, trusted as in production); "
         "a student whose access code expired while the request waited re-enters the current code once "
         "(counted in client retries as start_code_reentry); a request counts as an error only if it still fails.",
         f"Session: login, double start, load attempt, {results['questions']} autosaves, submit twice (idempotent).",
@@ -491,7 +546,11 @@ async def main() -> int:
         default="",
         help="emulate a smaller server: run the API and new PostgreSQL backends only on these CPUs, e.g. 0,1",
     )
+    parser.add_argument("--via-nginx", action="store_true", help="send all traffic through the production Nginx config (Docker)")
     args = parser.parse_args()
+    global CLIENT_STAMPS
+    CLIENT_STAMPS = not args.via_nginx
+    nginx_name = f"aiclub-load-nginx-{os.getpid()}"
     server_cpus = {int(cpu) for cpu in args.server_cpus.split(",") if cpu.strip()}
     stages = [int(s) for s in args.stages.split(",")]
 
@@ -545,6 +604,10 @@ async def main() -> int:
                 str(port),
                 "--workers",
                 str(args.workers),
+                # As in deploy/systemd/ai-club-api.service: client addresses come from Nginx.
+                "--proxy-headers",
+                "--forwarded-allow-ips",
+                "127.0.0.1",
                 "--no-access-log",
                 "--log-level",
                 "warning",
@@ -565,6 +628,20 @@ async def main() -> int:
             await asyncio.sleep(0.5)
         else:
             raise SystemExit("API did not become ready; see server.log")
+        if args.via_nginx:
+            nginx_port = free_port()
+            render_nginx(out / "nginx", nginx_port, port)
+            start_nginx(out / "nginx", nginx_name, server_cpus or None)
+            base = f"http://127.0.0.1:{nginx_port}"
+            for _ in range(60):
+                try:
+                    if httpx.get(base + "/api/v1/health/ready", timeout=2).status_code == 200:
+                        break
+                except httpx.HTTPError:
+                    pass
+                await asyncio.sleep(0.5)
+            else:
+                raise SystemExit("Nginx did not become ready")
         uvicorn_pid = server.pid  # session leader: the sampler measures every process in its session
         admin = Session(base)
         await admin.prepare()
@@ -573,6 +650,7 @@ async def main() -> int:
             "started_at": datetime.now().isoformat(timespec="seconds"),
             "workers": args.workers,
             "server_cpus": sorted(server_cpus) or None,
+            "via_nginx": args.via_nginx,
             "questions": args.questions,
             "postgres": postgres_version,
             "host": {"cpus": os.cpu_count(), "mem_gb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)},
@@ -609,6 +687,9 @@ async def main() -> int:
         print(f"results: {out}")
         return 0
     finally:
+        if args.via_nginx:
+            subprocess.run(["docker", "logs", nginx_name], stdout=open(out / "nginx.log", "w"), stderr=subprocess.STDOUT, check=False)  # noqa: S603, S607, SIM115
+            stop_nginx(nginx_name)
         if server is not None:
             os.killpg(server.pid, signal.SIGTERM)
             server.wait(timeout=30)
