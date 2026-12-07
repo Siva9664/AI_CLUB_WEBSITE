@@ -36,8 +36,10 @@ Invoke-Entry {
     } elseif (Test-ServiceRunning 'web') {
         & $check 'Website (Vite dev)' (Test-Http "http://127.0.0.1:$(Get-WebPort)/")
     }
-    if ((Get-EnvValue 'DATABASE_URL') -and (Find-Tool psql)) {
-        $conn = ConvertFrom-DatabaseUrl (Get-EnvValue 'DATABASE_URL')
+    $dbUrl = Get-EnvValue 'ONLINE_DATABASE_URL'
+    if (-not $dbUrl) { $dbUrl = Get-EnvValue 'DATABASE_URL' }  # same choice as the API
+    if ($dbUrl -and (Find-Tool psql)) {
+        $conn = ConvertFrom-DatabaseUrl $dbUrl
         $dbOk = $true
         try { [void](Invoke-PgSql -Conn $conn -Sql 'SELECT 1;') } catch { $dbOk = $false }
         & $check 'Database query' $dbOk

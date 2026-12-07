@@ -132,7 +132,8 @@ Invoke-Entry {
 
         # ---- primary restore
         if (-not $IUnderstandThisReplacesData) { throw 'Refusing: add -IUnderstandThisReplacesData to replace the application database' }
-        $dbUrl = Get-EnvValue 'DATABASE_URL'
+        $dbUrl = Get-EnvValue 'ONLINE_DATABASE_URL'
+        if (-not $dbUrl) { $dbUrl = Get-EnvValue 'DATABASE_URL' }  # same choice as the API
         if (-not $dbUrl) { throw 'DATABASE_URL is not configured' }
         $conn = ConvertFrom-DatabaseUrl $dbUrl
         if (-not (Confirm-Action "Replace database '$($conn.Database)' and media with $src?")) { throw 'Aborted' }

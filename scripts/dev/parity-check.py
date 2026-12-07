@@ -65,6 +65,7 @@ def fastapi_routes() -> set[tuple[str, str]]:
     import os
 
     os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://parity:unused@127.0.0.1:9/parity_check")
+    os.environ["ONLINE_DATABASE_URL"] = ""
     os.environ.setdefault("SESSION_SECRET", "parity-check-placeholder-not-a-secret-0123456789")
     from app.main import app
 

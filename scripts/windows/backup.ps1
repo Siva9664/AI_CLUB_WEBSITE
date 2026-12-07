@@ -27,7 +27,8 @@ Invoke-Entry {
     Import-AppEnv
     Assert-Tool pg_dump pg_restore psql
     if (-not $NoMedia) { Add-Type -AssemblyName System.IO.Compression.FileSystem }
-    $dbUrl = Get-EnvValue 'DATABASE_URL'
+    $dbUrl = Get-EnvValue 'ONLINE_DATABASE_URL'
+    if (-not $dbUrl) { $dbUrl = Get-EnvValue 'DATABASE_URL' }  # same choice as the API
     if (-not $dbUrl) { throw 'DATABASE_URL is not configured' }
     $conn = ConvertFrom-DatabaseUrl $dbUrl
     $recipient = Get-EnvValue 'BACKUP_GPG_RECIPIENT_FILE'

@@ -161,6 +161,7 @@ def part_b(work: Path) -> None:
     env = {
         **os.environ,
         "DATABASE_URL": db_url,
+        "ONLINE_DATABASE_URL": "",
         "ALEMBIC_DATABASE_URL": db_url,
         "APP_ENV": "development",
         "SESSION_SECRET": os.urandom(32).hex(),

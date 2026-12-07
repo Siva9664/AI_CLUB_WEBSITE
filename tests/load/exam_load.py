@@ -570,6 +570,7 @@ async def main() -> int:
         env = {
             **os.environ,
             "DATABASE_URL": db_url,
+            "ONLINE_DATABASE_URL": "",
             "ALEMBIC_DATABASE_URL": db_url,
             "APP_ENV": "development",
             "SESSION_SECRET": secrets.token_urlsafe(48),

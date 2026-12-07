@@ -3,7 +3,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -21,6 +21,25 @@ def _is_private_host(origin: str) -> bool:
     except ValueError:
         return False
     return address.is_private or address.is_loopback or address.is_link_local
+
+
+def normalise_database_url(value: str) -> str:
+    """A PostgreSQL URL for SQLAlchemy's psycopg driver. Accepts the forms hosted providers hand out
+    (postgres://, postgresql://) and asks for TLS (sslmode=require) on any host that is not local or private."""
+    value = value.strip()
+    for prefix in ("postgres://", "postgresql://"):
+        if value.startswith(prefix):
+            value = "postgresql+psycopg://" + value[len(prefix) :]
+    if not value.startswith("postgresql+psycopg://"):
+        raise ValueError("DATABASE_URL must use PostgreSQL with the psycopg driver")
+    parts = urlsplit(value)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    host = parts.hostname or ""
+    # Single-label names (a Docker service such as "db") are local too.
+    if "." in host and "sslmode" not in query and not _is_private_host(f"http://{host}"):
+        query["sslmode"] = "require"
+        value = urlunsplit(parts._replace(query=urlencode(query)))
+    return value
 
 
 PLACEHOLDER_MARKERS = (
@@ -62,7 +81,16 @@ class Settings(BaseSettings):
         Field(pattern=r"^(development|test|staging|production)$", validation_alias=AliasChoices("APP_ENV", "NODE_ENV")),
     ] = "development"
     api_v1_prefix: str = "/api/v1"
-    database_url: str
+    # DATABASE_URL (POSTGRES_URL is what Vercel's and Neon's integrations set). ONLINE_DATABASE_URL, when set,
+    # takes precedence: a hosted PostgreSQL (Neon, Supabase, Vercel Postgres, ...) is used if available and the
+    # local DATABASE_URL otherwise.
+    database_url: str = Field(default="", validation_alias=AliasChoices("DATABASE_URL", "POSTGRES_URL"))
+    online_database_url: str | None = Field(default=None, validation_alias=AliasChoices("ONLINE_DATABASE_URL"))
+    # Serverless hosting (Vercel sets VERCEL=1): no connection pool is kept between invocations.
+    serverless: bool = Field(default=False, validation_alias=AliasChoices("SERVERLESS", "VERCEL"))
+    # Prepared statements and the startup time-zone option do not survive transaction-pooling proxies
+    # (PgBouncer, Supavisor, Neon "-pooler" hosts). Detected from the URL unless set explicitly.
+    db_prepared_statements: bool | None = Field(default=None, validation_alias=AliasChoices("DB_PREPARED_STATEMENTS"))
     session_secret: Annotated[
         str,
         Field(min_length=32, validation_alias=AliasChoices("SESSION_SECRET", "SECRET_KEY")),
@@ -116,15 +144,20 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     local_llm_url: str | None = None
 
-    @field_validator("database_url")
+    @field_validator("database_url", "online_database_url")
     @classmethod
-    def require_postgresql(cls, value: str) -> str:
-        value = value.strip()
-        if value.startswith("postgresql://"):
-            value = value.replace("postgresql://", "postgresql+psycopg://", 1)
-        if not value.startswith("postgresql+psycopg://"):
-            raise ValueError("DATABASE_URL must use PostgreSQL with the psycopg driver")
-        return value
+    def require_postgresql(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None if value is None else ""
+        return normalise_database_url(value)
+
+    @model_validator(mode="after")
+    def choose_database(self) -> "Settings":
+        if self.online_database_url:
+            self.database_url = self.online_database_url
+        if not self.database_url:
+            raise ValueError("DATABASE_URL (or ONLINE_DATABASE_URL for a hosted PostgreSQL) must be set")
+        return self
 
     @field_validator("frontend_dist", mode="before")
     @classmethod
@@ -172,6 +205,19 @@ class Settings(BaseSettings):
     @property
     def secure_cookies(self) -> bool:
         return self.app_env in {"staging", "production"} and not self.allow_insecure_http
+
+    @property
+    def using_online_database(self) -> bool:
+        return bool(self.online_database_url)
+
+    @property
+    def database_behind_pooler(self) -> bool:
+        parts = urlsplit(self.database_url)
+        return "-pooler" in (parts.hostname or "") or "pooler." in (parts.hostname or "") or parts.port == 6543
+
+    @property
+    def use_prepared_statements(self) -> bool:
+        return self.db_prepared_statements if self.db_prepared_statements is not None else not self.database_behind_pooler
 
     @property
     def sync_database_url(self) -> str:

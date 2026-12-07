@@ -86,6 +86,9 @@ load_app_env() {
   else
     load_env_file "${REPO_ROOT}/.env.development"
   fi
+  # Same choice as the API (app/core/config.py): a hosted ONLINE_DATABASE_URL, when set, is the database that
+  # backup, restore, health and deploy act on.
+  if [[ -n "${ONLINE_DATABASE_URL:-}" ]]; then export DATABASE_URL="${ONLINE_DATABASE_URL}"; fi
 }
 
 # libpq-compatible URL (strip SQLAlchemy driver suffix).

@@ -48,7 +48,7 @@ trap teardown EXIT
 
 psql "${TEST_DATABASE_ADMIN_URL}" -XAtqc "CREATE DATABASE ${db}"
 SESSION_SECRET="$(openssl rand -hex 32)"
-export DATABASE_URL="${url}" ALEMBIC_DATABASE_URL="${url}" APP_ENV=development ENV_FILE="${work}/none.env" \
+export ONLINE_DATABASE_URL="" DATABASE_URL="${url}" ALEMBIC_DATABASE_URL="${url}" APP_ENV=development ENV_FILE="${work}/none.env" \
        SESSION_SECRET ALLOWED_ORIGINS="http://127.0.0.1:${web_port}" \
        STORAGE_ROOT="${work}/storage" RUN_JOBS=false \
        BACKUP_DIRECTORY="${work}/backups" BACKUP_ENCRYPTION=optional RESTORE_ADMIN_URL="${TEST_DATABASE_ADMIN_URL}"

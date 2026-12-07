@@ -67,3 +67,82 @@ def test_env_example_secret_is_rejected_in_production():
 
     line = next(line for line in (REPO_ROOT / ".env.example").read_text().splitlines() if line.startswith("SESSION_SECRET="))
     assert is_placeholder_secret(line.split("=", 1)[1])
+
+
+# Hosted ("online") PostgreSQL and serverless hosting.
+LOCAL = "postgresql://user:pw@127.0.0.1:5432/db"
+
+
+def hosted(**overrides):
+    return build(allowed_origins="https://aiclub.example.org", **overrides)
+
+
+def test_online_database_url_is_used_when_available():
+    settings = hosted(database_url=LOCAL, online_database_url="postgres://u:p@ep-cool-1.eu-central-1.aws.neon.tech/club")
+    assert settings.database_url == "postgresql+psycopg://u:p@ep-cool-1.eu-central-1.aws.neon.tech/club?sslmode=require"
+    assert settings.using_online_database is True
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_local_database_is_used_without_an_online_one(value):
+    settings = hosted(database_url=LOCAL, online_database_url=value)
+    assert settings.database_url == "postgresql+psycopg://user:pw@127.0.0.1:5432/db"
+    assert settings.using_online_database is False
+
+
+def test_postgres_url_from_hosting_integrations_is_accepted():
+    settings = Settings(
+        _env_file=None,
+        POSTGRES_URL="postgresql://u:p@db.example.supabase.co:5432/postgres?sslmode=verify-full",
+        session_secret=BASE["session_secret"],
+        app_env="development",
+    )
+    assert settings.database_url == "postgresql+psycopg://u:p@db.example.supabase.co:5432/postgres?sslmode=verify-full"
+
+
+def test_a_database_url_is_required():
+    with pytest.raises(ValidationError, match="DATABASE_URL"):
+        Settings(_env_file=None, session_secret=BASE["session_secret"], app_env="development", database_url="")
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "192.168.1.5", "db"])
+def test_tls_is_not_forced_on_local_hosts(host):
+    assert "sslmode" not in hosted(database_url=f"postgresql://u:p@{host}:5432/club").database_url
+
+
+def test_non_postgres_urls_are_rejected():
+    with pytest.raises(ValidationError, match="PostgreSQL"):
+        hosted(online_database_url="mysql://u:p@db.example.com/club")
+
+
+@pytest.mark.parametrize(
+    ("url", "explicit", "prepared"),
+    [
+        ("postgresql://u:p@ep-cool-1-pooler.eu-central-1.aws.neon.tech/club", None, False),
+        ("postgresql://u:p@aws-0-ap-south-1.pooler.supabase.com:6543/postgres", None, False),
+        ("postgresql://u:p@ep-cool-1.eu-central-1.aws.neon.tech/club", None, True),
+        ("postgresql://u:p@ep-cool-1-pooler.eu-central-1.aws.neon.tech/club", True, True),
+    ],
+)
+def test_prepared_statements_are_off_behind_a_transaction_pooler(url, explicit, prepared):
+    assert hosted(online_database_url=url, db_prepared_statements=explicit).use_prepared_statements is prepared
+
+
+def test_engine_options_for_serverless_and_pooled_connections():
+    from sqlalchemy.pool import NullPool
+
+    from app.core.database import engine_options
+
+    config = hosted()
+    server = engine_options(config)
+    assert server["pool_size"] == config.db_pool_size and server["connect_args"] == {"options": "-c timezone=UTC"}
+    serverless = engine_options(hosted(serverless=True, online_database_url="postgresql://u:p@ep-1-pooler.x.neon.tech/club"))
+    assert serverless["poolclass"] is NullPool and "pool_size" not in serverless
+    assert serverless["connect_args"] == {"prepare_threshold": None}
+
+
+def test_the_test_suite_never_uses_an_online_database():
+    from app.core.config import settings
+
+    assert settings.using_online_database is False
+    assert "/aiclub_pytest_" in settings.database_url

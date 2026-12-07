@@ -10,19 +10,35 @@ from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 
-engine: AsyncEngine = create_async_engine(
-    settings.database_url,
-    pool_pre_ping=True,
-    pool_size=settings.db_pool_size,
-    max_overflow=settings.db_max_overflow,
-    pool_timeout=settings.db_pool_timeout_seconds,
-    pool_recycle=settings.db_pool_recycle_seconds,
-    pool_use_lifo=True,
-    connect_args={"options": "-c timezone=UTC"},
-)
+
+def engine_options(config: Settings) -> dict[str, Any]:
+    """Connection settings for the server type: a long-lived pool on a normal server, no pool on serverless
+    hosting (Vercel), and no prepared statements or startup options behind a transaction-pooling proxy."""
+    connect_args: dict[str, Any] = {}
+    if config.use_prepared_statements:
+        connect_args["options"] = "-c timezone=UTC"
+    else:
+        # Poolers reject or lose per-connection settings; hosted PostgreSQL defaults to UTC.
+        connect_args["prepare_threshold"] = None
+    options: dict[str, Any] = {"pool_pre_ping": True, "connect_args": connect_args}
+    if config.serverless:
+        options["poolclass"] = NullPool
+    else:
+        options.update(
+            pool_size=config.db_pool_size,
+            max_overflow=config.db_max_overflow,
+            pool_timeout=config.db_pool_timeout_seconds,
+            pool_recycle=config.db_pool_recycle_seconds,
+            pool_use_lifo=True,
+        )
+    return options
+
+
+engine: AsyncEngine = create_async_engine(settings.database_url, **engine_options(settings))
 SessionFactory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
 

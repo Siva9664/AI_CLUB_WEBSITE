@@ -39,6 +39,9 @@ if DB_NAME == PRIMARY_DB or ":5433/" in TEST_URL:
     raise RuntimeError("Refusing to run tests against the primary application database.")
 
 os.environ["DATABASE_URL"] = TEST_URL
+# An ONLINE_DATABASE_URL (from the shell or .env.development) would otherwise take precedence: tests must
+# never reach a hosted database.
+os.environ["ONLINE_DATABASE_URL"] = ""
 os.environ["APP_ENV"] = "test"
 os.environ.setdefault("SESSION_SECRET", secrets.token_urlsafe(48))
 os.environ["ALLOWED_ORIGINS"] = "http://testserver,http://127.0.0.1:5174"
