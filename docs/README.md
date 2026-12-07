@@ -18,6 +18,7 @@ Current, maintained documents:
 - [CHANGELOG.md](CHANGELOG.md)
 
 The other files in this directory are reference material (database schema, assessment design, roles,
-question banks, news). [reports/](reports/) holds the historical reports and evidence from earlier
-development phases. They describe the codebase as it was when they were written (Express-only, earlier
-schema) and are **not** current evidence.
+question banks, news). Current verification is in the reports at the repository root
+([ACCEPTANCE_REPORT.md](../ACCEPTANCE_REPORT.md), [FULL_REPOSITORY_VERIFICATION_REPORT.md](../FULL_REPOSITORY_VERIFICATION_REPORT.md),
+[NEWS_ARCHITECTURE_REPORT.md](../NEWS_ARCHITECTURE_REPORT.md)); their screenshots are under [evidence/](evidence/).
+The earlier phase reports were removed on 2026-12-07; they remain in the git history.

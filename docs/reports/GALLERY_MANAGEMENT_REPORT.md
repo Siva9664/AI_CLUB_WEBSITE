@@ -1,5 +1,0 @@
-# Gallery management report
-
-**Status: BLOCKED for complete gallery acceptance.** `/admin/gallery` supports PostgreSQL-backed image records, category creation, upload, preview, bulk upload, search, status filtering, pagination, publish/hide and deletion checks. The public Gallery and student Gallery use database records; anonymous file access is limited to public CMS images. The request's confirmed stock/editorial photographs and static gallery fixtures were removed.
-
-Current `gallery_categories` rows are simple name/slug/description categories used as basic albums. The model/UI does not implement album cover, event date, visibility (`PUBLIC`/`STUDENTS_ONLY`/`BOTH`/`PRIVATE`), scheduled publication, archive/restore, drag ordering, featured media, responsive derivatives, video thumbnails or duplicate detection. Student Gallery currently shows public gallery records only. No browser acceptance or genuine-media count was available. See [inventory](/home/techpark-9/AI_CLUB_WEBSITE/ADMIN_MODULE_INVENTORY.md).

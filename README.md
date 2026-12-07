@@ -19,7 +19,7 @@ Scheduler worker (python -m app.workers.run): email queue, news at 06:00 IST, cl
 | `scripts/` | the management scripts (setup, start, stop, restart, status, logs, test, build, health, deploy, backup, restore, rollback, clean) — see [docs/SCRIPTS.md](docs/SCRIPTS.md); Windows equivalents in `scripts/windows/` ([docs/WINDOWS_DEPLOYMENT.md](docs/WINDOWS_DEPLOYMENT.md)) |
 | `deploy/` | systemd units and Nginx configuration for Ubuntu 24.04 |
 | `frontend/vercel.json`, `backend/pyproject.toml` (`[tool.vercel]`) | Vercel configuration when frontend and backend are hosted as separate projects ([docs/deployment/VERCEL.md](docs/deployment/VERCEL.md)) |
-| `docs/` | guides and references ([docs/README.md](docs/README.md)); `docs/deployment/` hosting guides; `docs/reports/` historical reports and evidence |
+| `docs/` | guides and references ([docs/README.md](docs/README.md)); `docs/deployment/` hosting guides; `docs/evidence/` screenshots behind the root reports |
 | `tests/load/` | the 500-student load test harness |
 | `.github/workflows/ci.yml` | CI: frontend, backend (including the API parity gate) and shell-script jobs. It never deploys. |
 

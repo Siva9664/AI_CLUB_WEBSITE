@@ -1,7 +1,0 @@
-# Database integration report
-
-> **Current checkout addendum (2026-12-04):** The native PostgreSQL 16 cluster on port 5433 is stopped and no FastAPI database connection was tested. The latest `npm test` attempt could not start because loopback binding was denied (`listen EPERM`). The previous 83/83 disposable-database result is historical, not current acceptance evidence. FastAPI account/auth/public-read code now exists, but it has not been run against PostgreSQL. Branch migration `014_activity_status.sql` conflicts with cached `origin/main` migration `014_unify_roll_number.sql`; compare schemas and checksums on a restored copy before migration work.
-
-The active source of truth in the Express application is PostgreSQL via `pg`; current audit-branch SQL migration files are numbered 001–014. Historical isolated runs applied those migrations to a disposable PGlite-compatible in-memory database and reported 83/83. Added audit-branch migrations include `013_admin_login_audit.sql` (`users.last_login_at`) and `014_activity_status.sql` (`activity_logs.status`).
-
-**Native PostgreSQL acceptance is NOT TESTED.** This environment did not provide a running native PostgreSQL instance or production/staging `DATABASE_URL`. No persistent or production database was connected, migrated, cleaned, or seeded. A FastAPI/SQLAlchemy/Alembic/uv candidate now exists but has no verified baseline or database tests. See [inventory](ADMIN_MODULE_INVENTORY.md).
