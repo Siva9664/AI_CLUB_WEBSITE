@@ -21,5 +21,19 @@ if (eager3d) {
   console.error('3D libraries are loaded on every page (index.html):', eager3d.join(', '));
   process.exit(1);
 }
+// Vendor chunks may import only the runtime and other vendor chunks. A vendor chunk that imports an application
+// or page chunk forms a cycle with the lazy chunk that loads it, and can call a module before it is initialised
+// (this blanked the home page once: vendor-r3f imported use-sync-external-store from the NeuralScene chunk).
+const backEdges = readdirSync(assets)
+  .filter((file) => file.startsWith('vendor-') && file.endsWith('.js'))
+  .flatMap((file) => [...readFileSync(path.join(assets, file), 'utf8').matchAll(/from\s*["']\.\/([^"']+\.js)["']|import\(\s*["']\.\/([^"']+\.js)["']\s*\)/g)]
+    .map((match) => match[1] || match[2])
+    .filter((target) => !target.startsWith('vendor-') && !target.startsWith('rolldown-runtime-'))
+    .map((target) => `${file} -> ${target}`));
+if (backEdges.length) {
+  console.error('Vendor chunks import application chunks (add the shared dependency to a vendor group):', backEdges.join(', '));
+  process.exit(1);
+}
+console.log('vendor chunks import only vendor chunks and the runtime');
 console.log('3D libraries load only on demand (not referenced by index.html)');
 console.log('chunk sizes ok: all application chunks <= 300 kB (vendor-three excepted)');

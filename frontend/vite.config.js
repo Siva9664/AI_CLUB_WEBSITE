@@ -51,9 +51,14 @@ export default defineConfig(({ mode }) => {
             // Without this, a group also absorbs every module its members import: the r3f group then took
             // react, scheduler and use-sync-external-store, so every page loaded it and, through it, three.js.
             includeDependenciesRecursively: false,
+            // With recursion off, a dependency no group names falls into whichever chunk first needs it. zustand
+            // (vendor-r3f) needs use-sync-external-store; left ungrouped it landed in the lazy NeuralScene chunk,
+            // which itself imports vendor-r3f, so vendor-r3f ran first and called it before it existed (blank home
+            // page in production builds). It is listed in the r3f group; check-chunks.mjs fails any vendor chunk
+            // that imports a non-vendor chunk.
             groups: [
               { name: 'vendor-three', test: /node_modules[\\/]three[\\/]/, maxSize: 240 * 1024, priority: 40 },
-              { name: 'vendor-r3f', test: /node_modules[\\/](@react-three|its-fine|zustand|react-reconciler|suspend-react|react-use-measure)[\\/]/, priority: 35 },
+              { name: 'vendor-r3f', test: /node_modules[\\/](@react-three|its-fine|zustand|use-sync-external-store|react-reconciler|suspend-react|react-use-measure)[\\/]/, priority: 35 },
               { name: 'vendor-motion', test: /node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/, priority: 30 },
               { name: 'vendor-lucide', test: /node_modules[\\/]lucide-react[\\/]/, priority: 25 },
               { name: 'vendor-router', test: /node_modules[\\/](react-router|react-router-dom)[\\/]/, priority: 20 },
