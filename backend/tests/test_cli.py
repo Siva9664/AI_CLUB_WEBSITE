@@ -44,8 +44,12 @@ def test_password_policy_and_input(monkeypatch):
     monkeypatch.setattr("sys.stdin", io.StringIO("short\n"))
     with pytest.raises(cli.CommandError, match="policy"):
         cli.read_password(True, ["ADMIN-01"])
-    monkeypatch.setattr("sys.stdin", io.StringIO("admin-01\n"))  # 8 characters is the only rule
-    assert cli.read_password(True, ["ADMIN-01"]) == "admin-01"
+    monkeypatch.setattr("sys.stdin", io.StringIO("Admin-01-Password-2026\n"))  # contains the member ID
+    with pytest.raises(cli.CommandError, match="member ID"):
+        cli.read_password(True, ["ADMIN-01"])
+    monkeypatch.setattr("sys.stdin", io.StringIO("password123\n"))  # on the common-password list
+    with pytest.raises(cli.CommandError, match="too common"):
+        cli.read_password(True, ["ADMIN-01"])
     monkeypatch.setattr("sys.stdin", io.StringIO(PASSWORD + "\n"))
     assert cli.read_password(True, ["ADMIN-01"]) == PASSWORD
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
@@ -163,7 +167,7 @@ async def test_reset_works_for_a_suspended_super_admin_without_changing_the_stat
 
 async def test_reset_enforces_the_password_policy_and_a_new_password(make_user):
     make_user("super_admin", member_id="ROOT-1", name="Club Root")
-    for weak in ("short", "7-chars"):
+    for weak in ("short", "7-chars", "Root-1-Password-2027!", "clubroot2027", "football"):
         with pytest.raises(cli.CommandError, match="policy"):
             await cli.reset_super_admin_password(password=weak, member_id="ROOT-1")
     with pytest.raises(cli.CommandError, match="different from the current"):

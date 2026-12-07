@@ -157,9 +157,9 @@ async def consume_reset_token(db: AsyncSession, token: str) -> dict | None:
     return await one(
         db,
         """UPDATE password_reset_tokens t SET used_at = NOW()
-           FROM users u
+           FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id
            WHERE t.token_hash = :hash AND t.used_at IS NULL AND t.expires_at > NOW()
              AND u.id = t.user_id AND u.status = 'active'
-           RETURNING u.id, u.member_id, u.email, u.name""",
+           RETURNING u.id, u.member_id, u.email, u.name, u.roll_number, p.academic_roll_number""",
         {"hash": reset_token_hash(token)},
     )

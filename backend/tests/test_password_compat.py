@@ -73,11 +73,41 @@ async def test_password_hashing_concurrency_is_bounded(monkeypatch):
     assert peak == 2
 
 
-def test_the_password_rule_is_only_a_minimum_of_eight_characters():
-    from app.core.passwords import password_problems, temporary_password
+def test_the_password_rule_is_eight_characters_not_common_and_without_identifiers():
+    from app.core.passwords import account_identifiers, common_passwords, password_problems, temporary_password
 
+    common = "This password is too common. Choose one that is harder to guess."
+    personal = "Do not use your member ID, roll number, email name or name in the password."
     assert password_problems("abcdefg") == ["Use at least 8 characters."]
-    for accepted in ("abcdefgh", "12345678", "ROOT-1-pass"):
-        assert password_problems(accepted, ["ROOT-1", "Club Root"]) == []
     assert password_problems("x" * 129) == ["Use at most 128 characters."]
+    for accepted in ("kettle-orbit", "Quiet7Lantern", "mango tide 47"):
+        assert password_problems(accepted, ["ROOT-1", "Club Root"]) == []
     assert password_problems(temporary_password()) == []
+
+    assert len(common_passwords()) == 10_000
+    for listed in ("password", "PASSWORD", "12345678", "Qwertyuiop", "iloveyou", "pass-word"):
+        assert password_problems(listed) == [common], listed
+
+    account = {
+        "member_id": "AIC-2041",
+        "roll_number": "21CS045",
+        "academic_roll_number": "711521CS045",
+        "name": "Priya Raman",
+        "email": "priya.r@example.test",
+    }
+    identifiers = account_identifiers(account)
+    for rejected in (
+        "aic-2041",  # equal (case and punctuation ignored)
+        "AIC2041-secret",  # contains the member ID without its hyphen
+        "my21cs045pass",  # roll number
+        "x711521CS045",  # academic roll number
+        "priya.r-2026!",  # email name
+        "PriyaRaman99",  # full name without the space
+        "ramanthegreat",  # one word of the name
+    ):
+        assert personal in password_problems(rejected, identifiers), rejected
+    assert password_problems("Kettle-Orbit-9", identifiers) == []
+    # Short fragments (fewer than four characters) are not matched inside a password.
+    assert password_problems("abcxyz-orbit", ["ab", "Al", "Li Wu"]) == []
+    # Missing identifiers are ignored.
+    assert password_problems("kettle-orbit", account_identifiers({"member_id": "X-1"})) == []

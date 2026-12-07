@@ -127,11 +127,14 @@ async def test_csrf_required_for_writes(client):
 
 
 async def test_first_login_password_change_gate(client, make_user):
-    _, password = make_user("student", member_id="AIC-5", must_change_password=True, name="Arun Kumar")
+    _, password = make_user("student", member_id="AIC-5", must_change_password=True, name="Arun Kumar", roll_number="21AD077")
     body = (await client.post("/api/v1/auth/login", json={"identifier": "AIC-5", "password": password})).json()
     assert body["redirect"] == "/change-password"
     weak = await client.post("/api/v1/auth/change-password", json={"currentPassword": password, "newPassword": "short"})
     assert weak.status_code == 422
+    for rejected in ("baseball", "aic-5-secret", "kumar-2026", "21ad077-key", "aic-5@home"):
+        response = await client.post("/api/v1/auth/change-password", json={"currentPassword": password, "newPassword": rejected})
+        assert response.status_code == 422 and response.headers["X-Error-Code"] == "WEAK_PASSWORD", rejected
     changed = await client.post("/api/v1/auth/change-password", json={"currentPassword": password, "newPassword": "Brand-New-Pass-2026"})
     assert changed.status_code == 200
     me = (await client.get("/api/v1/auth/me")).json()["user"]
@@ -147,7 +150,7 @@ async def test_logout_revokes_session(client, make_user, sql):
 
 
 async def test_password_reset_flow_uses_queue_and_single_use_token(client, make_user, sql, monkeypatch):
-    user, _ = make_user("student", member_id="AIC-7", email="reset@example.test")
+    user, _ = make_user("student", member_id="AIC-7", email="reset@example.test", roll_number="22CS019")
     unknown = await client.post("/api/v1/auth/forgot-password", json={"identifier": "nobody"})
     known = await client.post("/api/v1/auth/forgot-password", json={"identifier": "AIC-7"})
     assert unknown.json() == known.json()
@@ -155,12 +158,14 @@ async def test_password_reset_flow_uses_queue_and_single_use_token(client, make_
     assert len(queued) == 1 and queued[0][0] == "reset@example.test" and queued[0][2] == "queued"
     token = re.search(r"token=([\w-]+)", queued[0][1]).group(1)
     assert (await client.post("/api/v1/auth/reset-password", json={"token": token, "newPassword": "weak"})).status_code == 422
+    for rejected in ("sunshine", "reset-me-please", "aic7-new-pass", "22CS019-pass"):
+        assert (await client.post("/api/v1/auth/reset-password", json={"token": token, "newPassword": rejected})).status_code == 422, rejected
     # A rejected weak password must not burn the token.
-    ok = await client.post("/api/v1/auth/reset-password", json={"token": token, "newPassword": "Reset-Works-2026"})
+    ok = await client.post("/api/v1/auth/reset-password", json={"token": token, "newPassword": "Kettle-Orbit-2026"})
     assert ok.status_code == 200
-    again = await client.post("/api/v1/auth/reset-password", json={"token": token, "newPassword": "Reset-Works-2027"})
+    again = await client.post("/api/v1/auth/reset-password", json={"token": token, "newPassword": "Kettle-Orbit-2027"})
     assert again.status_code == 400
-    assert (await client.post("/api/v1/auth/login", json={"identifier": "AIC-7", "password": "Reset-Works-2026"})).status_code == 200
+    assert (await client.post("/api/v1/auth/login", json={"identifier": "AIC-7", "password": "Kettle-Orbit-2026"})).status_code == 200
     assert email.transport() == "file"
 
 

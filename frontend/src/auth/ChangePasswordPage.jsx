@@ -8,7 +8,7 @@ import { Button } from '../ui';
 import AuthLayout from './AuthLayout';
 import { FormAlert } from './FormAlert';
 import { PasswordInput } from './PasswordInput';
-import { PASSWORD_MAX, passwordProblems } from './password-policy';
+import { PASSWORD_MAX, accountIdentifiers, passwordProblems } from './password-policy';
 
 export default function ChangePasswordPage() {
   const { session, changePassword, signOut } = useAuth();
@@ -28,7 +28,7 @@ export default function ChangePasswordPage() {
     event.preventDefault();
     const found = {};
     if (!current) found.current = forced ? 'Enter your temporary password.' : 'Enter your current password.';
-    const problems = passwordProblems(next);
+    const problems = passwordProblems(next, accountIdentifiers(session));
     if (problems.length) found.next = problems.join(' ');
     else if (next === current) found.next = 'Choose a password different from the current one.';
     if (confirm !== next) found.confirm = 'The passwords do not match.';
@@ -51,7 +51,7 @@ export default function ChangePasswordPage() {
     <form onSubmit={submit} noValidate className="grid gap-5">
       {forced && <FormAlert tone="success">Signed in as {session.name || session.member_id}. A password change is required before continuing.</FormAlert>}
       <PasswordInput label={forced ? 'Temporary password' : 'Current password'} name="current-password" autoComplete="current-password" maxLength={256} required value={current} onChange={(event) => setCurrent(event.target.value)} error={errors.current} />
-      <PasswordInput label="New password" name="new-password" autoComplete="new-password" maxLength={PASSWORD_MAX} required value={next} onChange={(event) => setNext(event.target.value)} error={errors.next} hint="At least 8 characters." />
+      <PasswordInput label="New password" name="new-password" autoComplete="new-password" maxLength={PASSWORD_MAX} required value={next} onChange={(event) => setNext(event.target.value)} error={errors.next} hint="At least 8 characters. Not a common password, and without your member ID, roll number, email name or name." />
       <PasswordInput label="Confirm new password" name="confirm-password" autoComplete="new-password" maxLength={PASSWORD_MAX} required value={confirm} onChange={(event) => setConfirm(event.target.value)} error={errors.confirm} />
       <FormAlert>{message}</FormAlert>
       <Button type="submit" variant="primary" size="lg" block icon={KeyRound} loading={submitting}>{forced ? 'Set password and continue' : 'Update password'}</Button>

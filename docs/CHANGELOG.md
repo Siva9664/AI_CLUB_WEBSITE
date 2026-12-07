@@ -38,8 +38,12 @@ Operations and hosting (added on 2026-12-07):
   attempts. Browser tests can run against the production build behind the real Nginx configuration
   (`scripts/dev/e2e.sh --dist`, also in CI).
 - Environment templates list only what must be filled in, including an empty Google Sheets link line.
-- Password rule simplified at the owner's request: at least 8 characters (at most 128) for every account; the
-  character-mix and "no name, email or member ID" rules are removed. Passwords are still hashed with scrypt.
+- Password rule: at least 8 characters (at most 128) for every account; the character-mix rule is removed.
+  Passwords that are, or contain, the account's member ID, roll number, academic roll number, email name or
+  name (or a word of four or more characters from it) are rejected, as are the 10,000 most common passwords of
+  that length (bundled list from SecLists, MIT licence; no network calls). The same check runs in the browser and
+  on the server for password changes, resets and the super-administrator CLI. Passwords are still hashed with
+  scrypt.
 - Load test `--via-nginx`: 500 students from one IP address fail on the per-IP Nginx limits (about 4 % refused,
   0 lost answers, 0 duplicates); limits unchanged pending the owner's decision. Evidence:
   [FULL_REPOSITORY_VERIFICATION_REPORT.md](../FULL_REPOSITORY_VERIFICATION_REPORT.md).

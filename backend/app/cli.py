@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 from app.core.audit import audit
 from app.core.config import settings
 from app.core.database import SessionFactory, as_json, engine, execute, one, rows, scalar
-from app.core.passwords import hash_password, password_problems, verify_password
+from app.core.passwords import account_identifiers, hash_password, password_problems, verify_password
 from app.core.permissions import SUPER_ADMIN
 from app.services.accounts import users
 from app.services.system.common import EMAIL_RE, MEMBER_ID_RE
@@ -140,7 +140,7 @@ async def reset_super_admin_password(*, password: str, member_id: str | None = N
 
     async with SessionFactory() as db:
         account = await find_super_admin(db, member_id=member_id, email=email, lock=True)
-        problems = password_problems(password, [account["member_id"], (account["email"] or "").split("@")[0], account["name"]])
+        problems = password_problems(password, account_identifiers(account))
         if problems:
             raise CommandError("The password does not meet the policy: " + " ".join(problems))
         current = await one(db, "SELECT password_hash FROM users WHERE id = :id", {"id": account["id"]})
@@ -195,7 +195,7 @@ async def _reset(args: argparse.Namespace) -> None:
         account = await find_super_admin(db, member_id=args.member_id, email=args.email)
     status = "" if account["status"] == "active" else f" (status {account['status']}; the status is not changed)"
     print(f"Super administrator: {account['member_id']}{status}")
-    identifiers = [account["member_id"], (account["email"] or "").split("@")[0], account["name"]]
+    identifiers = account_identifiers(account)
     password = read_password(args.password_stdin, identifiers, f"New password for {account['member_id']}: ")
     done = await reset_super_admin_password(password=password, member_id=account["member_id"])
     print(f"Password changed for {done['member_id']}; {done['sessions_signed_out']} session(s) signed out. Sign in at /login.")
@@ -213,7 +213,7 @@ async def _run(args: argparse.Namespace) -> None:
             raise CommandError("Enter a valid email address.")
         if not 2 <= len(name) <= 120:
             raise CommandError("The name must be 2-120 characters.")
-        password = read_password(args.password_stdin, [member_id, args.email.split("@")[0], name])
+        password = read_password(args.password_stdin, account_identifiers({"member_id": member_id, "email": args.email, "name": name}))
         await create_super_admin(member_id=member_id, email=args.email.strip(), name=name, password=password, additional=args.additional)
         print(f"Created super administrator {member_id}. Sign in at /login.")
     finally:

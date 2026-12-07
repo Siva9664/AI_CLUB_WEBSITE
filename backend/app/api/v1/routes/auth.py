@@ -9,7 +9,7 @@ from app.core import ratelimit
 from app.core.audit import audit
 from app.core.config import settings
 from app.core.database import execute, get_session, one
-from app.core.passwords import hash_password, password_problems, verify_password
+from app.core.passwords import account_identifiers, hash_password, password_problems, verify_password
 from app.core.security import hash_session_token, new_csrf_token
 from app.services import email
 from app.services.auth import (
@@ -168,7 +168,7 @@ async def change_password(
     stored = await one(db, "SELECT password_hash FROM users WHERE id = :id", {"id": user["id"]})
     if not stored or not await verify_password(body.currentPassword, stored["password_hash"]):
         raise HTTPException(status_code=400, detail="The current password is incorrect.", headers={"X-Error-Code": "CURRENT_PASSWORD_INVALID"})
-    problems = password_problems(body.newPassword, [user["name"], user.get("email") or "", user["member_id"]])
+    problems = password_problems(body.newPassword, account_identifiers(user))
     if body.newPassword == body.currentPassword:
         problems.append("Choose a password different from the current one.")
     if problems:
@@ -223,7 +223,7 @@ async def reset_password(body: ResetPasswordInput, request: Request, db: AsyncSe
     if not user:
         await db.rollback()
         raise HTTPException(status_code=400, detail="This reset link is invalid or has expired.", headers={"X-Error-Code": "RESET_INVALID"})
-    problems = password_problems(body.newPassword, [user["name"], user.get("email") or "", user["member_id"]])
+    problems = password_problems(body.newPassword, account_identifiers(user))
     if problems:
         await db.rollback()
         raise HTTPException(status_code=422, detail=" ".join(problems), headers={"X-Error-Code": "WEAK_PASSWORD"})
