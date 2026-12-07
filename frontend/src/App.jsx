@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -12,7 +12,7 @@ import { hashTarget, RETIRED_REDIRECTS } from './routes/redirects';
 import { SiteProvider } from './site/SiteProvider';
 import SiteLayout from './site/SiteLayout';
 import HomePage from './site/pages/HomePage';
-import { LoadingState, ToastProvider } from './ui';
+import { ErrorBoundary, LoadingState, PageCrash, ToastProvider } from './ui';
 
 const GalleryPage = lazy(() => import('./site/pages/GalleryPage'));
 const NewsPage = lazy(() => import('./site/pages/NewsPage'));
@@ -87,8 +87,12 @@ const student = (element) => <RequireAuth role="student">{element}</RequireAuth>
 const admin = (path, element, permission = requirementFor(path)) => <RequireAuth role="admin" permission={permission}>{element}</RequireAuth>;
 
 export function AppRoutes() {
+  const { pathname } = useLocation();
+  // A render error or a page chunk that fails to load shows a Reload message instead of a blank app; moving to
+  // another address clears it.
   return <>
     <SessionExpiryWatcher />
+    <ErrorBoundary resetKey={pathname} fallback={<PageCrash />}>
     <Suspense fallback={<div className="grid min-h-[50svh] place-items-center"><LoadingState label="Loading page…" /></div>}>
       <Routes>
         <Route element={<SiteLayout />}>
@@ -180,6 +184,7 @@ export function AppRoutes() {
         <Route path="/admin/*" element={admin('/admin/dashboard', <Navigate to="/not-found" replace />)} />
       </Routes>
     </Suspense>
+    </ErrorBoundary>
   </>;
 }
 

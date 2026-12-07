@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useTheme } from '../../context/useTheme';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import { usePrefersReducedMotion } from '../../lib/usePrefersReducedMotion';
-import { cx } from '../../ui';
+import { cx, ErrorBoundary } from '../../ui';
 import NeuralFallback from './NeuralFallback';
 import { hasWebGL } from './network-layout';
 
@@ -33,7 +33,9 @@ export default function HeroVisual({ className }) {
   const [webgl] = useState(hasWebGL);
   const [load, setLoad] = useState(false);
   const [ready, setReady] = useState(false);
-  const enabled = webgl && !reduced;
+  // If the 3D scene throws (or its chunk fails to load) the static poster stays in place.
+  const [failed, setFailed] = useState(false);
+  const enabled = webgl && !reduced && !failed;
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -57,8 +59,10 @@ export default function HeroVisual({ className }) {
   const show3d = enabled && load;
   return <div ref={ref} className={cx('hero-visual', className)} data-mode={show3d && ready ? 'webgl' : 'static'} aria-hidden="true">
     <NeuralFallback className={cx('absolute inset-0 h-full w-full transition-opacity duration-700', show3d && ready && 'opacity-0')} />
-    {show3d && <Suspense fallback={null}>
-      <NeuralScene active={inView && pageVisible} theme={theme} mobile={mobile} onReady={() => setReady(true)} />
-    </Suspense>}
+    {show3d && <ErrorBoundary fallback={null} onError={() => { setReady(false); setFailed(true); }}>
+      <Suspense fallback={null}>
+        <NeuralScene active={inView && pageVisible} theme={theme} mobile={mobile} onReady={() => setReady(true)} />
+      </Suspense>
+    </ErrorBoundary>}
   </div>;
 }

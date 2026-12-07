@@ -20,3 +20,4 @@ export { useFocusTrap, focusableWithin } from './useFocusTrap';
 export { RowActions } from './RowActions';
 export { GlassIcon } from './GlassIcon';
 export { useCardTilt } from './useCardTilt';
+export { ErrorBoundary, PageCrash } from './ErrorBoundary';
