@@ -18,8 +18,19 @@ or deployed. Verified status of every area, with evidence:
   14 intentionally dropped, each with a reason. The parity check (`scripts/dev/parity-check.py`) runs in CI
   and fails the build if a route is unmapped or the frontend calls a retired path.
 - Unknown `/api/*` paths now answer `404` with a JSON body instead of being forwarded.
-- Scheduled jobs (sessions, assessment expiry, community clean-up, the 06:00 IST news publication) run only in
+- Scheduled jobs (sessions, assessment expiry, community clean-up, the 06:00 IST and 30-minute news collection) run only in
   the FastAPI worker (`ai-club-worker`).
+
+### Automated news (2026-12-07)
+
+- News is collected at 06:00 IST every day, and every 30 minutes for sources whose interval has elapsed. Failed
+  sources are retried and then rested; their health is shown under Admin, News, Sources.
+- Administrators manage categories and keywords, archive and restore articles, refresh one source, allow publisher
+  images per source (only with the publisher's permission) and see each run's mode and results.
+- Articles move to the public archive after 90 days and are never deleted automatically.
+- The public News page adds a featured story, topics and tag filters, an archive view and an article preview that
+  links to the original publisher.
+- Details and test evidence: [../NEWS_ARCHITECTURE_REPORT.md](../NEWS_ARCHITECTURE_REPORT.md).
 
 ### New
 

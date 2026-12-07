@@ -1,15 +1,27 @@
 # News collection scheduler — FastAPI worker
 
-**Current target: 06:00 Asia/Kolkata (IST), once daily.**
+**Current target: a full run at 06:00 Asia/Kolkata (IST) every day, and an incremental run every 30 minutes.**
 
-The active scheduler lives in `backend/app/workers/run.py` and imports
-`backend/app/services/news/jobs.py`, where `@daily_ist("news.collect", 6, 0)`
-registers the collection job. The worker is started with
-`uv --directory backend run python -m app.workers.run` and
-`JOBS_OWNER=fastapi`. Its PostgreSQL advisory leader lock prevents two
-copies of this worker from running jobs against the same database.
-The news service has a separate collection lease so admin-triggered and
-scheduled collection do not overlap.
+The active scheduler lives in `backend/app/workers/run.py` and imports `backend/app/services/news/jobs.py`:
+
+| Job | Registration | What it does |
+|---|---|---|
+| `news.collect` | `@daily_ist("news.collect", 6, 0)` | `mode="daily"`: every enabled source whose polling interval is at most 24 hours is fetched even if its interval has not elapsed; sources with longer intervals keep them. If an incremental run holds the lease at 06:00, the daily run waits for it (up to 5 minutes). |
+| `news.incremental` | `@every("news.incremental", seconds=1800)` | `mode="incremental"`: only sources whose own polling interval (`intervalHours`, 1–168 h) has elapsed are fetched. |
+
+Both runs archive published articles older than `NEWS_ARCHIVE_DAYS` (default 90; nothing is deleted). The worker is
+started with `uv --directory backend run python -m app.workers.run` and `JOBS_OWNER=fastapi`: on Ubuntu by
+`ai-club-worker.service`, on Windows by the `AIClub-worker` scheduled task (`scripts/windows/run-service.ps1 -Service
+worker`). Its PostgreSQL advisory leader lock prevents two copies of this worker from running jobs against the same
+database. The news service has a separate collection lease (`news_ingestion_leases`) so administrator refreshes, the
+cron endpoint and scheduled collection never overlap.
+
+**Hosted PostgreSQL:** the leader lock is a session-level advisory lock, which a transaction-pooling proxy (PgBouncer,
+Supavisor, Neon `-pooler` hosts) does not keep. Point the worker at the direct (non-pooler) connection string. The
+collection lease is an ordinary row and works through any pooler.
+
+**Hosts without a worker (Vercel):** see [deployment/VERCEL.md](deployment/VERCEL.md#scheduled-news-collection-on-vercel):
+`GET /api/v1/internal/cron/news/daily` and `/incremental`, protected by `NEWS_CRON_SECRET` (`CRON_SECRET`).
 
 This document **supersedes** the legacy Express/Railway instructions that
 used `server/scripts/collect-news.js` and the optional

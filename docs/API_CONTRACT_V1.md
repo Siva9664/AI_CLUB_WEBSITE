@@ -33,9 +33,13 @@ retired Express route to its replacement is in [API_PARITY_MATRIX.md](API_PARITY
 | GET | `/public/gallery/albums?kind=&q=&page=` | list of `Album` |
 | GET | `/public/gallery/albums/{slug}` | `{album: Album, items: GalleryItem[]}` |
 | GET | `/public/gallery/items?kind=&media=photo\|video&album=&year=&q=&page=` | list of `GalleryItem` |
-| GET | `/public/news?category=&q=&source=&page=` | list of `NewsItem` |
+| GET | `/public/news?category=&q=&source=&tag=&archived=&page=` | list of `NewsItem` (`archived=true`: the archive) |
 | GET | `/public/news/trending` | `{items: NewsItem[]}` (max 6) |
+| GET | `/public/news/featured` | `{items: NewsItem[]}` (featured, or the top trending item) |
 | GET | `/public/news/categories` | `{items: [{key, label, count}]}` |
+| GET | `/public/news/tags` | `{items: [{tag, count}]}` |
+| GET | `/public/news/items/{id}` | `NewsItem` plus `also_reported_by: [{source_name, url, title}]` |
+| GET | `/public/news/images/{hash}.{jpg\|png\|webp}` | a stored publisher image (only for sources with images allowed) |
 | POST | `/public/contact` | body `{name, email, phone?, subject, message, website?}` (`website` is a honeypot, must be empty) → `201 {ok, id}` |
 | POST | `/public/chat` | `{message, history?: [{role, content}]}` → `{answer, sources: [{title, url}], provider, fallback: bool}` |
 | GET | `/media/{file_id}` | public file bytes (authorised server-side) |
@@ -64,7 +68,8 @@ Event = {id, title, summary, starts_at, ends_at: string|null, venue: string|null
 Album = {id, slug, title, description, kind: "event"|"achievement"|"general", event_date: string|null, cover_url: string|null, item_count: number}
 GalleryItem = {id, album_slug: string|null, title, caption: string|null, alt_text: string, media_type: "photo"|"video"|"external_video",
   url: string, thumbnail_url: string|null, external_url: string|null, event_date: string|null, credit: string|null}
-NewsItem = {id, title, summary, category, category_label, source_name, source_url, original_url, published_at, attribution: string, trending_score: number}
+NewsItem = {id, title, summary, category, category_label, source_name, source_url, original_url, published_at, attribution: string, trending_score: number,
+  tags: string[], image: string|null, coverage: number, featured: boolean, archived: boolean}
 ```
 Sections, lists and stats with no published content are returned empty; the frontend shows an
 empty state or hides the section. Nothing is invented.
@@ -95,3 +100,12 @@ preview/commit, export), `/admin/roles`, `/admin/permissions`, `/admin/audit-log
 `/admin/notifications`, `/admin/announcements`, `/admin/contact-enquiries`,
 content CRUD under `/admin/content/...` (site, domains, team, mentors, projects, events, albums, gallery
 items, achievements, news sources/items, chatbot FAQ) with draft → preview → publish and revisions.
+
+## News administration and scheduling
+Under `/admin/content/news` (`content:news`): `items` (list with `archived=active|archived|all`, `tag`, `q`,
+`category`, `status`; create, edit, delete, bulk), `items/{id}/{publish|unpublish|feature|unfeature|archive|unarchive}`,
+`categories` GET/POST, `categories/{key}` PATCH/DELETE (`?reassign_to=` when in use; built-in categories cannot be
+renamed or deleted), `sources` (add, edit, test, enable/disable), `sources/{id}/images` PUT `{show_images}`,
+`sources/{id}/collect` POST (refresh one source), `collect` POST (refresh all) and `runs` (history with mode, counts,
+attempts and archived total). Machine endpoint: `GET /internal/cron/news/{daily|incremental}` with
+`Authorization: Bearer <NEWS_CRON_SECRET>`; `404` when no secret is configured, `401` when the header is wrong.

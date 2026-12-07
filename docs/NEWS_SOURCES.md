@@ -80,5 +80,18 @@ Administrators with `content:news` can add their own RSS or Atom feeds under Adm
 - Only `http://` and `https://` addresses on public domain names are accepted. IP addresses, credentials, non-default ports and local-network suffixes are rejected when saved, and every address the name resolves to must be public at fetch time.
 - Fetching uses the same SSRF-hardened client as the reviewed sources: the connection is pinned to the validated address, redirects are not followed, the body is capped at 1 MiB and the request at 12 seconds, and the content type must be XML.
 - Only the title, original link, date, attribution (default `Source: <name>`) and a short extractive summary are stored. Article text is never stored.
-- "Test feed" fetches and parses the feed once and shows a few titles without storing anything.
+- "Test feed" fetches and parses the feed once and shows a few titles, tags and the feed image address without storing anything.
+- JSON Feed (`application/feed+json`) is accepted as well as RSS and Atom.
 - The catalog entries above stay read-only and can only be enabled or disabled.
+
+## Publisher images (2026-12-07)
+
+Images are **off for every source** (`news_sources.show_images = false`). An administrator turns them on per source
+(Sources, "Allow images") only after confirming that the publisher permits other sites to show the images in its
+feed; the confirmation dialog says so and the change is audited. While on, the collector takes the image the feed
+itself attaches to an entry (Media RSS content or thumbnail, an image enclosure, or the first image in the feed
+description) and never fetches the article page. The image is downloaded through the same pinned client (HTTPS
+only, JPEG/PNG/WebP checked by content, at most 3 MiB, 8 s), re-encoded and served from this site
+(`/api/v1/public/news/images/<hash>`), so readers' browsers never contact the publisher. Turning images off hides
+them immediately; deleting an article deletes its image file when no other article uses it. The reviewed NASA and
+NIST feeds checked on 2026-12-07 carry no entry images, so no image was downloaded from them.

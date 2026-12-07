@@ -80,11 +80,35 @@ were not changed, because each would need new functionality (and your approval):
 | Area | On Vercel |
 |---|---|
 | **Uploaded files** (media library, gallery, profile photos, question attachments) | Vercel Functions have no persistent disk. With `STORAGE_ROOT=/tmp/…` uploads succeed but disappear when the function instance is recycled and are not shared between instances. Persistent uploads need object storage (for example Vercel Blob), which the backend does not support yet. Request bodies are also limited to 4.5 MB. |
-| **Scheduled jobs** (email queue, news collection at 06:00 IST, clean-up) | Not run: there is no worker process. Run `python -m app.workers.run` on another machine against the same database, or accept that these jobs do not run. |
+| **Scheduled jobs** (email queue, clean-up) | Not run: there is no worker process. Run `python -m app.workers.run` on another machine against the same database, or accept that these jobs do not run. |
+| **News collection** | Runs through Vercel Cron (below): the daily 06:00 IST run on every plan; the 30-minute incremental run only on Pro or with an external scheduler. Publisher images are stored under `STORAGE_ROOT`, which is temporary on Vercel, so images disappear when the instance is recycled (articles stay). |
 | **Backups page** | Needs `pg_dump`/`pg_restore` and a persistent backup directory, which Vercel Functions do not have. Use the database provider's backups (e.g. Neon point-in-time restore) or run `scripts/backup.sh` elsewhere. |
 | **Access-code timing under load** | Behind Nginx the arrival time is taken from Nginx (`TRUST_EDGE_REQUEST_START`); Vercel has no equivalent, so the 10 s grace window applies as without Nginx. |
 | **Sign-in rate limits** | Limits are per client address. Behind Vercel's rewrite the backend may see Vercel's addresses rather than each student's, so many students can share one limit (the same situation as a campus network behind one public address). |
 | **500 concurrent students** | Verified on the Ubuntu stack only ([PERFORMANCE_REPORT.md](../PERFORMANCE_REPORT.md)); not tested on Vercel, where cold starts and the database's connection limit apply. |
+
+## Scheduled news collection on Vercel
+
+`backend/vercel.json` declares one Vercel Cron job: `GET /api/v1/internal/cron/news/daily` at `30 0 * * *` (UTC, which
+is 06:00 IST). Set `CRON_SECRET` (or `NEWS_CRON_SECRET`) in the backend project to a random value of at least 32
+characters (`openssl rand -hex 32`); Vercel then sends `Authorization: Bearer <value>` with each cron call. Without
+the variable the endpoint answers 404, and a wrong or missing header answers 401.
+
+Facts from Vercel's cron documentation (checked 2026-12-07): crons run only on the production deployment, use GET
+and UTC, are not retried when they fail, and may occasionally be delivered twice (the collection lease makes a second
+delivery harmless). On **Hobby** a cron runs at most once a day and anywhere within the scheduled hour, so the daily
+run starts between 06:00 and 06:59 IST. On **Pro**, add the incremental run to `crons`:
+
+```json
+{ "path": "/api/v1/internal/cron/news/incremental", "schedule": "*/30 * * * *" }
+```
+
+On Hobby, an external scheduler (for example a GitHub Actions `schedule` workflow or any cron service) can call
+`/api/v1/internal/cron/news/incremental` every 30 minutes with the same header; keep the secret in that service's
+secret store, never in the repository. Each call fetches for at most 35 seconds plus 15 seconds of image downloads,
+so it fits the function time limit; sources not reached are picked up by the next call. At most 60 calls an hour are
+accepted. **Not verified on a real Vercel deployment**: the endpoint, its secret check and both modes were tested
+locally through uvicorn and in the automated tests.
 
 ## Local check of the Vercel configuration
 

@@ -2,6 +2,25 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Automated news (added on 2026-12-07; migration `0013_news_automation`):
+
+- A full collection at 06:00 IST every day and an incremental collection every 30 minutes that respects each
+  source's own polling interval; JSON Feed support; three attempts with back-off for timeouts and server errors,
+  longer waits after repeated failures and per-source health (failures in a row, last success, last error).
+- Keyword categories (administrators add, edit, switch off or delete categories and their keywords) and automatic
+  tags; promotional, too-short and out-of-window items are rejected and the reason is recorded.
+- The same story from another publisher is recorded as extra coverage instead of a second article.
+- Publisher images only for sources an administrator has confirmed permit it; downloaded through the SSRF-pinned
+  client, checked, re-encoded and served from this site.
+- Articles move to an archive 90 days after publication (`NEWS_ARCHIVE_DAYS`); nothing is deleted automatically.
+  Administrators can archive and restore articles and refresh a single source.
+- Public News page: featured story, latest, trending, topics, tag filter, archive view and an article preview that
+  links to the publisher's original.
+- `GET /api/v1/internal/cron/news/{daily|incremental}` for Vercel Cron or another scheduler, protected by
+  `NEWS_CRON_SECRET`/`CRON_SECRET`; `backend/vercel.json` schedules the daily run.
+- Fixed: the row "More actions" menu closed by itself when a text field scrolled while losing focus.
+- Removed superseded phase reports and their screenshots from `docs/reports/`.
+
 Operations and hosting (added on 2026-12-07):
 
 - `python -m app.cli reset-super-admin-password`: sets a new password for an existing super administrator
@@ -19,7 +38,6 @@ Operations and hosting (added on 2026-12-07):
   attempts. Browser tests can run against the production build behind the real Nginx configuration
   (`scripts/dev/e2e.sh --dist`, also in CI).
 - Environment templates list only what must be filled in, including an empty Google Sheets link line.
-- Historical reports moved to `docs/reports/`.
 - Password rule simplified at the owner's request: at least 8 characters (at most 128) for every account; the
   character-mix and "no name, email or member ID" rules are removed. Passwords are still hashed with scrypt.
 - Load test `--via-nginx`: 500 students from one IP address fail on the per-IP Nginx limits (about 4 % refused,
