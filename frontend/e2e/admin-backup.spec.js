@@ -48,7 +48,7 @@ test('Google Sheets panel shows it is not configured and that it only syncs with
   const panel = page.getByRole('region', { name: 'Google Sheets sync' });
   await expect(panel.getByText('Not configured', { exact: true })).toBeVisible();
   const checklist = panel.getByRole('group', { name: 'Setup checklist' });
-  await expect(checklist.getByText('Spreadsheet ID')).toBeVisible();
+  await expect(checklist.getByText('Spreadsheet link (or ID)')).toBeVisible();
   await expect(checklist.getByText('Service-account credentials file')).toBeVisible();
   await expect(panel.getByText(/only as part of/)).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Sync changes now' })).toHaveCount(0);

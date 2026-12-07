@@ -60,12 +60,15 @@ advisory lock prevents overlapping synchronisations.
 
    ```
    GOOGLE_SHEETS_ENABLED=true
-   GOOGLE_SHEETS_SPREADSHEET_URL=https://docs.google.com/spreadsheets/d/<id>/edit   # or GOOGLE_SHEETS_SPREADSHEET_ID=<id>
+   # The spreadsheet link as copied from the browser (or only its ID):
+   GOOGLE_SHEETS_SPREADSHEET_URL=https://docs.google.com/spreadsheets/d/<id>/edit
    GOOGLE_SERVICE_ACCOUNT_FILE=/etc/ai-club/google-service-account.json
-   GOOGLE_SHEETS_WORKSHEET_STUDENTS=Students
-   GOOGLE_SHEETS_WORKSHEET_ADMINISTRATORS=Administrators
-   GOOGLE_SHEETS_WORKSHEET_GROUPS=Student Groups
    ```
+
+   These three lines are all that is needed; the empty `GOOGLE_SHEETS_SPREADSHEET_URL=` and
+   `GOOGLE_SERVICE_ACCOUNT_FILE=` lines are already in the file written by `scripts/setup.sh` and in
+   `.env.example`. Worksheet names are optional (defaults `Students`, `Administrators`, `Student Groups`;
+   change them with `GOOGLE_SHEETS_WORKSHEET_STUDENTS`, `_ADMINISTRATORS`, `_GROUPS`).
 
    `GOOGLE_SERVICE_ACCOUNT_FILE` is a path; the key itself is never put in the environment, the database or
    the repository.

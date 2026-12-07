@@ -118,7 +118,7 @@ describe('Google Sheets panel', () => {
   it('shows the missing configuration as a checklist and explains that sync happens with backups', async () => {
     setup({});
     const checklist = await screen.findByRole('group', { name: 'Setup checklist' });
-    expect(within(checklist).getByText('Spreadsheet ID')).toBeInTheDocument();
+    expect(within(checklist).getByText('Spreadsheet link (or ID)')).toBeInTheDocument();
     expect(within(checklist).getByText('Service-account credentials file')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sync changes now' })).not.toBeInTheDocument();
     expect(screen.getAllByText(/only as part of/).length).toBeGreaterThan(0);

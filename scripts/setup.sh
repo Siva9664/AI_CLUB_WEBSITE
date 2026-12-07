@@ -122,8 +122,12 @@ CHAT_PROVIDER=faq
 # Encrypted backups: install the public key (see docs/DEPLOYMENT.md), then uncomment.
 #BACKUP_GPG_RECIPIENT_FILE=/etc/ai-club/backup-public-key.asc
 #BACKUP_ENCRYPTION=required
-# Google Sheets member sync stays off until institutional approval (docs/GOOGLE_SHEETS_SYNC.md).
+# Google Sheets backup stays off until institutional approval (docs/GOOGLE_SHEETS_SYNC.md). Then paste the
+# spreadsheet link (or its ID) and the service-account key path (a root-owned file outside the repository),
+# and set GOOGLE_SHEETS_ENABLED=true.
 GOOGLE_SHEETS_ENABLED=false
+GOOGLE_SHEETS_SPREADSHEET_URL=
+GOOGLE_SERVICE_ACCOUNT_FILE=
 ALLOW_INSECURE_HTTP=${insecure_http}
 ENV
       chown root:"${app_user}" "${PROD_ENV_FILE}"; chmod 640 "${PROD_ENV_FILE}"
