@@ -62,15 +62,17 @@ for (const [role, pages] of [['admin', ADMIN_PAGES], ['student', STUDENT_PAGES]]
       });
     }
 
-    test(`${role} pages never scroll sideways from 320 to 1920 px`, async () => {
-      test.setTimeout(240_000);
-      for (const width of WIDTHS) {
+    for (const width of WIDTHS) {
+      // One test per width: each gets its own time budget (all pages at two widths in one test could exceed it
+      // on a loaded machine).
+      test(`${role} pages never scroll sideways at ${width} px`, async () => {
+        test.setTimeout(240_000);
         await page.setViewportSize({ width, height: 900 });
         for (const path of pages) {
           await settle(page, path);
           await test.step(`${path} at ${width}px`, () => expectNoHorizontalOverflow(page));
         }
-      }
-    });
+      });
+    }
   });
 }
