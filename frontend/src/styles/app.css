@@ -602,7 +602,11 @@
   .ui-state p { margin: 0; max-width: 34rem; color: var(--muted); font-size: 0.9375rem; }
 
   /* Data table */
-  .ui-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface-solid); }
+  /* Every .ui-table sits in one of these scrollers. position: relative makes the scroller the containing
+     block of absolutely positioned content in the cells (the .sr-only text of row links), which otherwise
+     escapes the scroller and makes the whole page scroll sideways. */
+  .ui-table-wrap, .ui-table-scroll { position: relative; width: 100%; max-width: 100%; min-width: 0; overflow-x: auto; }
+  .ui-table-wrap { border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface-solid); }
   .ui-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
   .ui-table th {
     position: sticky;

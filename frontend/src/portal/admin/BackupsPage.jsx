@@ -72,9 +72,9 @@ function Stat({ label, children }) {
 }
 
 function RestoreNotice() {
-  return <Card className="flex gap-3 p-4" role="note">
+  return <Card className="flex min-w-0 max-w-full gap-3 p-4" role="note">
     <Info size={20} aria-hidden="true" className="mt-0.5 flex-none text-link" />
-    <div className="grid gap-1 text-sm">
+    <div className="grid min-w-0 flex-1 gap-1 text-sm [overflow-wrap:anywhere]">
       <p className="m-0 font-semibold">Restoring over the live database is not possible from this screen</p>
       <p className="m-0 text-muted">&quot;Test restore&quot; restores the backup chain (the full backup and every incremental backup after it) into a temporary scratch database, compares every table&apos;s row count with the backup and then discards it. The live database is never touched. A real restore is performed by an operator on the server.</p>
     </div>
@@ -233,7 +233,7 @@ const SHEET_LABEL = { students: 'Students', administrators: 'Administrators', gr
 
 const MISSING_LABEL = {
   GOOGLE_SHEETS_ENABLED: 'Turn on Google Sheets sync',
-  GOOGLE_SHEETS_SPREADSHEET_ID: 'Spreadsheet ID',
+  GOOGLE_SHEETS_SPREADSHEET_ID: 'Spreadsheet link (or ID)',
   GOOGLE_SHEETS_CREDENTIALS_FILE: 'Service-account credentials file',
   GOOGLE_SERVICE_ACCOUNT_FILE: 'Service-account credentials file',
   GOOGLE_SHEETS_SPREADSHEET_URL: 'Spreadsheet URL',

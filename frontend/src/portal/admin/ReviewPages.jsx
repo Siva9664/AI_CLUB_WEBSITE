@@ -179,7 +179,7 @@ export function AttemptReview({ attemptId }) {
           <div><dt className="text-xs text-subtle">Evaluation</dt><dd className="m-0">{attempt.evaluation_complete ? 'Complete' : `${attempt.pending_questions ?? 0} to grade`}</dd></div>
           <div><dt className="text-xs text-subtle">Integrity events</dt><dd className="m-0">{attempt.event_count}</dd></div>
         </dl>
-        {data.difficulty_breakdown.length > 0 && <div className="overflow-x-auto"><table className="ui-table text-sm"><caption className="sr-only">Marks by difficulty</caption>
+        {data.difficulty_breakdown.length > 0 && <div className="ui-table-scroll"><table className="ui-table text-sm"><caption className="sr-only">Marks by difficulty</caption>
           <thead><tr><th scope="col">Difficulty</th><th scope="col">Questions</th><th scope="col">Answered</th><th scope="col">Correct</th><th scope="col">Marks</th></tr></thead>
           <tbody>{data.difficulty_breakdown.map((level) => <tr key={level.difficulty}><th scope="row">{level.difficulty}</th><td>{level.questions}</td><td>{level.answered}</td><td>{level.correct}</td>          <td>{level.obtained} / {level.max}</td></tr>)}</tbody></table></div>}
       </Card>

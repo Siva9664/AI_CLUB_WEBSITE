@@ -22,10 +22,10 @@ function PreviewStep({ state, form }) {
     <Card className="grid gap-3 p-4">
       <p className="m-0 flex flex-wrap items-center gap-2 font-semibold">{check.ok ? <Badge tone="success" icon={Check}>Ready to publish</Badge> : <Badge tone="danger">Needs attention</Badge>}</p>
       {!check.ok && <ul className="m-0 list-disc pl-5 text-sm" role="alert">{check.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
-      <table className="ui-table text-sm"><caption className="sr-only">Requested and available questions</caption>
+      <div className="ui-table-scroll"><table className="ui-table text-sm"><caption className="sr-only">Requested and available questions</caption>
         <thead><tr><th scope="col">Pool</th><th scope="col">Requested</th><th scope="col">Available (approved)</th></tr></thead>
         <tbody>{requested.map(([level, wanted]) => <tr key={level}><th scope="row">{level === 'total' ? 'All difficulties' : level}</th><td>{wanted}</td><td className={(check.available?.[level] ?? 0) < wanted ? 'font-bold text-[var(--danger,#b42318)]' : ''}>{check.available?.[level] ?? 0}</td></tr>)}</tbody>
-      </table>
+      </table></div>
       <dl className="m-0 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
         <div><dt className="text-xs text-subtle">Questions per student</dt><dd className="m-0 font-semibold">{check.questions_per_attempt}</dd></div>
         <div><dt className="text-xs text-subtle">Maximum marks</dt><dd className="m-0 font-semibold">{check.max_marks ?? 'Depends on draw'}</dd></div>
