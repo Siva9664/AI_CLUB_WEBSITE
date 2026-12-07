@@ -2,6 +2,25 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Operations and hosting (added on 2026-12-07):
+
+- `python -m app.cli reset-super-admin-password`: sets a new password for an existing super administrator
+  (prompted twice without echo, password policy, must differ from the current one). Only the password changes;
+  all sessions are signed out, unused reset links cancelled and the reset is logged. Works with the local or
+  the online database.
+- A hosted PostgreSQL is used when `ONLINE_DATABASE_URL` is set (TLS required for non-local hosts; pooler
+  detection; no connection pool on serverless hosting). Backup, restore and health scripts follow the same choice.
+- Frontend and backend can be deployed as separate Vercel projects (`frontend/vercel.json`,
+  `[tool.vercel]` in `backend/pyproject.toml`, [deployment/VERCEL.md](deployment/VERCEL.md)).
+- Space Grotesk is loaded from Google Fonts (the self-hosted copy remains the fallback; the CSP allows the two
+  Google Fonts hosts).
+- Fixed: a blank home page in production builds (chunk order of `use-sync-external-store`); error boundaries
+  show a Reload message instead of a blank page; no sideways scrolling on live monitoring and review with real
+  attempts. Browser tests can run against the production build behind the real Nginx configuration
+  (`scripts/dev/e2e.sh --dist`, also in CI).
+- Environment templates list only what must be filled in, including an empty Google Sheets link line.
+- Historical reports moved to `docs/reports/`.
+
 Security and reliability (from the 2026-12-06 audit):
 
 - Sign-in: one shared network (college Wi-Fi) no longer locks everyone out. Wrong passwords cause growing

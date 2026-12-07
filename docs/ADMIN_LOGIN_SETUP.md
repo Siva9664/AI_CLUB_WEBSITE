@@ -10,4 +10,7 @@ environment variables) and no longer applies. Use the current guides instead:
 
 The first super administrator of a new database is created with
 `uv --directory backend run python -m app.cli create-super-admin` (the password is prompted for and never
-stored in plain text). The database schema is managed only by Alembic (`alembic upgrade head`).
+stored in plain text). A lost super administrator password is replaced with
+`uv --directory backend run python -m app.cli reset-super-admin-password --member-id <ID>`
+([DEPLOYMENT.md](DEPLOYMENT.md#lost-super-administrator-password)). The database schema is managed only by
+Alembic (`alembic upgrade head`).

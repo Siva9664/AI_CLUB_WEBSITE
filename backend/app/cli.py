@@ -6,6 +6,16 @@ create-super-admin
     from standard input with ``--password-stdin``; it is never printed, logged or stored in plain text.
     Refuses to run when an active super administrator already exists unless ``--additional`` is given;
     further administrators are normally created on the Staff Accounts page.
+
+reset-super-admin-password
+    Sets a new password for an existing super administrator, for example when it is lost. Works on the
+    database the API uses (ONLINE_DATABASE_URL when set, otherwise DATABASE_URL), which is shown, without
+    credentials, before anything changes. The account is chosen with --member-id or --email; without either,
+    the only super administrator is used (an error lists them when there are several). The password is read
+    like create-super-admin and must meet the password policy and differ from the current one. Only the
+    password changes: role, permissions, status, name, email and IDs are kept. All of the account's sessions
+    are signed out, unused password-reset links are cancelled, recent failed sign-ins are forgotten and the
+    reset is recorded in the activity log (never the password).
 """
 
 import argparse
@@ -13,10 +23,12 @@ import asyncio
 import getpass
 import sys
 import uuid
+from urllib.parse import urlsplit
 
 from app.core.audit import audit
-from app.core.database import SessionFactory, as_json, engine, execute, scalar
-from app.core.passwords import hash_password, password_problems
+from app.core.config import settings
+from app.core.database import SessionFactory, as_json, engine, execute, one, rows, scalar
+from app.core.passwords import hash_password, password_problems, verify_password
 from app.core.permissions import SUPER_ADMIN
 from app.services.accounts import users
 from app.services.system.common import EMAIL_RE, MEMBER_ID_RE
@@ -26,13 +38,13 @@ class CommandError(Exception):
     pass
 
 
-def read_password(from_stdin: bool, identifiers: list[str]) -> str:
+def read_password(from_stdin: bool, identifiers: list[str], prompt: str = "Password for the new super administrator: ") -> str:
     if from_stdin:
         password = sys.stdin.readline().rstrip("\r\n")
     else:
         if not sys.stdin.isatty():
             raise CommandError("No terminal for the password prompt; use --password-stdin.")
-        password = getpass.getpass("Password for the new super administrator: ")
+        password = getpass.getpass(prompt)
         if getpass.getpass("Repeat the password: ") != password:
             raise CommandError("The passwords do not match.")
     problems = password_problems(password, identifiers)
@@ -88,6 +100,78 @@ async def create_super_admin(*, member_id: str, email: str, name: str, password:
     return user_id
 
 
+def database_label() -> str:
+    """Which database the command acts on, without credentials: "online (host/name)" or "local (host/name)"."""
+    parts = urlsplit(settings.database_url)
+    where = f"{parts.hostname or 'local socket'}{':' + str(parts.port) if parts.port else ''}/{parts.path.lstrip('/')}"
+    return f"{'online' if settings.using_online_database else 'local'} ({where})"
+
+
+SUPER_ADMIN_ACCOUNT_SQL = """SELECT id, member_id, email, name, status FROM users
+   WHERE role = 'admin' AND permissions @> CAST(:perm AS jsonb)"""
+
+
+async def find_super_admin(db, *, member_id: str | None, email: str | None, lock: bool = False) -> dict:
+    """The super administrator named by member ID or email, or the only one when neither is given."""
+    params = {"perm": as_json([SUPER_ADMIN])}
+    sql = SUPER_ADMIN_ACCOUNT_SQL
+    if member_id:
+        sql += " AND lower(member_id) = lower(:member_id)"
+        params["member_id"] = member_id.strip()
+    elif email:
+        sql += " AND lower(email) = lower(:email)"
+        params["email"] = users.normalise_email(email)
+    found = await rows(db, sql + " ORDER BY member_id" + (" FOR UPDATE" if lock else ""), params)
+    if not found:
+        who = member_id or email
+        if who:
+            raise CommandError(f"No super administrator {who!r} was found.")
+        raise CommandError("There is no super administrator account; use create-super-admin.")
+    if len(found) > 1:
+        names = ", ".join(row["member_id"] for row in found)
+        raise CommandError(f"There are several super administrators ({names}); choose one with --member-id.")
+    return found[0]
+
+
+async def reset_super_admin_password(*, password: str, member_id: str | None = None, email: str | None = None) -> dict:
+    """Replaces the password of an existing super administrator; returns the account and the number of
+    sessions signed out. Nothing else about the account changes."""
+    from app.services.auth import clear_login_failures
+
+    async with SessionFactory() as db:
+        account = await find_super_admin(db, member_id=member_id, email=email, lock=True)
+        problems = password_problems(password, [account["member_id"], (account["email"] or "").split("@")[0], account["name"]])
+        if problems:
+            raise CommandError("The password does not meet the policy: " + " ".join(problems))
+        current = await one(db, "SELECT password_hash FROM users WHERE id = :id", {"id": account["id"]})
+        if current and current["password_hash"] and await verify_password(password, current["password_hash"]):
+            raise CommandError("Choose a password different from the current one.")
+        await execute(
+            db,
+            """UPDATE users SET password_hash = :hash, must_change_password = FALSE, password_changed_at = NOW(),
+                 failed_login_count = 0, updated_at = NOW() WHERE id = :id""",
+            {"hash": await hash_password(password), "id": account["id"]},
+        )
+        signed_out = await users.revoke_sessions(db, account["id"])
+        await execute(db, "UPDATE password_reset_tokens SET used_at = NOW() WHERE user_id = :id AND used_at IS NULL", {"id": account["id"]})
+        await clear_login_failures(db, account)
+        await audit(
+            db,
+            None,
+            "staff.password_reset",
+            "staff",
+            account["id"],
+            {
+                "memberId": account["member_id"],
+                "source": "app.cli reset-super-admin-password",
+                "sessionsSignedOut": signed_out,
+                "database": "online" if settings.using_online_database else "local",
+            },
+        )
+        await db.commit()
+    return {**account, "sessions_signed_out": signed_out}
+
+
 def parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="SIET AI Club operator commands")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -97,11 +181,31 @@ def parse(argv: list[str]) -> argparse.Namespace:
     create.add_argument("--name", required=True)
     create.add_argument("--password-stdin", action="store_true", help="read the password from the first line of standard input")
     create.add_argument("--additional", action="store_true", help="allow it even when a super administrator already exists")
+    reset = commands.add_parser("reset-super-admin-password", help="set a new password for an existing super administrator")
+    which = reset.add_mutually_exclusive_group()
+    which.add_argument("--member-id", help="sign-in ID of the super administrator (default: the only one)")
+    which.add_argument("--email", help="email address of the super administrator")
+    reset.add_argument("--password-stdin", action="store_true", help="read the password from the first line of standard input")
     return parser.parse_args(argv)
+
+
+async def _reset(args: argparse.Namespace) -> None:
+    print(f"Database: {database_label()}")
+    async with SessionFactory() as db:
+        account = await find_super_admin(db, member_id=args.member_id, email=args.email)
+    status = "" if account["status"] == "active" else f" (status {account['status']}; the status is not changed)"
+    print(f"Super administrator: {account['member_id']}{status}")
+    identifiers = [account["member_id"], (account["email"] or "").split("@")[0], account["name"]]
+    password = read_password(args.password_stdin, identifiers, f"New password for {account['member_id']}: ")
+    done = await reset_super_admin_password(password=password, member_id=account["member_id"])
+    print(f"Password changed for {done['member_id']}; {done['sessions_signed_out']} session(s) signed out. Sign in at /login.")
 
 
 async def _run(args: argparse.Namespace) -> None:
     try:
+        if args.command == "reset-super-admin-password":
+            await _reset(args)
+            return
         member_id, name = args.member_id.strip(), " ".join(args.name.split())
         if not MEMBER_ID_RE.match(member_id):
             raise CommandError("The member ID must be 3-80 characters: letters, digits, '.', '_', '/' or '-'.")

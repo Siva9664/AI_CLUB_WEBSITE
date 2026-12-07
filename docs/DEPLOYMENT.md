@@ -133,6 +133,30 @@ sudo -u aiclub env ENV_FILE=/etc/ai-club/production.env .venv/bin/python -m app.
 The command refuses to run when an active super administrator already exists. Further administrators are
 created on the **Staff Accounts** page. An existing database keeps its accounts.
 
+### Lost super administrator password
+
+Set a new password for an existing super administrator from the server (no web access needed):
+
+```bash
+cd /srv/ai-club/current/backend
+sudo -u aiclub env ENV_FILE=/etc/ai-club/production.env .venv/bin/python -m app.cli reset-super-admin-password \
+  --member-id ADMIN-01
+```
+
+- It acts on the database the API uses: `ONLINE_DATABASE_URL` when set (a hosted PostgreSQL), otherwise
+  `DATABASE_URL`. The first line of output names it (`Database: local (…)` or `Database: online (…)`, host
+  and database only, never the credentials); press Ctrl+C there if it is the wrong one.
+- `--member-id` or `--email` chooses the account; without either, the only super administrator is used (with
+  several, the command lists them and asks you to choose). Only accounts holding the super-administrator
+  permission can be reset this way; other staff are reset on the Staff Accounts page.
+- The new password is asked twice without echo (or read from the first line of standard input with
+  `--password-stdin`), must meet the password policy and must differ from the current one. It is stored only
+  as a scrypt hash and is never printed or logged.
+- Only the password changes: role, permissions, status, name, email and IDs stay as they are (a suspended
+  account stays suspended). Every session of the account is signed out, unused password-reset links are
+  cancelled, recent failed sign-ins are forgotten, and the reset is recorded in the activity log as
+  `staff.password_reset` (source `app.cli reset-super-admin-password`, without the password).
+
 ### Rolling back past the Express retirement
 
 Releases older than the Express retirement still expect `ai-club-legacy.service`. Rolling back to one of

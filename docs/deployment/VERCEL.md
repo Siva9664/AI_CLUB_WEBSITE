@@ -32,6 +32,10 @@ cookie stays first-party and the backend's origin and CSRF checks work exactly a
        --member-id ADMIN-01 --email admin@example.org --name "Club Administrator"
    ```
 
+A lost super administrator password is replaced the same way, from your computer:
+`ONLINE_DATABASE_URL='postgresql://…' uv --directory backend run python -m app.cli reset-super-admin-password --member-id ADMIN-01`
+(it prints `Database: online (…)` first; details in [DEPLOYMENT.md](../DEPLOYMENT.md#lost-super-administrator-password)).
+
 ## 2. Backend project
 
 Create a Vercel project from this repository with **Root Directory `backend`**. Vercel installs the

@@ -129,6 +129,13 @@ $env:ENV_FILE = "$env:ProgramData\AIClub\production.env"
 .\.venv\Scripts\python.exe -m app.cli create-super-admin --member-id ADMIN-01 --email admin@example.org --name "Club Administrator"
 ```
 
+If the super administrator's password is lost, set a new one from the same folder (it is asked twice and never
+shown; sessions are signed out and the reset is logged; see [DEPLOYMENT.md](DEPLOYMENT.md#lost-super-administrator-password)):
+
+```powershell
+.\.venv\Scripts\python.exe -m app.cli reset-super-admin-password --member-id ADMIN-01
+```
+
 Day to day: `start.ps1`, `stop.ps1`, `restart.ps1` (all accept `api`, `worker`, `web`), `status.ps1`, `logs.ps1`,
 `health.ps1`. Schedule restarts outside examination windows.
 
