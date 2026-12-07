@@ -116,9 +116,19 @@ class Session:
         self.http = httpx.AsyncClient(base_url=base, timeout=60, headers={"Origin": ORIGIN})
         self.csrf = ""
 
-    async def prepare(self) -> None:
-        response = await self.http.get("/api/v1/auth/csrf")
+    async def prepare(self, stats: "Stats | None" = None) -> bool:
+        """Fetches the CSRF token. With ``stats`` the request is timed and a busy answer (for example Nginx's
+        429 when many students share one address) is retried like every other request, as a student would
+        press "retry" on the sign-in page; it counts as an error only if it still fails."""
+        if stats is None:
+            response = await self.http.get("/api/v1/auth/csrf")
+            response.raise_for_status()
+        else:
+            response = await timed(stats, "csrf", lambda: self.http.get("/api/v1/auth/csrf"))
+            if response is None:
+                return False
         self.csrf = response.json()["csrfToken"]
+        return True
 
     def send(self, method: str, url: str, **kwargs):
         # Production has Nginx in front, which stamps the arrival time (X-Request-Start). Without --via-nginx
@@ -205,7 +215,8 @@ class Sampler:
 async def student_session(base: str, member_id: str, assessment_id: str, code_box: dict, stats: Stats, ack: dict) -> None:
     session = Session(base)
     try:
-        await session.prepare()
+        if not await session.prepare(stats):
+            return
         if not await timed(stats, "login", lambda: session.send("POST", "/api/v1/auth/login", json={"identifier": member_id, "password": PASSWORD})):
             return
         start_url = f"/api/v1/student/assessments/{assessment_id}/start"
@@ -690,6 +701,15 @@ async def main() -> int:
     finally:
         if args.via_nginx:
             subprocess.run(["docker", "logs", nginx_name], stdout=open(out / "nginx.log", "w"), stderr=subprocess.STDOUT, check=False)  # noqa: S603, S607, SIM115
+            # The site's own error log (upstream failures behind 502/504, rate-limit rejections) stays inside the
+            # container; keep a copy before it is removed.
+            with open(out / "nginx-error.log", "w") as error_log:
+                subprocess.run(  # noqa: S603
+                    ["docker", "exec", nginx_name, "cat", "/var/log/nginx/ai-club-error.log"],  # noqa: S607
+                    stdout=error_log,
+                    stderr=subprocess.STDOUT,
+                    check=False,
+                )
             stop_nginx(nginx_name)
         if server is not None:
             os.killpg(server.pid, signal.SIGTERM)
