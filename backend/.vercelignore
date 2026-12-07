@@ -1,0 +1,8 @@
+# Not part of the Vercel function bundle (the backend project's Root Directory is backend/).
+.venv/
+tests/
+scripts/
+.pytest_cache/
+.ruff_cache/
+**/__pycache__/
+.coverage*

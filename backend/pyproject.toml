@@ -51,3 +51,7 @@ dev = [
     "ruff>=0.17.6",
 ]
 
+# Vercel (backend deployed as its own project with Root Directory "backend"): the ASGI app it serves.
+# See docs/deployment/VERCEL.md. The Ubuntu/Windows installs use uvicorn and ignore this table.
+[tool.vercel]
+entrypoint = "app.main:app"

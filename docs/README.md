@@ -7,6 +7,7 @@ Current, maintained documents:
 - [RELEASE_NOTES.md](RELEASE_NOTES.md) — 2.0.0 contents, upgrade steps and known limitations
 - [DEPLOYMENT.md](DEPLOYMENT.md) — Ubuntu 24.04 installation, HTTPS/LAN, deploy, first administrator, rollback
 - [WINDOWS_DEPLOYMENT.md](WINDOWS_DEPLOYMENT.md) — Windows installation and operation
+- [deployment/VERCEL.md](deployment/VERCEL.md) — frontend and backend as separate Vercel projects with a hosted PostgreSQL, and what does not work there
 - [SCRIPTS.md](SCRIPTS.md) — management script reference
 - [API_CONTRACT_V1.md](API_CONTRACT_V1.md) — `/api/v1` contract
 - [API_PARITY_MATRIX.md](API_PARITY_MATRIX.md) — every retired Express route and its FastAPI replacement (generated)
@@ -16,5 +17,7 @@ Current, maintained documents:
 - [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) — load tests up to 500 concurrent students
 - [CHANGELOG.md](CHANGELOG.md)
 
-The other files in this directory are historical reports from earlier development phases. They describe the
-codebase as it was when they were written (Express-only, earlier schema) and are **not** current evidence.
+The other files in this directory are reference material (database schema, assessment design, roles,
+question banks, news). [reports/](reports/) holds the historical reports and evidence from earlier
+development phases. They describe the codebase as it was when they were written (Express-only, earlier
+schema) and are **not** current evidence.

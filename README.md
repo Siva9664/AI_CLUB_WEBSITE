@@ -18,7 +18,9 @@ Scheduler worker (python -m app.workers.run): email queue, news at 06:00 IST, cl
 | `server/data/` | git-ignored local development data (uploads, backups); the Express API that used to live in `server/` has been retired |
 | `scripts/` | the management scripts (setup, start, stop, restart, status, logs, test, build, health, deploy, backup, restore, rollback, clean) — see [docs/SCRIPTS.md](docs/SCRIPTS.md); Windows equivalents in `scripts/windows/` ([docs/WINDOWS_DEPLOYMENT.md](docs/WINDOWS_DEPLOYMENT.md)) |
 | `deploy/` | systemd units and Nginx configuration for Ubuntu 24.04 |
-| `docs/` | API contract, deployment guide and reports |
+| `frontend/vercel.json`, `backend/pyproject.toml` (`[tool.vercel]`) | Vercel configuration when frontend and backend are hosted as separate projects ([docs/deployment/VERCEL.md](docs/deployment/VERCEL.md)) |
+| `docs/` | guides and references ([docs/README.md](docs/README.md)); `docs/deployment/` hosting guides; `docs/reports/` historical reports and evidence |
+| `tests/load/` | the 500-student load test harness |
 | `.github/workflows/ci.yml` | CI: frontend, backend (including the API parity gate) and shell-script jobs. It never deploys. |
 
 ## Requirements
@@ -72,7 +74,11 @@ committed. Email delivery stays disabled until SMTP is configured; in developmen
 
 ## Deployment
 
-Production deployment is manual and explicit — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Production deployment is manual and explicit — see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) (Ubuntu, the
+complete option) or [docs/deployment/VERCEL.md](docs/deployment/VERCEL.md) (frontend and backend as separate
+Vercel projects with a hosted PostgreSQL; uploads, scheduled jobs and the backups page need extra services
+there). The backend uses `ONLINE_DATABASE_URL` (a hosted PostgreSQL) when it is set, and `DATABASE_URL`
+otherwise.
 Pushing to `main` runs CI only; no hosting provider deploys automatically.
 
 ## Status
