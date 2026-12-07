@@ -10,7 +10,7 @@
     "dev": "vite --mode development",
     "build": "vite build && node scripts/check-chunks.mjs",
     "preview": "vite preview --host 127.0.0.1",
-    "lint": "oxlint --deny-warnings src e2e scripts vite.config.js playwright.config.js",
+    "lint": "oxlint --deny-warnings src e2e audit scripts vite.config.js playwright.config.js playwright.audit.config.js",
     "test": "vitest run",
     "e2e": "playwright test",
     "brand:derivatives": "node scripts/brand-derivatives.mjs"
