@@ -83,6 +83,49 @@ jobs:
           uv run alembic downgrade 0002_platform_foundation
           uv run alembic upgrade head
 
+  e2e-dist:
+    name: Browser tests on the production build (Chromium, real Nginx config)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aiclub_test
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: aiclub_test
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aiclub_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_ADMIN_URL: postgresql://aiclub_test:ci-only-password@127.0.0.1:5434/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+        working-directory: backend
+      - run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - name: Build, serve frontend/dist with Nginx, run Playwright (home page with motion, exam, data-backed overflow)
+        run: scripts/dev/e2e.sh --dist --browsers chromium -- e2e/public.spec.js e2e/student-exam.spec.js e2e/portal-data-overflow.spec.js
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-dist-report
+          path: frontend/e2e/artifacts/
+          retention-days: 7
+
   scripts:
     name: Shell scripts (shellcheck, dry runs)
     runs-on: ubuntu-24.04

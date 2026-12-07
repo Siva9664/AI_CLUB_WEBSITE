@@ -28,6 +28,26 @@ for (const theme of THEMES) {
   });
 }
 
+test('home page renders its heading with motion allowed (3D hero loads) and raises no page errors', async ({ page }) => {
+  // The production build once threw "require_with_selector is not a function" here and left #root empty for
+  // every visitor who allows motion; run against the built site with scripts/dev/e2e.sh --dist.
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: /SIET AI Club/i })).toBeVisible();
+  const hero = page.locator('.hero-visual');
+  await expect(hero).toHaveCount(1);
+  await page.waitForLoadState('networkidle');
+  // Give the idle-time 3D import (and the scene's first frames) time to run.
+  await page.waitForTimeout(3_000);
+  await expect(page.getByRole('heading', { level: 1, name: /SIET AI Club/i })).toBeVisible();
+  expect(await page.locator('#root').evaluate((node) => node.childElementCount)).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+  test.info().annotations.push({ type: 'hero mode', description: (await hero.getAttribute('data-mode')) || '' });
+});
+
 test('navbar has exactly Home, Gallery, News, Contact Us, the theme switch and Login', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');

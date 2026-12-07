@@ -8,6 +8,8 @@
 # the operator command, validates the systemd units and the Nginx configuration from deploy/, starts uvicorn
 # and the worker as the unprivileged service user with the unit's ExecStart options, and checks the site
 # through Nginx (static build, security headers, SPA routes, API, sign-in, CSRF/origin checks, retired paths).
+# The home page is also opened in headless Chromium (the Playwright image, from the host) with motion allowed:
+# its H1 must show and no page error may occur.
 #
 # Usage: scripts/dev/staging-check.sh [--ref HEAD] [--keep-db]
 # Requires: docker, uv, psql, a running test cluster (scripts/test-db.sh). Nothing is deployed anywhere.
@@ -17,7 +19,7 @@ ref="HEAD"; keep_db=0
 while (($#)); do
   case "$1" in --ref) ref="$2"; shift ;; --keep-db) keep_db=1 ;; *) die "Unknown option $1" ;; esac; shift
 done
-require_cmd docker uv psql python3
+require_cmd docker uv psql python3 node
 load_env_file "${RUNTIME_DIR}/pg-test/test.env"
 [[ -n "${TEST_DATABASE_ADMIN_URL:-}" ]] || die "Run scripts/test-db.sh init first"
 [[ "${TEST_DATABASE_ADMIN_URL}" != *":5433/"* ]] || die "Refusing to use the application database port"
@@ -28,6 +30,7 @@ db="aiclub_staging_$(date +%Y%m%d%H%M%S)"
 work="$(mktemp -d)"; chmod 700 "${work}"
 # shellcheck disable=SC2317,SC2329  # invoked by the EXIT trap
 teardown() {
+  if [[ -n "${browser_pid:-}" ]]; then kill "${browser_pid}" 2>/dev/null || true; fi
   if ((keep_db)); then warn "Kept database ${db}"; else psql "${TEST_DATABASE_ADMIN_URL}" -XAtqc "DROP DATABASE IF EXISTS ${db} WITH (FORCE)" >/dev/null 2>&1 || true; fi
   rm -rf -- "${work}" 2>/dev/null || docker run --rm -v "${work}:/w" ubuntu:24.04 rm -rf /w/release /w/srv >/dev/null 2>&1 || true
   rm -rf -- "${work}" 2>/dev/null || true
@@ -58,6 +61,18 @@ CHAT_PROVIDER=faq
 GOOGLE_SHEETS_ENABLED=false
 ENV
 umask 022
+# Headless browser check of the built site: once the container's Nginx is up it writes browser.request; the
+# official Playwright image (Ubuntu 24.04) then opens the home page and writes browser.result for the container.
+pw_version="$(cd "${REPO_ROOT}/frontend" && node -p "require('@playwright/test/package.json').version")"
+(
+  for _ in $(seq 900); do [[ -f "${work}/browser.request" ]] && break; sleep 1; done
+  [[ -f "${work}/browser.request" ]] || exit 0
+  docker run --rm --network host --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -v "${REPO_ROOT}/frontend:${REPO_ROOT}/frontend:ro" -w "${REPO_ROOT}/frontend" "mcr.microsoft.com/playwright:v${pw_version}-noble" \
+    node scripts/smoke-home.mjs "http://127.0.0.1:${web_port}/" >"${work}/browser.result.tmp" 2>&1 || true
+  mv "${work}/browser.result.tmp" "${work}/browser.result"
+) &
+browser_pid=$!
 log "Running the staging install in ubuntu:24.04 (API ${api_port}, Nginx ${web_port})"
 # -i: the check script below is passed on standard input. The summary line is required, so a container
 # that ran nothing can never count as a pass.
@@ -151,8 +166,13 @@ check "backup overview API (encryption, restore availability)" bash -c "curl -s 
 check "session cookie is HttpOnly" bash -c "grep -q '#HttpOnly_' ${jar}"
 check "scheduler worker running as the service user" bash -c "sleep 3; kill -0 ${worker_pid} && ! grep -qi traceback /tmp/worker.log"
 check "API log free of errors" bash -c "! grep -qiE 'traceback|error' /tmp/api.log"
+touch /work/browser.request
+for _ in $(seq 240); do [[ -f /work/browser.result ]] && break; sleep 1; done
+echo "headless Chromium: $(cat /work/browser.result 2>/dev/null || echo 'no result')"
+check "home page shows its H1 in headless Chromium (motion allowed, no page errors)" grep -q '^OK ' /work/browser.result
 echo "staging checks: ${pass} passed, ${fail} failed"
 ((fail == 0))
 IN_CONTAINER
+wait "${browser_pid}" 2>/dev/null || true
 grep -qE '^staging checks: [1-9][0-9]* passed, 0 failed$' "${work}/checks.log" || die "Staging verification failed"
 ok "Staging verification passed"
