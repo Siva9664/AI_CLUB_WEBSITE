@@ -20,6 +20,9 @@ Operations and hosting (added on 2026-12-07):
   (`scripts/dev/e2e.sh --dist`, also in CI).
 - Environment templates list only what must be filled in, including an empty Google Sheets link line.
 - Historical reports moved to `docs/reports/`.
+- Load test `--via-nginx`: 500 students from one IP address fail on the per-IP Nginx limits (about 4 % refused,
+  0 lost answers, 0 duplicates); limits unchanged pending the owner's decision. Evidence:
+  [FULL_REPOSITORY_VERIFICATION_REPORT.md](../FULL_REPOSITORY_VERIFICATION_REPORT.md).
 
 Security and reliability (from the 2026-12-06 audit):
 

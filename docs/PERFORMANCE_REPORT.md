@@ -50,6 +50,27 @@ An earlier run with the same settings (`20261207-033259`) **failed at 500**: 6 s
 lost and no attempt was duplicated. The grace window was deliberately **not** widened; the client now
 re-enters the live code once, as a student would, and the rerun above passed with no re-entry needed.
 
+### Through the real Nginx configuration, one client IP — FAIL (2026-12-07)
+
+`exam_load.py --via-nginx` sends every request through the production Nginx configuration (nginx 1.24 in Docker,
+host network). Server (API, PostgreSQL, Nginx) on CPUs 0–1, load generator on CPUs 2–11 of **the same laptop**;
+all 500 students come from one IP address. Nine runs, all FAIL:
+
+| Run | Requests | Errors | start p95 | submit p95 | Lost answers | Duplicates | Note |
+|---|---|---|---|---|---|---|---|
+| `20261207-100806`, `-100841`, `-100915` | 0 | — | — | — | 0 | 0 | harness crashed on a 429 HTML answer to the CSRF fetch (fixed in `a28f680`) |
+| `20261207-101026` | 16 974 | 0.68 % | 28.9 s | 3.8 s | 0 | 0 | 448/500 attempts |
+| `20261207-101402` | 17 649 | 0.16 % | 39.1 s | 4.8 s | 0 | 0 | invalid: laptop suspended (battery) |
+| `20261207-101803` | 3 604 | 1.11 % | 29.6 s | — | 0 | 0 | invalid: suspends, memory guard |
+| `20261207-102356` | 13 732 | 0.19 % | 31.8 s | 4.2 s | 0 | 0 | memory guard (274 MB free) |
+| `20261207-102707` | 17 800 | 0.12 % | 34.0 s | 2.8 s | **0** | **0** | complete: 480/500 submitted and graded |
+| `20261207-103010` | 4 187 | 1.55 % | 15.2 s | — | 0 | 0 | memory guard (259 MB free) |
+
+The refusals come from Nginx's **per-IP** limits (`aiclub_auth` 401–611 and `aiclub_api` 110–118 rejections per
+run). A campus behind one public address therefore loses about 4 % of 500 students at sign-in/start. The limits
+were not raised: that trades brute-force protection for capacity and is the owner's decision (options: a higher
+limit for the campus range, staggered sign-in). No acknowledged answer was lost and no attempt duplicated.
+
 ### Twelve-CPU development machine (`20261206-180034`)
 
 Migration `0008` added a change-log trigger to every application table (including `assessment_answers`), so
@@ -101,6 +122,7 @@ was recorded.
   all 500 sign in within the same second), which is expected because password hashing is deliberately
   slow and is now bounded per process.
 - **250 concurrent students: verified in the full staged sequence** (10 → 25 → 50 → 100 → 250).
+- **500 students through Nginx from one IP address: FAIL** (per-IP rate limits, above).
 - Capacity above 500 was not tested.
 
 ## Defects found and fixed by load testing

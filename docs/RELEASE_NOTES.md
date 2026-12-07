@@ -79,6 +79,20 @@ or deployed. Verified status of every area, with evidence:
   p95 is about 40 s; use 4+ CPUs or staggered sign-in for large examinations
   ([PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md)).
 
+### Operations, hosting and fixes (2026-12-07)
+
+- **Blank home page in production builds** fixed (chunk order); the build now fails if a vendor chunk imports an
+  application chunk. Error boundaries show a Reload message instead of a blank page; a failing 3D scene falls back
+  to the static image.
+- No sideways scrolling on live monitoring, review and backups with real data at 320, 768 and 1024 px.
+- Browser tests run against the production build behind the real Nginx configuration (`scripts/dev/e2e.sh
+  --dist`, CI job `e2e-dist`).
+- `python -m app.cli reset-super-admin-password` replaces a lost super administrator password (local or online
+  database); all sessions are signed out and the reset is logged.
+- A hosted PostgreSQL is used when `ONLINE_DATABASE_URL` is set; the frontend and backend can be deployed as
+  separate Vercel projects, with the limitations in [deployment/VERCEL.md](deployment/VERCEL.md).
+- Space Grotesk from Google Fonts (CSP updated in Nginx, the API's static server and `vercel.json`).
+
 ### Security
 
 - `npm audit` (frontend): 0 vulnerabilities. `pip-audit` (backend): no known vulnerabilities. The six moderate
@@ -107,6 +121,11 @@ On Windows, `deploy.ps1` and `setup.ps1` remove the `AIClub-Legacy` scheduled ta
 **Rolling back** to a release from before the Express retirement needs that release's
 `ai-club-legacy.service` re-installed and `LEGACY_API_UPSTREAM` restored; rolling forward is preferred.
 
+**Manual env additions on an existing server** (`setup.sh` never rewrites the env file): add
+`TRUST_EDGE_REQUEST_START=true` (behind Nginx) and, when the club approves Sheets, the `GOOGLE_SHEETS_*` lines
+from `.env.example`. Before the first upgrade, check the production database (backup, `alembic current`, a
+rehearsal on a copy); it has not been inspected.
+
 ## New installations
 
 Follow [DEPLOYMENT.md](DEPLOYMENT.md). After the first deployment, create the first administrator with
@@ -121,6 +140,6 @@ Follow [DEPLOYMENT.md](DEPLOYMENT.md). After the first deployment, create the fi
   files verified, services started directly because the container does not run systemd as PID 1), not on
   the real server.
 - The **official logo** is still to be confirmed; the current logo is kept.
-- About 60 MB of files in `frontend/public` appear unused; they are kept until the owner approves deleting
-  them (list in the acceptance report).
+- **500 students from one IP address through Nginx** fail on the per-IP rate limits (about 4 % refused; no
+  answers lost). Raising the limits is the owner's decision ([PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md)).
 - **Production deployment** has not been performed and needs explicit approval.
