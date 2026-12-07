@@ -49,6 +49,7 @@ SESSION_SECRET=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
 ALLOWED_ORIGINS=http://127.0.0.1:${web_port}
 PUBLIC_SITE_URL=http://127.0.0.1:${web_port}
 ALLOW_INSECURE_HTTP=true
+TRUST_EDGE_REQUEST_START=true
 JOBS_OWNER=fastapi
 STORAGE_ROOT=/srv/ai-club/storage
 BACKUP_DIRECTORY=/srv/ai-club/backups

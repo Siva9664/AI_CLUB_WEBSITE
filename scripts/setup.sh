@@ -114,6 +114,9 @@ BACKUP_RETAIN_COUNT=14
 DB_POOL_SIZE=15
 DB_MAX_OVERFLOW=15
 DB_POOL_TIMEOUT_SECONDS=30
+# Nginx stamps X-Request-Start; access codes are judged at that arrival time even if a busy worker queued
+# the request (every request passes through Nginx, which overwrites any client-sent value).
+TRUST_EDGE_REQUEST_START=true
 EMAIL_DELIVERY_ENABLED=false
 CHAT_PROVIDER=faq
 # Encrypted backups: install the public key (see docs/DEPLOYMENT.md), then uncomment.

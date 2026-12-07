@@ -7,8 +7,29 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from app.core.config import settings
+
 logger = logging.getLogger("ai_club.http")
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
+_REQUEST_START = re.compile(r"^(?:t=)?(\d{9,11}(?:\.\d{1,6})?)$")
+MAX_EDGE_QUEUE_SECONDS = 120.0
+
+
+def arrival_monotonic(edge_header: str | None, now_monotonic: float, now_wall: float) -> float:
+    """Monotonic time at which the request reached the server.
+
+    Without a trusted edge stamp this is the moment the application saw the request. With one (Nginx
+    ``X-Request-Start: t=<epoch seconds>``) it is moved back by the time the request spent queued before the
+    application could read it; stamps in the future or more than two minutes old are ignored."""
+    if not edge_header or not settings.trust_edge_request_start:
+        return now_monotonic
+    match = _REQUEST_START.fullmatch(edge_header.strip())
+    if not match:
+        return now_monotonic
+    queued = now_wall - float(match.group(1))
+    if not 0 < queued <= MAX_EDGE_QUEUE_SECONDS:
+        return now_monotonic
+    return now_monotonic - queued
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
@@ -18,7 +39,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         request.state.request_id = request_id
         # Monotonic arrival time: lets time-sensitive checks (rotating access codes) use the moment the
         # request reached the server rather than when it was processed after queueing under load.
-        request.state.received_monotonic = time.monotonic()
+        request.state.received_monotonic = arrival_monotonic(request.headers.get("x-request-start"), time.monotonic(), time.time())
         started = time.perf_counter()
         status_code = 500
         try:

@@ -189,3 +189,46 @@ async def test_code_valid_on_arrival_is_honoured_after_server_side_queueing(mana
     queued(30)  # arrived at boundary+50 while the code was current, processed 30 s later
     accepted = await start(student_api, assessment_id, code)
     assert accepted.status_code == 200, accepted.text
+
+
+def test_edge_arrival_stamp_is_used_only_when_trusted_and_plausible(monkeypatch):
+    from app.core.config import settings
+    from app.middleware.request_context import arrival_monotonic
+
+    now_mono, now_wall = 5_000.0, 1_800_000_000.0
+    monkeypatch.setattr(settings, "trust_edge_request_start", False)
+    assert arrival_monotonic(f"t={now_wall - 30}", now_mono, now_wall) == now_mono  # not trusted: ignored
+    monkeypatch.setattr(settings, "trust_edge_request_start", True)
+    assert arrival_monotonic(f"t={now_wall - 30:.3f}", now_mono, now_wall) == pytest.approx(now_mono - 30)
+    assert arrival_monotonic(f"{now_wall - 12.5}", now_mono, now_wall) == pytest.approx(now_mono - 12.5)
+    assert arrival_monotonic(f"t={now_wall + 5}", now_mono, now_wall) == now_mono  # from the future
+    assert arrival_monotonic(f"t={now_wall - 500}", now_mono, now_wall) == now_mono  # older than the 120 s cap
+    for bad in ("", "t=", "t=abc", "t=1e9", "t=-5", "1800000000;drop"):
+        assert arrival_monotonic(bad, now_mono, now_wall) == now_mono
+
+
+async def test_code_valid_when_request_reached_nginx_is_accepted_after_socket_queueing(manager, signed_in, frozen, monkeypatch):
+    """The 2-CPU load test refused 6 correct codes: their requests waited in a busy worker's socket queue,
+    before the application could stamp them, past the rotation and grace. Behind Nginx the arrival stamp
+    (X-Request-Start) is used, so a code that was valid when the request reached the server is accepted."""
+    from app.core.config import settings
+
+    student_api, _ = await signed_in("student")
+    other_api, _ = await signed_in("student")
+    boundary = datetime.fromtimestamp((int(frozen.now.timestamp()) // 60 + 1) * 60, UTC)
+    frozen.set(boundary + timedelta(seconds=50))
+    assessment_id = await _published(manager, frozen)
+    code = (await manager.get(f"/api/v1/admin/assessments/{assessment_id}/access-code")).json()["code"]
+    url = f"/api/v1/student/assessments/{assessment_id}/start"
+
+    frozen.set(boundary + timedelta(seconds=80))  # processed in the next window, past the 10 s grace
+    stamp = {"X-Request-Start": f"t={time.time() - 30:.3f}"}  # reached Nginx at boundary+50, code then current
+
+    monkeypatch.setattr(settings, "trust_edge_request_start", False)
+    assert (await student_api.post(url, json={"access_code": code}, headers=stamp)).status_code == 403  # not trusted
+
+    monkeypatch.setattr(settings, "trust_edge_request_start", True)
+    old_stamp = {"X-Request-Start": f"t={time.time() - 300:.3f}"}  # beyond the cap: no credit
+    assert (await other_api.post(url, json={"access_code": code}, headers=old_stamp)).status_code == 403
+    accepted = await student_api.post(url, json={"access_code": code}, headers=stamp)
+    assert accepted.status_code == 200, accepted.text

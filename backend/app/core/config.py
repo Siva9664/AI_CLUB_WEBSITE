@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     # production only for private, loopback or *.local hosts, and drops the Secure cookie flag
     # (browsers refuse Secure cookies over HTTP). Never enable for an Internet-facing site.
     allow_insecure_http: bool = Field(default=False, validation_alias=AliasChoices("ALLOW_INSECURE_HTTP"))
+    # Behind Nginx: honour its X-Request-Start stamp (the moment the request reached the server), so a
+    # request that waited in the socket queue of a busy worker is still judged at its arrival time (access
+    # codes). Nginx overwrites any client-sent value; enable only when every request passes through Nginx.
+    trust_edge_request_start: bool = Field(default=False, validation_alias=AliasChoices("TRUST_EDGE_REQUEST_START"))
 
     # Only one process may run scheduled work: "fastapi" (the worker service) or "none".
     jobs_owner: str = Field(default="fastapi", validation_alias=AliasChoices("JOBS_OWNER"))

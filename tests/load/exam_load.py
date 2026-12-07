@@ -118,7 +118,9 @@ class Session:
         self.csrf = response.json()["csrfToken"]
 
     def send(self, method: str, url: str, **kwargs):
-        headers = {"X-CSRF-Token": self.csrf, **kwargs.pop("headers", {})}
+        # Production has Nginx in front, which stamps the arrival time (X-Request-Start). The load test talks
+        # to uvicorn directly, so the client stamps the moment it sends (same machine: arrival = send).
+        headers = {"X-CSRF-Token": self.csrf, "X-Request-Start": f"t={time.time():.3f}", **kwargs.pop("headers", {})}
         return self.http.request(method, url, headers=headers, **kwargs)
 
     async def close(self) -> None:
@@ -454,6 +456,7 @@ def write_summary(out: Path, results: dict) -> None:
         f"Server: uvicorn, {results['workers']} workers, PostgreSQL {results['postgres']} (isolated test cluster)"
         + (f"; API and database pinned to {len(results['server_cpus'])} CPUs {results['server_cpus']}." if results.get("server_cpus") else "."),
         "Clients retry 503/429 like the exam page (Retry-After or 1, 2, 4 s, five attempts); "
+        "requests carry an Nginx-style arrival stamp (X-Request-Start, trusted as in production); "
         "a student whose access code expired while the request waited re-enters the current code once "
         "(counted in client retries as start_code_reentry); a request counts as an error only if it still fails.",
         f"Session: login, double start, load attempt, {results['questions']} autosaves, submit twice (idempotent).",
@@ -514,6 +517,7 @@ async def main() -> int:
             "ALLOWED_ORIGINS": ORIGIN,
             "LEGACY_API_UPSTREAM": "",
             "RUN_JOBS": "false",
+            "TRUST_EDGE_REQUEST_START": "true",  # as in production behind Nginx (setup.sh)
             "ENV_FILE": str(out / "none.env"),
             "STORAGE_ROOT": str(out / "storage"),
         }
