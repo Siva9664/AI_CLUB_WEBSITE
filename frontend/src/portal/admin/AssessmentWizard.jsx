@@ -22,7 +22,7 @@ function PreviewStep({ state, form }) {
     <Card className="grid gap-3 p-4">
       <p className="m-0 flex flex-wrap items-center gap-2 font-semibold">{check.ok ? <Badge tone="success" icon={Check}>Ready to publish</Badge> : <Badge tone="danger">Needs attention</Badge>}</p>
       {!check.ok && <ul className="m-0 list-disc pl-5 text-sm" role="alert">{check.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
-      <div className="ui-table-scroll"><table className="ui-table text-sm"><caption className="sr-only">Requested and available questions</caption>
+      <div className="ui-table-scroll" role="region" aria-label="Requested and available questions" tabIndex={0}><table className="ui-table text-sm"><caption className="sr-only">Requested and available questions</caption>
         <thead><tr><th scope="col">Pool</th><th scope="col">Requested</th><th scope="col">Available (approved)</th></tr></thead>
         <tbody>{requested.map(([level, wanted]) => <tr key={level}><th scope="row">{level === 'total' ? 'All difficulties' : level}</th><td>{wanted}</td><td className={(check.available?.[level] ?? 0) < wanted ? 'font-bold text-[var(--danger,#b42318)]' : ''}>{check.available?.[level] ?? 0}</td></tr>)}</tbody>
       </table></div>
@@ -216,5 +216,7 @@ export default function AssessmentWizard() {
   } else {
     body = <WizardBody key={assessmentId || 'new'} initial={assessment.data ? formFromConfig(assessment.data.config, assessment.data.marks_visible) : emptyForm()} assessment={assessment.data} banks={bankItems} banksState={{ loading: banks.loading, error: banks.error }} />;
   }
-  return <PortalShell section="Assessments" crumbs={[{ label: 'Administration', to: '/admin/dashboard' }, { label: 'Assessments', to: '/admin/assessments' }, { label: editing ? 'Edit' : 'New' }]}>{body}</PortalShell>;
+  // The wizard renders its own heading; loading, error and read-only states get the same page title.
+  const heading = body.type === WizardBody ? null : <PortalHeading eyebrow="Assessment wizard" title="Edit assessment" actions={<Button to="/admin/assessments" icon={ArrowLeft}>Back to assessments</Button>} />;
+  return <PortalShell section="Assessments" crumbs={[{ label: 'Administration', to: '/admin/dashboard' }, { label: 'Assessments', to: '/admin/assessments' }, { label: editing ? 'Edit' : 'New' }]}>{heading}{body}</PortalShell>;
 }

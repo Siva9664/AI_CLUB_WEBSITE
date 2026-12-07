@@ -523,7 +523,8 @@
     position: fixed;
     z-index: 90;
     right: 1rem;
-    bottom: 1rem;
+    /* Above the chat launcher (3.5rem, fixed in the same corner) so a toast never covers it. */
+    bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.25rem);
     display: grid;
     gap: 0.5rem;
     width: min(24rem, calc(100vw - 2rem));

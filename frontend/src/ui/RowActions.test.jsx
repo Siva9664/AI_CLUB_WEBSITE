@@ -55,4 +55,16 @@ describe('RowActions', () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
+
+  it('stays open when an unrelated text field scrolls, and closes when the page scrolls', () => {
+    const { trigger } = setup();
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    fireEvent.click(trigger);
+    fireEvent.scroll(field);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    fireEvent.scroll(document);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    field.remove();
+  });
 });

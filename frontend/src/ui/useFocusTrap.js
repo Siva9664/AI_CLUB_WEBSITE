@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const FOCUSABLE = 'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 
@@ -14,11 +14,14 @@ export function focusableWithin(node) {
 export function useFocusTrap(ref, { active = true, onEscape, initialFocusRef, lockScroll = true } = {}) {
   const escapeRef = useRef(onEscape);
   useEffect(() => { escapeRef.current = onEscape; }, [onEscape]);
+  // The element focused when the component first rendered: an `autoFocus` field inside the dialog takes focus
+  // before the effect below runs, and focus must still return to the control that opened the dialog.
+  const [opener] = useState(() => (typeof document === 'undefined' ? null : document.activeElement));
 
   useEffect(() => {
     if (!active) return undefined;
     const node = ref.current;
-    const previous = document.activeElement;
+    const previous = node && node.contains(document.activeElement) ? opener : document.activeElement;
     const first = initialFocusRef?.current || focusableWithin(node)[0] || node;
     first?.focus?.({ preventScroll: true });
 
@@ -49,5 +52,5 @@ export function useFocusTrap(ref, { active = true, onEscape, initialFocusRef, lo
       if (lockScroll) document.body.style.overflow = overflow;
       if (previous && typeof previous.focus === 'function' && document.contains(previous)) previous.focus({ preventScroll: true });
     };
-  }, [active, ref, initialFocusRef, lockScroll]);
+  }, [active, ref, initialFocusRef, lockScroll, opener]);
 }

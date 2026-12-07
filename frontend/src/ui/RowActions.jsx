@@ -23,8 +23,9 @@ export function RowActions({ subject, primary, items }) {
   const menu = useRef(null);
   const id = useId();
 
-  const close = (focusTrigger = true) => { setOpen(false); if (focusTrigger) trigger.current?.focus(); };
+  const close = (focusTrigger = true) => { setOpen(false); setPosition(null); if (focusTrigger) trigger.current?.focus(); };
 
+  // The menu stays invisible until it has been placed next to its button (measured in a layout effect).
   useLayoutEffect(() => {
     if (!open || !trigger.current) return;
     const rect = trigger.current.getBoundingClientRect();
@@ -34,8 +35,13 @@ export function RowActions({ subject, primary, items }) {
       top: below ? rect.bottom + 6 : Math.max(8, rect.top - 6 - height),
       left: Math.min(Math.max(8, rect.right - MENU_WIDTH), window.innerWidth - MENU_WIDTH - 8),
     });
-    menu.current?.querySelector('[role="menuitem"]')?.focus();
   }, [open]);
+
+  // Focus the first item only once the menu is in place, and without scrolling: focusing it while it was still
+  // drawn off-screen could scroll the page, and any scroll closes the menu again.
+  useEffect(() => {
+    if (open && position) menu.current?.querySelector('[role="menuitem"]')?.focus({ preventScroll: true });
+  }, [open, position]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -43,13 +49,19 @@ export function RowActions({ subject, primary, items }) {
       if (!menu.current?.contains(event.target) && !trigger.current?.contains(event.target)) setOpen(false);
     };
     const away = () => setOpen(false);
+    // Only a scroll that moves the button (the page or a container holding it) closes the menu; a text field that
+    // scrolls its own content (a long search term when it loses focus) does not.
+    const scrolled = (event) => {
+      const target = event.target;
+      if (target === document || target === document.documentElement || target === document.body || target?.contains?.(trigger.current)) setOpen(false);
+    };
     document.addEventListener('pointerdown', outside);
     window.addEventListener('resize', away);
-    window.addEventListener('scroll', away, true);
+    window.addEventListener('scroll', scrolled, true);
     return () => {
       document.removeEventListener('pointerdown', outside);
       window.removeEventListener('resize', away);
-      window.removeEventListener('scroll', away, true);
+      window.removeEventListener('scroll', scrolled, true);
     };
   }, [open]);
 
@@ -75,7 +87,7 @@ export function RowActions({ subject, primary, items }) {
       <MoreHorizontal size={16} aria-hidden="true" />
     </button>}
     {open && createPortal(<div ref={menu} id={id} role="menu" aria-label={`Actions for ${subject}`} className="ui-menu ui-glass"
-      style={{ top: position?.top ?? -9999, left: position?.left ?? -9999, width: MENU_WIDTH }} onKeyDown={onKeyDown}>
+      style={{ top: position?.top ?? 0, left: position?.left ?? 0, width: MENU_WIDTH, visibility: position ? 'visible' : 'hidden' }} onKeyDown={onKeyDown}>
       {actions.map(({ label, icon: Icon, onClick, to, danger }) => {
         const content = <>{Icon && <Icon size={16} aria-hidden="true" />}<span>{label}</span></>;
         const className = cx('ui-menu__item', danger && 'ui-menu__item--danger');
