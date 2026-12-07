@@ -31,4 +31,4 @@ The project starts in its portable local demo, the production frontend build suc
 
 ## Evidence
 
-See [command results](docs/qa-evidence/command-results.md) and [browser results](docs/qa-evidence/browser-results.json). The generated screenshots were removed at the user's request.
+See [command results](qa-evidence/command-results.md) and [browser results](qa-evidence/browser-results.json). The generated screenshots were removed at the user's request.

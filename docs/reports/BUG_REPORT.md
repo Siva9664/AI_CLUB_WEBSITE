@@ -12,7 +12,7 @@
 ## Verification findings
 
 - Browser QA: **164 passed, 0 failed**, zero horizontal overflow, zero captured browser errors.
-- Maintained Node test suite: see final result in [command results](docs/qa-evidence/command-results.md).
+- Maintained Node test suite: see final result in [command results](qa-evidence/command-results.md).
 - Production build: passes; Vite reports a 555.76 kB minified JavaScript chunk.
 - Lint: exits 0 with existing warnings, including unused imports/variables, state updates in effects, render purity, and hook dependency warnings.
 

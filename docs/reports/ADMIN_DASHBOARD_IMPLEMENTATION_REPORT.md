@@ -1,6 +1,6 @@
 # Administrator dashboard implementation report
 
-> **Historical report.** Times and results below describe the checkout at the time of writing. News collection now runs daily at **06:00 IST** in the FastAPI worker; see [NEWS_SCHEDULER_DEPLOYMENT.md](NEWS_SCHEDULER_DEPLOYMENT.md) and the current [acceptance report](../ACCEPTANCE_REPORT.md).
+> **Historical report.** Times and results below describe the checkout at the time of writing. News collection now runs daily at **06:00 IST** in the FastAPI worker; see [NEWS_SCHEDULER_DEPLOYMENT.md](../NEWS_SCHEDULER_DEPLOYMENT.md) and the current [acceptance report](../../ACCEPTANCE_REPORT.md).
 
 Date: 2026-12-04. Current source: branch `audit/production-readiness-2026-12-02`, base SHA `080afa1e6193238eff653b557e7c3d0a68d26383`.
 

@@ -1,6 +1,6 @@
 # Security Review
 
-> **Historical snapshot (2026-11-29).** Current checkout review is in [FINAL_COMPREHENSIVE_AUDIT_REPORT.md](FINAL_COMPREHENSIVE_AUDIT_REPORT.md) and [COMPLETE_FUNCTIONAL_TEST_REPORT.md](COMPLETE_FUNCTIONAL_TEST_REPORT.md). Historical test/deployment claims below are not current release acceptance.
+> **Historical snapshot (2026-11-29).** Current checkout review is in [FINAL_COMPREHENSIVE_AUDIT_REPORT.md](reports/FINAL_COMPREHENSIVE_AUDIT_REPORT.md) and [COMPLETE_FUNCTIONAL_TEST_REPORT.md](reports/COMPLETE_FUNCTIONAL_TEST_REPORT.md). Historical test/deployment claims below are not current release acceptance.
 
 > **FastAPI candidate addendum (2026-12-04):** Account operations now enforce active-admin access, student-management permission boundaries, admin-only privilege changes, session revocation, no-store one-time reset responses, and a transaction-serialized final-super-admin guard in code. The code has only passed Python syntax compilation; authorization/database behavior, concurrency, CSRF/CORS through HTTP, secret scanning, and penetration testing are NOT TESTED. Do not route production traffic to this candidate.
 

@@ -19,6 +19,6 @@ Routes include the public home and login pages, admin dashboard/students/assessm
 - 72 route/viewport pairs rendered and checked.
 - **0 horizontal overflows** across the tested pairs.
 - **0 browser errors** captured by the QA runner.
-- The 72 generated screenshots were deleted at the user's request. Machine-readable viewport and pass/fail details remain in [browser-results.json](docs/qa-evidence/browser-results.json).
+- The 72 generated screenshots were deleted at the user's request. Machine-readable viewport and pass/fail details remain in [browser-results.json](qa-evidence/browser-results.json).
 
 These are Chromium checks at representative viewport sizes. They do not replace testing on physical devices, other browser engines, or assistive technologies.

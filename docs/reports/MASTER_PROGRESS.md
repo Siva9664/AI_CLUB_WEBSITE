@@ -55,4 +55,4 @@ This is the active status for this workspace. Older PASS checklists in repositor
 - Dedicated secret scanning is not available in this host (`gitleaks`, `trufflehog`, and `detect-secrets` are absent); no commit or push was made.
 - No clean release branch, commit, push, local/remote SHA match, or deployed SHA exists. No production deployment was attempted.
 
-See [API_MIGRATION_MATRIX.md](API_MIGRATION_MATRIX.md), [FASTAPI_IMPLEMENTATION_REPORT.md](FASTAPI_IMPLEMENTATION_REPORT.md), [ENVIRONMENT_RECOVERY.md](ENVIRONMENT_RECOVERY.md), [ADMIN_MODULE_INVENTORY.md](ADMIN_MODULE_INVENTORY.md), and [COMPLETE_FUNCTIONAL_TEST_REPORT.md](COMPLETE_FUNCTIONAL_TEST_REPORT.md).
+See [API_MIGRATION_MATRIX.md](API_MIGRATION_MATRIX.md), [FASTAPI_IMPLEMENTATION_REPORT.md](FASTAPI_IMPLEMENTATION_REPORT.md), [ENVIRONMENT_RECOVERY.md](../ENVIRONMENT_RECOVERY.md), [ADMIN_MODULE_INVENTORY.md](ADMIN_MODULE_INVENTORY.md), and [COMPLETE_FUNCTIONAL_TEST_REPORT.md](COMPLETE_FUNCTIONAL_TEST_REPORT.md).

@@ -18,4 +18,4 @@
 
 ## Not verified against production
 
-The complete endpoint set was not exhaustively exercised against a production database or deployed host. Production TLS, proxy headers, external storage, email delivery, live backup/restore, and production migration execution remain release checks. Detailed automated/browser evidence is in [browser-results.json](docs/qa-evidence/browser-results.json) and [command results](docs/qa-evidence/command-results.md).
+The complete endpoint set was not exhaustively exercised against a production database or deployed host. Production TLS, proxy headers, external storage, email delivery, live backup/restore, and production migration execution remain release checks. Detailed automated/browser evidence is in [browser-results.json](qa-evidence/browser-results.json) and [command results](qa-evidence/command-results.md).

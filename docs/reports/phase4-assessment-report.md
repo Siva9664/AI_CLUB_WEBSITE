@@ -50,7 +50,7 @@ Original site: not edited.
 - Original protected project was never written to. Its existing uncommitted Git changes were left alone.
 
 ## Screenshots
-Screenshots are in docs/phase4-assessment-evidence:
+Screenshots are in docs/reports/phase4-assessment-evidence:
 - admin-assessments-1440.png, admin-assessments-390.png
 - admin-question-bank-1440.png
 - admin-create-assessment-1440.png, admin-create-assessment-390.png

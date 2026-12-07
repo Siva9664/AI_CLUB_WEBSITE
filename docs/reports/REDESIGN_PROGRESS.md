@@ -173,11 +173,11 @@
 ### Phase 12 — Documentation
 - **Status**: PENDING
 - **Create**: 
-  - docs/REDESIGN_PROGRESS.md (current file)
+  - docs/reports/REDESIGN_PROGRESS.md (current file)
   - docs/DESIGN_SYSTEM.md
-  - docs/PAGE_CHANGES.md
+  - docs/reports/PAGE_CHANGES.md
   - docs/UI_COMPONENT_INVENTORY.md
-  - docs/RESPONSIVE_TEST_REPORT.md
+  - docs/reports/RESPONSIVE_TEST_REPORT.md
   - docs/ACCESSIBILITY_REPORT.md
   - docs/PERFORMANCE_TEST_REPORT.md
   - docs/FUNCTIONAL_VERIFICATION_REPORT.md
@@ -193,11 +193,11 @@
 - **Next**: Git verification and release preparation
 
 ## Modified Files (List)
-- docs/PAGE_CHANGES.md - Ported from backup/local-main-20261205
-- docs/API_TEST_REPORT.md - Ported from backup/local-main-20261205
+- docs/reports/PAGE_CHANGES.md - Ported from backup/local-main-20261205
+- docs/reports/API_TEST_REPORT.md - Ported from backup/local-main-20261205
 - src/pages/ChatPage.jsx - Fixed useState(() => [greeting()])
 - .gitignore - Added __pycache__/ and *.pyc entries
-- docs/ASSESSMENT_MODULE_REPORT.md - Ported from backup (status: verified)
+- docs/reports/ASSESSMENT_MODULE_REPORT.md - Ported from backup (status: verified)
 
 ## Functional Verification
 - ChatPage greeting fix: PASS (useState(() => [greeting()]) verified)

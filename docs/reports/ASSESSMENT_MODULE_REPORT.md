@@ -40,7 +40,7 @@ Added PostgreSQL migration `server/migrations/pg/010_assessment_question_bank_an
 - Adds student profile batch, section, and team fields; attempt submission reason and result-availability timestamps; stable answer option identifiers.
 - Updates backup/restore table coverage and PostgreSQL migration readiness to migration 10.
 
-See [PostgreSQL schema notes](docs/POSTGRESQL_SCHEMA.md#23-assessment-engine).
+See [PostgreSQL schema notes](../POSTGRESQL_SCHEMA.md#23-assessment-engine).
 
 ## API changes
 

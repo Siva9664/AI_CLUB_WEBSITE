@@ -32,7 +32,7 @@ All paths are under `C:\Users\ragul\Desktop\AI_CLUB_UI_EXPERIMENT`:
 - `src/pages/AdminStudentsPage.jsx`
 - `src/pages/ChangePasswordPage.jsx`
 - `test/dashboard-design.test.js` — two contrast regression tests
-- This report and screenshots under `docs/phase1c-evidence/`.
+- This report and screenshots under `docs/reports/phase1c-evidence/`.
 
 Earlier Phase 1A/1B working-tree changes were preserved. The cumulative Git diff includes those prior changes; they were not restarted or overwritten. MemberDirectoryPage and MemberProfilePage JSX/API behavior were left unchanged; their presentation is redesigned through the shared stylesheet.
 

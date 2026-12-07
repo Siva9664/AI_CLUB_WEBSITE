@@ -15,7 +15,7 @@ Visual-correction files:
 - `src/pages/StudentLoginPage.jsx` — student identity/copy and layout
 - `src/pages/ChangePasswordPage.jsx` — shared presentation; submission behavior unchanged
 - `test/dashboard-design.test.js` — authentication palette/effect regression
-- This report and six screenshots under `docs/phase1c-login-evidence/`.
+- This report and six screenshots under `docs/reports/phase1c-login-evidence/`.
 
 Earlier Phase 1A/1B/1C changes remain in the cumulative dirty worktree.
 
@@ -55,9 +55,9 @@ React review found no blocking issue: hook ordering/state and submission handler
 
 | Page | Desktop, 1440px | Mobile, 390px |
 | --- | --- | --- |
-| Student Login | [Screenshot](C:/Users/ragul/Desktop/AI_CLUB_UI_EXPERIMENT/docs/phase1c-login-evidence/student-login-1440.jpg) | [Screenshot](C:/Users/ragul/Desktop/AI_CLUB_UI_EXPERIMENT/docs/phase1c-login-evidence/student-login-390.jpg) |
-| Admin Login | [Screenshot](C:/Users/ragul/Desktop/AI_CLUB_UI_EXPERIMENT/docs/phase1c-login-evidence/admin-login-1440.jpg) | [Screenshot](C:/Users/ragul/Desktop/AI_CLUB_UI_EXPERIMENT/docs/phase1c-login-evidence/admin-login-390.jpg) |
-| Change Password | [Screenshot](C:/Users/ragul/Desktop/AI_CLUB_UI_EXPERIMENT/docs/phase1c-login-evidence/change-password-1440.jpg) | [Screenshot](C:/Users/ragul/Desktop/AI_CLUB_UI_EXPERIMENT/docs/phase1c-login-evidence/change-password-390.jpg) |
+| Student Login | [Screenshot](phase1c-login-evidence/student-login-1440.jpg) | [Screenshot](phase1c-login-evidence/student-login-390.jpg) |
+| Admin Login | [Screenshot](phase1c-login-evidence/admin-login-1440.jpg) | [Screenshot](phase1c-login-evidence/admin-login-390.jpg) |
+| Change Password | [Screenshot](phase1c-login-evidence/change-password-1440.jpg) | [Screenshot](phase1c-login-evidence/change-password-390.jpg) |
 
 ## Remaining issues and verification limits
 

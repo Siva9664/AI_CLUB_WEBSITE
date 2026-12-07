@@ -101,7 +101,7 @@ Computer-use/browser verification used clearly labeled demo accounts and a separ
 | Public regression | Home, Gallery, News, and About rendered at both 390px and 1500px with their existing headings/layouts |
 | Browser/server logs | No console errors/warnings in the captured test tabs; QA API error log empty |
 
-Browser screenshots retained in `docs/phase1b-evidence/`:
+Browser screenshots retained in `docs/reports/phase1b-evidence/`:
 
 - `member-desktop.jpg`: 1500px authenticated profile with demo photo.
 - `member-mobile.jpg`: 390px authenticated profile.

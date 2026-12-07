@@ -12,7 +12,7 @@ The connected GitHub read confirms remote `main` at `615778a8b813641a7c2d1da1bd1
 
 - Portable demo starts without using `DATABASE_URL` or `TEST_DATABASE_URL` and stores its database under ignored `server/data/portable-demo-postgres`.
 - Frontend build succeeds and Railway config points to `npm start` with `/api/health` as its health check.
-- Maintained automated and browser QA results are recorded in [command results](docs/qa-evidence/command-results.md).
+- Maintained automated and browser QA results are recorded in [command results](qa-evidence/command-results.md).
 - Legacy acceptance runner with hard-coded credentials/shared-database fallback has been retired.
 
 ## Required before deployment
