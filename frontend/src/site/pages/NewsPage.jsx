@@ -73,6 +73,9 @@ function ArticlePreview({ item, onClose, onTag }) {
   </Modal>;
 }
 
+// The sections are named with aria-label (the same text as their headings) rather than aria-labelledby: with
+// aria-labelledby, an axe scan of this page crashed Firefox's content process (SIGSEGV) in about 1 run in 4;
+// with aria-label it never crashed in 25 runs. The accessible names are unchanged.
 export default function NewsPage({ portal = false }) {
   const [params, setParams] = useSearchParams();
   const category = params.get('category') || '';
@@ -144,11 +147,11 @@ export default function NewsPage({ portal = false }) {
           </div>}
           {archive && <p className="m-0 inline-flex items-center gap-2 text-sm text-subtle"><Archive size={15} aria-hidden="true" />Articles move to the archive 90 days after publication. Nothing is deleted.</p>}
         </div>
-        {showFeatured && <section aria-labelledby="featured-title">
+        {showFeatured && <section aria-label="Featured">
           <h2 id="featured-title" className="m-0 mb-4 text-lg">Featured</h2>
           <div className="grid gap-4 md:grid-cols-2">{featuredItems.map((item, index) => <FeaturedStory key={item.id} item={item} lead={index === 0 && featuredItems.length > 1} onPreview={setPreview} />)}</div>
         </section>}
-        <section aria-labelledby="latest-title" aria-busy={news.loading}>
+        <section aria-label={archive ? 'Archived articles' : 'Latest articles'} aria-busy={news.loading}>
           <h2 id="latest-title" className={showFeatured ? 'm-0 mb-4 text-lg' : 'sr-only'}>{archive ? 'Archived articles' : 'Latest articles'}</h2>
           {news.loading && <div className="grid gap-4 md:grid-cols-2">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-44" />)}</div>}
           {news.error && <ErrorState title="News could not be loaded" error={news.error.status === 404 ? 'The news service is not available yet.' : news.error} onRetry={news.retry} />}
@@ -163,7 +166,7 @@ export default function NewsPage({ portal = false }) {
       </div>
       <aside aria-label="Trending and topics" className="min-w-0">
         <div className="grid gap-6 lg:sticky lg:top-24">
-          <section aria-labelledby="trending-title" className="ui-glass p-5">
+          <section aria-label="Trending" className="ui-glass p-5">
             <h2 id="trending-title" className="m-0 mb-4 inline-flex items-center gap-2 text-lg"><Flame size={18} aria-hidden="true" className="text-violet-ink" />Trending</h2>
             {trending.loading && <div className="grid gap-3">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-14" />)}</div>}
             {trending.error && <p className="m-0 text-sm text-muted">Trending articles are unavailable right now.</p>}
@@ -178,7 +181,7 @@ export default function NewsPage({ portal = false }) {
               </li>)}
             </ol>}
           </section>
-          {tagItems.length > 0 && <section aria-labelledby="topics-title" className="ui-glass p-5">
+          {tagItems.length > 0 && <section aria-label="Topics" className="ui-glass p-5">
             <h2 id="topics-title" className="m-0 mb-3 inline-flex items-center gap-2 text-lg"><Hash size={18} aria-hidden="true" className="text-violet-ink" />Topics</h2>
             <ul className="m-0 flex list-none flex-wrap gap-2 p-0">{tagItems.map((item) => <li key={item.tag}>
               <button type="button" aria-pressed={tag.toLowerCase() === item.tag.toLowerCase()} onClick={() => setTag(tag.toLowerCase() === item.tag.toLowerCase() ? '' : item.tag)}

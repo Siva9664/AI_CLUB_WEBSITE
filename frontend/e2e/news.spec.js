@@ -162,7 +162,8 @@ test('administrators manage categories, archive and sources', async ({ page }) =
   await page.getByRole('button', { name: 'Refresh now' }).click();
   await expect(page.getByText('Refresh finished')).toBeVisible();
   await page.getByRole('group', { name: 'News sections' }).getByRole('button', { name: 'Refresh history' }).click();
-  await expect(page.getByText(/Refresh now by E2E Administrator/)).toBeVisible();
+  // Another browser project may have refreshed too (shared test database): one entry is enough.
+  await expect(page.getByText(/Refresh now by E2E Administrator/).first()).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/admin-history.png` });
   expect(errors, 'no console or page errors').toEqual([]);
 });
