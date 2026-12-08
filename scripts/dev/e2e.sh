@@ -3,7 +3,9 @@
 # cluster (never the application database), migrated with Alembic, three synthetic accounts with
 # random passwords, the FastAPI server and a Vite dev server started here.
 #
-# Usage: scripts/dev/e2e.sh [--browsers chromium,firefox,webkit] [--keep-db] [--docker] [--dist] [-- playwright args...]
+# Usage: scripts/dev/e2e.sh [--browsers chromium,firefox,webkit] [--keep-db] [--keep-work] [--docker] [--dist] [-- playwright args...]
+#   --keep-work (or KEEP_WORK=1) keep the logs (api.log, nginx.log, web.log, build.log) in
+#             .local-runtime/e2e-logs/<database>/; they are also kept automatically when the run fails.
 #   --docker  run Playwright inside the official Ubuntu 24.04 image (mcr.microsoft.com/playwright:v<version>-noble)
 #             with host networking; use it for WebKit on hosts whose system libraries Playwright does not support.
 #   --dist    test the production build instead of the Vite dev server: `npm run build` (with the chunk checks),
@@ -12,11 +14,12 @@
 # TEST_DATABASE_ADMIN_URL may come from the environment (CI); otherwise the local test cluster is used.
 # shellcheck source=scripts/lib/common.sh
 source "$(dirname "$0")/../lib/common.sh"
-browsers="chromium"; keep_db=0; docker=0; dist=0; pw_args=()
+browsers="chromium"; keep_db=0; keep_work="${KEEP_WORK:-0}"; docker=0; dist=0; pw_args=()
 while (($#)); do
   case "$1" in
     --browsers) browsers="$2"; shift ;;
     --keep-db) keep_db=1 ;;
+    --keep-work) keep_work=1 ;;
     --docker) docker=1 ;;
     --dist) dist=1 ;;
     --) shift; pw_args=("$@"); break ;;
@@ -37,11 +40,17 @@ work="$(mktemp -d)"; chmod 700 "${work}"
 api_pid=""; web_pid=""; nginx_name=""
 # shellcheck disable=SC2317,SC2329  # invoked by the EXIT trap
 teardown() {
+  local code=$?
   if [[ -n "${nginx_name}" ]]; then docker logs "${nginx_name}" >"${work}/nginx.log" 2>&1 || true; docker rm -f "${nginx_name}" >/dev/null 2>&1 || true; fi
   for pid in "${web_pid}" "${api_pid}"; do
     if [[ -n "${pid}" ]]; then kill -TERM -- "-${pid}" 2>/dev/null || true; wait "${pid}" 2>/dev/null || true; fi
   done
   if ((keep_db)); then warn "Kept database ${db}"; else psql "${TEST_DATABASE_ADMIN_URL}" -XAtqc "DROP DATABASE IF EXISTS ${db} WITH (FORCE)" >/dev/null 2>&1 || true; fi
+  if ((keep_work)) || ((code)); then
+    # Only the logs are kept (synthetic accounts, no passwords); storage and backups go with the work directory.
+    local logs="${RUNTIME_DIR}/e2e-logs/${db}"
+    mkdir -p "${logs}" && chmod 700 "${logs}" && cp -- "${work}"/*.log "${logs}/" 2>/dev/null && warn "Logs kept in ${logs}"
+  fi
   rm -rf -- "${work}"
 }
 trap teardown EXIT
