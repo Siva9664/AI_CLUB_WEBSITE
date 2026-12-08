@@ -56,6 +56,23 @@ The final domain is not decided yet, so both modes are supported:
 Moving from LAN to a domain later: re-run `setup.sh --prod --domain … --email …` (the env file is kept), then
 edit `ALLOWED_ORIGINS`, `PUBLIC_SITE_URL` and set `ALLOW_INSECURE_HTTP=false` in the env file and restart.
 
+### Students behind one address (campus NAT)
+
+Nginx limits requests per student (session cookie, or before sign-in the browser) and, as a ceiling, per IP
+address (`deploy/nginx/ai-club-ratelimit.conf`). On the campus LAN every device has its own address and
+nothing needs to be set. When a whole hall reaches the server through **one** public address (NAT, a proxy),
+list that address so its per-address ceiling fits a full hall; otherwise about 4 % of 500 students who sign in
+at once are refused:
+
+```bash
+echo "203.0.113.7 1;" | sudo tee -a /etc/nginx/snippets/ai-club-campus-networks.conf   # your campus address or range
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Only list addresses you control. The per-student limits and the API's own protection against password
+guessing (progressive waits per account after failed sign-ins, stricter when one address has many failures)
+apply to listed addresses too. `setup.sh` installs this file once and never overwrites it.
+
 ### Optional settings in `/etc/ai-club/production.env`
 
 | Variable | Effect |
@@ -143,6 +160,10 @@ sudo -u aiclub env ENV_FILE=/etc/ai-club/production.env .venv/bin/python -m app.
   --member-id ADMIN-01
 ```
 
+- Both commands first check that the database is at the latest migration. On an empty database, an old
+  (pre-Alembic, Express-era) database or one a release behind they stop, name the database and print the fix
+  (back up, then `alembic upgrade head`) instead of failing on a missing column. `/api/v1/health/ready` answers
+  503 with `"schema": "legacy" | "behind" | "empty" | "ahead"` in the same situations.
 - It acts on the database the API uses: `ONLINE_DATABASE_URL` when set (a hosted PostgreSQL), otherwise
   `DATABASE_URL`. The first line of output names it (`Database: local (…)` or `Database: online (…)`, host
   and database only, never the credentials); press Ctrl+C there if it is the wrong one.

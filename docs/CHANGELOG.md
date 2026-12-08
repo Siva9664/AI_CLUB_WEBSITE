@@ -2,6 +2,16 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Production readiness (2026-12-08):
+
+- Operator commands (`create-super-admin`, `reset-super-admin-password`) and `/api/v1/health/ready` check that the
+  database is at the latest migration. An empty, legacy (pre-Alembic) or older database is named with the fix
+  instead of failing on `users.failed_login_count`; startup logs the same message. The health report works without
+  `alembic_version` or `schema_migrations`.
+- Nginx limits requests per student session and per browser, with the per-address limit as a ceiling. Addresses
+  listed in `/etc/nginx/snippets/ai-club-campus-networks.conf` (a campus NAT) get a ceiling sized for a full
+  examination hall; other addresses keep the previous limits.
+
 AI news discovery (added on 2026-12-08; migration `0014_news_discovery`):
 
 - The daily 06:00 IST run also searches GDELT DOC 2.0 and the Hacker News Algolia API (free, no key) for AI news

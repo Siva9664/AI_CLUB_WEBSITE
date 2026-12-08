@@ -109,7 +109,7 @@ if ((dist)); then
   (cd "${REPO_ROOT}/frontend" && npm run --silent build) >"${work}/build.log" 2>&1 || { cat "${work}/build.log"; die "Frontend build failed"; }
   tail -3 "${work}/build.log"
   ngx="${work}/nginx"; mkdir -p "${ngx}/conf.d" "${ngx}/snippets"; chmod 755 "${work}" "${ngx}" "${ngx}/conf.d" "${ngx}/snippets"
-  for snippet in ai-club-common.conf ai-club-proxy.conf ai-club-headers-repeat.conf; do cp "${REPO_ROOT}/deploy/nginx/${snippet}" "${ngx}/snippets/"; done
+  for snippet in ai-club-common.conf ai-club-proxy.conf ai-club-headers-repeat.conf ai-club-campus-networks.conf; do cp "${REPO_ROOT}/deploy/nginx/${snippet}" "${ngx}/snippets/"; done
   sed "s/server 127.0.0.1:8000;/server 127.0.0.1:${api_port};/" "${REPO_ROOT}/deploy/nginx/ai-club-ratelimit.conf" >"${ngx}/conf.d/ai-club-ratelimit.conf"
   sed -e 's/__DOMAIN__/_/' -e "s/listen 80 default_server;/listen ${web_port} default_server;/" \
       -e "s/listen \[::\]:80 default_server;/listen [::]:${web_port} default_server;/" \

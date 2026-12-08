@@ -175,6 +175,10 @@ ENV
   for snippet in ai-club-common.conf ai-club-proxy.conf ai-club-headers-repeat.conf; do
     run install -m 644 "${REPO_ROOT}/deploy/nginx/${snippet}" "/etc/nginx/snippets/${snippet}"
   done
+  # The campus NAT address list is the operator's file: installed once, never overwritten.
+  if [[ ! -f /etc/nginx/snippets/ai-club-campus-networks.conf ]]; then
+    run install -m 644 "${REPO_ROOT}/deploy/nginx/ai-club-campus-networks.conf" /etc/nginx/snippets/ai-club-campus-networks.conf
+  fi
   run install -m 644 "${REPO_ROOT}/deploy/nginx/ai-club-ratelimit.conf" /etc/nginx/conf.d/ai-club-ratelimit.conf
   if [[ "${DRY_RUN}" == "1" ]]; then run sed "s/__DOMAIN__/${domain:-_}/g" "${template}"
   else sed "s/__DOMAIN__/${domain:-_}/g" "${template}" >"${site}"; fi

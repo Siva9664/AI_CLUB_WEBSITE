@@ -282,14 +282,17 @@ async def refresh_code(admin: Session, assessment_id: str, code_box: dict, stop:
             pass
 
 
-def render_nginx(directory: Path, listen: int, upstream: int) -> None:
+def render_nginx(directory: Path, listen: int, upstream: int, campus: str = "") -> None:
     """The production Nginx files from deploy/nginx, rendered as scripts/setup.sh renders the HTTP site, with the
-    listen port and the API upstream port changed."""
+    listen port and the API upstream port changed. ``campus`` is added to the campus NAT address list."""
     source = ROOT / "deploy/nginx"
     (directory / "conf.d").mkdir(parents=True)
     (directory / "snippets").mkdir()
-    for name in ("ai-club-common.conf", "ai-club-proxy.conf", "ai-club-headers-repeat.conf"):
+    for name in ("ai-club-common.conf", "ai-club-proxy.conf", "ai-club-headers-repeat.conf", "ai-club-campus-networks.conf"):
         shutil.copy(source / name, directory / "snippets" / name)
+    if campus:
+        with (directory / "snippets/ai-club-campus-networks.conf").open("a") as networks:
+            networks.write(f"{campus} 1;\n")
     ratelimit = (source / "ai-club-ratelimit.conf").read_text().replace("server 127.0.0.1:8000;", f"server 127.0.0.1:{upstream};")
     (directory / "conf.d/ai-club-ratelimit.conf").write_text(ratelimit)
     site = (source / "ai-club-http.conf.template").read_text().replace("__DOMAIN__", "_")
@@ -558,6 +561,11 @@ async def main() -> int:
         help="emulate a smaller server: run the API and new PostgreSQL backends only on these CPUs, e.g. 0,1",
     )
     parser.add_argument("--via-nginx", action="store_true", help="send all traffic through the production Nginx config (Docker)")
+    parser.add_argument(
+        "--campus-network",
+        default="",
+        help="with --via-nginx: list this address (e.g. 127.0.0.1) in ai-club-campus-networks.conf, as an operator would for a campus NAT",
+    )
     args = parser.parse_args()
     global CLIENT_STAMPS
     CLIENT_STAMPS = not args.via_nginx
@@ -642,7 +650,7 @@ async def main() -> int:
             raise SystemExit("API did not become ready; see server.log")
         if args.via_nginx:
             nginx_port = free_port()
-            render_nginx(out / "nginx", nginx_port, port)
+            render_nginx(out / "nginx", nginx_port, port, args.campus_network)
             start_nginx(out / "nginx", nginx_name, server_cpus or None)
             base = f"http://127.0.0.1:{nginx_port}"
             for _ in range(60):
@@ -663,6 +671,7 @@ async def main() -> int:
             "workers": args.workers,
             "server_cpus": sorted(server_cpus) or None,
             "via_nginx": args.via_nginx,
+            "campus_network": args.campus_network,
             "questions": args.questions,
             "postgres": postgres_version,
             "host": {"cpus": os.cpu_count(), "mem_gb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1)},

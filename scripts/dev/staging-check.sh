@@ -109,7 +109,7 @@ check "second run refused" bash -c \
 check "systemd units verify" bash -c "systemd-analyze verify ${release}/deploy/systemd/ai-club-api.service ${release}/deploy/systemd/ai-club-worker.service 2>&1 | grep -v -E 'Failed to (load|connect)|not running|Cannot add dependency' | tee /tmp/verify.log; ! grep -qiE 'error|invalid|unknown' /tmp/verify.log"
 check "no unit for the retired Express service" bash -c "[[ ! -e ${release}/deploy/systemd/ai-club-legacy.service ]] && ! grep -q legacy ${release}/deploy/systemd/ai-club.target"
 
-for snippet in ai-club-common.conf ai-club-proxy.conf ai-club-headers-repeat.conf; do install -m 644 "${release}/deploy/nginx/${snippet}" "/etc/nginx/snippets/${snippet}"; done
+for snippet in ai-club-common.conf ai-club-proxy.conf ai-club-headers-repeat.conf ai-club-campus-networks.conf; do install -m 644 "${release}/deploy/nginx/${snippet}" "/etc/nginx/snippets/${snippet}"; done
 sed "s/127.0.0.1:8000/127.0.0.1:${API_PORT}/" "${release}/deploy/nginx/ai-club-ratelimit.conf" >/etc/nginx/conf.d/ai-club-ratelimit.conf
 sed -e "s/__DOMAIN__/_/g" -e "s/listen 80 default_server;/listen ${WEB_PORT} default_server;/" -e "/listen \[::\]:80/d" \
   "${release}/deploy/nginx/ai-club-http.conf.template" >/etc/nginx/sites-available/ai-club.conf
