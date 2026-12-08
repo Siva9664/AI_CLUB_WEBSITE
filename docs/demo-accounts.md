@@ -1,2 +1,0 @@
-# Local demo identities
-The earlier fixed public passwords are retired. The isolated embedded PostgreSQL demo reads local-only credentials from the ignored `server/data/qa-demo-credentials.json` file or the `DEMO_ADMIN_PASSWORD` and `DEMO_STUDENT_PASSWORD` environment variables. Keep that file private; never commit or deploy it. New administrator accounts must change their initial password. Use INSTALLATION_GUIDE.md and ADMIN_LOGIN_SETUP.md for the main native PostgreSQL release.

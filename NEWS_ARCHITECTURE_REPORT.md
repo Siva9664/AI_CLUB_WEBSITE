@@ -130,13 +130,12 @@ was not written to.
 - The UI audit and the unit tests found the defects listed in
   [FRONTEND_UI_VERIFICATION_REPORT.md](FRONTEND_UI_VERIFICATION_REPORT.md); all are fixed.
 
-**Not resolved — Firefox page crash during the news axe scan.** In Firefox (Playwright's build, on this host and in
-the official `mcr.microsoft.com/playwright` Ubuntu 24.04 image) the page process crashes in roughly a third of the
-runs while axe-core scans `/news` *with articles present*. The same scan passes in Chromium every time, passes in
-Firefox when the page is empty (`e2e/public.spec.js`), and reports **0 violations** in the Firefox runs that
-complete. Bisection ruled out the colour-contrast rule, the CSS-orientation rule, timing, the external font
-stylesheet and `line-clamp`; the cause was not found. The CI job runs Chromium only, so CI is not affected. This is
-recorded as an open item, not as a pass.
+**Resolved later the same day — Firefox page crash during the news axe scan.** In Firefox the page process crashed
+(SIGSEGV) in roughly a third of the axe scans of `/news` with articles present. Further bisection (Neural Glass work,
+[docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md)) showed that loading the page and injecting axe never crashed (0 of 40)
+and that the crash disappeared when the four `aria-labelledby` section labels were removed (0 of 25). The sections
+now carry the same names through `aria-label` (0 of 25 crashes; `e2e/news.spec.js` 24 of 24 in Firefox). It is a
+Firefox defect triggered by the accessibility tree, not a defect in the page; the accessible names are unchanged.
 
 **Live collection (scratch database, two reviewed sources, real feeds):** a worker started with the scheduler ran
 the incremental job after 75 s. NASA Technology: 10 fetched, 10 inserted. NIST Information Technology: 40 fetched,
@@ -168,6 +167,6 @@ without and with a wrong secret and 200 with the right one (0 inserted, 28 dupli
 - Keyword categorisation is word matching, not a classifier.
 - Playwright MCP and Chrome DevTools MCP were **not available** in this environment. The browser checks were run
   with Playwright directly (`@playwright/test`, Chromium and Firefox, with `@axe-core/playwright`).
-- The Firefox axe scan of `/news` with articles crashes the Firefox page intermittently (section 4); unresolved.
+- The Firefox axe-scan crash on `/news` (section 4) was resolved by relabelling the sections with `aria-label`.
 - Not deployed to production; the existing assessment, authentication, backup and student-management suites were
   run as regression tests (above).

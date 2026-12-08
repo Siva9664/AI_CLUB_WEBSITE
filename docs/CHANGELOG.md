@@ -2,6 +2,28 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Neural Glass design (added on 2026-12-07; [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)):
+
+- Glass surfaces (16–24 px blur, 160 % saturation, light inner edge, hover glow, fine grain), neumorphic controls
+  with a 2 px focus ring, one cyan → violet gradient, a deep-space dark theme and a pearl light theme.
+- Fonts are self-hosted only (Inter and Space Grotesk variable files); the Google Fonts links are removed and the
+  CSP is back to `style-src 'self' 'unsafe-inline'` and `font-src 'self'` (Nginx, the API's static server and
+  `frontend/vercel.json`).
+- 3D, always optional and never in the entry bundle: the home hero's glass neural core with an instanced particle
+  network that follows the cursor and the scroll (bloom and depth of field on capable desktops, dark theme), 3D
+  section emblems drawn in one shared canvas, the particle network behind the sign-in card, and a portal aurora
+  shader (at most 30 fps, paused when idle). Static posters for reduced motion, no WebGL2, Data Saver and weak
+  devices; an error boundary falls back to the poster; DPR at most 1.5. The exam screen has no 3D, no animated
+  background and no blur.
+- Count-up stat tiles, a progress ring for the access-code timer, page transitions, card tilt of at most 6° with
+  a light reflection (off for touch and reduced motion), a masonry gallery with depth.
+- New dependency: `@react-three/postprocessing` (MIT), loaded only with the hero scene on capable desktops.
+- Card tilt, hover lift and the `will-change` layer apply only to a fine pointer with motion allowed, so touch
+  screens no longer get a resting 3D transform or a sticky lift after a tap.
+- Fixed: Firefox's page process crashed (SIGSEGV) in about one axe scan of `/news` in four. It only happened with the
+  page's `aria-labelledby` section labels; the sections now use `aria-label` with the same names (0 crashes in 25
+  scans, the news spec 24 of 24 in Firefox).
+
 Automated news (added on 2026-12-07; migration `0013_news_automation`):
 
 - A full collection at 06:00 IST every day and an incremental collection every 30 minutes that respects each
@@ -31,8 +53,6 @@ Operations and hosting (added on 2026-12-07):
   detection; no connection pool on serverless hosting). Backup, restore and health scripts follow the same choice.
 - Frontend and backend can be deployed as separate Vercel projects (`frontend/vercel.json`,
   `[tool.vercel]` in `backend/pyproject.toml`, [deployment/VERCEL.md](deployment/VERCEL.md)).
-- Space Grotesk is loaded from Google Fonts (the self-hosted copy remains the fallback; the CSP allows the two
-  Google Fonts hosts).
 - Fixed: a blank home page in production builds (chunk order of `use-sync-external-store`); error boundaries
   show a Reload message instead of a blank page; no sideways scrolling on live monitoring and review with real
   attempts. Browser tests can run against the production build behind the real Nginx configuration
