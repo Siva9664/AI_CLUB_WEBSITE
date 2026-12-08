@@ -82,6 +82,9 @@ describe('exam screen', () => {
   it('warns about leaving the tab, logs it, and never submits automatically', async () => {
     const { calls } = setup();
     await screen.findByText('What does AI stand for?');
+    // The listeners are attached in an effect after the question renders; let pending effects run first, or a
+    // slow (loaded) machine dispatches the event before anyone listens.
+    await act(async () => {});
     const hidden = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
