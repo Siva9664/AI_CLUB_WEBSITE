@@ -1,35 +1,45 @@
 #!/usr/bin/env bash
-# First installation on a new Ubuntu 24.04 server, from nothing to a running site, in one command.
-# Safe to run again: every step that is already done is skipped, and nothing existing is overwritten.
+# Installation on Ubuntu 24.04, for a new server or an existing shared one. Safe to run again: every step that
+# is already done is skipped, and nothing existing (databases, other sites, other services) is overwritten.
 #
-#   sudo scripts/install.sh --dry-run                                   # show every step, change nothing
-#   sudo scripts/install.sh [--db-name aiclub_assessment_db]            # LAN-only (HTTP)
-#   sudo scripts/install.sh --domain club.example.org --email admin@example.org [--db-name …]   # HTTPS
-#   Optional: --admin-id ADMIN-01 --admin-email admin@example.org --admin-name "Club Administrator"
+#   Existing server (reuse the database; the site goes live only with the separate, approved cutover):
+#     sudo env "PATH=$PATH" scripts/install.sh --dry-run \
+#          --pg-port 5433 --db-name aiclub_assessment_db --db-user ai_club_user --reuse-existing-db \
+#          --env-from /etc/ai-club/production.env --migrate-env --create-restore-role \
+#          --server-name 192.168.76.17 --server-name 10.10.16.197 --http
+#     (the same without --dry-run; then: sudo env "PATH=$PATH" scripts/cutover.sh --approve)
 #
-# Steps:
-#   1. scripts/setup.sh --prod: packages, service user, directories, PostgreSQL role and a NEW database,
-#      /etc/ai-club/production.env (random secrets), systemd units, Nginx site (skipped where present).
-#   2. First release (only when none is installed): scripts/deploy.sh builds the site, backs up the database,
-#      creates every table (alembic upgrade head), starts the services and checks their health.
-#   3. First super administrator (only when there is none): asks for the sign-in ID, email and name, then the
-#      password twice without echo. The password is never printed, logged or stored in plain text.
-#   4. Health check and the address to open.
-# Later updates: scripts/deploy.sh --ref origin/main --execute --confirm-production (runs the new migrations).
-# Starting and stopping: scripts/start.sh, scripts/stop.sh, scripts/status.sh. The services also start at boot.
+#   New server:
+#     sudo env "PATH=$PATH" scripts/install.sh --pg-port 5432 --db-name aiclub_assessment_db --db-user aiclub_app \
+#          --create-db --server-name 192.168.1.10 --tls-cert /etc/ssl/aiclub/fullchain.pem --tls-key /etc/ssl/aiclub/privkey.pem \
+#          [--cutover]
+#
+#   Every option of scripts/setup.sh --prod is accepted (see its header), plus:
+#     --expect-sha SHA     deploy only this verified commit of origin/main
+#     --cutover            after installing, run scripts/cutover.sh --approve (starts the services, enables Nginx)
+#     --admin-id ID --admin-email E --admin-name N   first super administrator (asked for when missing)
+#
+# Steps: 1. scripts/setup.sh --prod  2. scripts/deploy.sh (staged release; existing database backed up and
+# restore-tested first)  3. first super administrator, only if there is none  4. optional cutover.
 # shellcheck source=scripts/lib/common.sh
 source "$(dirname "$0")/lib/common.sh"
-setup_args=(); admin_id=""; admin_email=""; admin_name=""
+setup_args=(); deploy_args=(); admin_id=""; admin_email=""; admin_name=""; do_cutover=0; create_db=0
 parse_common_flags "$@"; set -- "${REMAINING_ARGS[@]+"${REMAINING_ARGS[@]}"}"
 while (($#)); do
   case "$1" in
-    --domain|--email|--db-name) setup_args+=("$1" "$2"); shift ;;
+    --pg-host|--pg-port|--db-name|--db-user|--env-from|--prefer|--server-name|--lan-ip|--tls-cert|--tls-key|--approve-pg-restart|--api-workers)
+      setup_args+=("$1" "$2"); shift ;;
+    --create-db) create_db=1; setup_args+=("$1") ;;
+    --reuse-existing-db|--create-restore-role|--migrate-env|--http|--approve-pg-settings|--skip-packages) setup_args+=("$1") ;;
+    --expect-sha) deploy_args+=(--expect-sha "$2"); shift ;; --no-restore-check) deploy_args+=(--no-restore-check) ;;
+    --cutover) do_cutover=1 ;;
     --admin-id) admin_id="$2"; shift ;; --admin-email) admin_email="$2"; shift ;; --admin-name) admin_name="$2"; shift ;;
     *) die "Unknown option $1" ;;
   esac; shift
 done
 export AICLUB_MODE=prod
-[[ "${EUID}" -eq 0 || "${DRY_RUN}" == "1" ]] || die "Run the installation as root: sudo scripts/install.sh"
+require_root
+here="$(cd "$(dirname "$0")" && pwd)"
 dry=(); [[ "${DRY_RUN}" == "1" ]] && dry=(--dry-run)
 
 # Node.js 22+ builds the frontend; Ubuntu 24.04 ships an older one. Stop before changing anything.
@@ -38,40 +48,46 @@ if ! command -v node >/dev/null || ! node -e 'process.exit(+process.versions.nod
   else die "Install Node.js 22 or newer first (NodeSource 22.x apt repository, docs/DEPLOYMENT.md), then run this again."; fi
 fi
 
-log "Step 1/4: server setup (packages, database, settings, services, Nginx)"
-"$(dirname "$0")/setup.sh" --prod "${dry[@]+"${dry[@]}"}" "${setup_args[@]+"${setup_args[@]}"}"
+log "Step 1/4: server setup (packages, service user, database target, settings, units, staged Nginx site)"
+"${here}/setup.sh" --prod "${dry[@]+"${dry[@]}"}" "${setup_args[@]+"${setup_args[@]}"}"
 
-log "Step 2/4: first release"
+log "Step 2/4: release"
 if [[ -e "${CURRENT_LINK}" ]]; then
   ok "A release is already installed ($(basename "$(readlink -f "${CURRENT_LINK}")")); skipped. Update with scripts/deploy.sh."
+elif [[ "${DRY_RUN}" == "1" ]]; then
+  "${here}/deploy.sh" --ref origin/main "${deploy_args[@]+"${deploy_args[@]}"}"
 else
-  if [[ "${DRY_RUN}" == "1" ]]; then
-    run "$(dirname "$0")/deploy.sh" --ref origin/main --execute --confirm-production
-  else
-    "$(dirname "$0")/deploy.sh" --ref origin/main --execute --confirm-production
-  fi
+  ((create_db)) && deploy_args+=(--fresh-database)
+  "${here}/deploy.sh" --ref origin/main --execute --confirm-production "${deploy_args[@]+"${deploy_args[@]}"}"
 fi
 
 log "Step 3/4: first super administrator"
-cli=(sudo -u aiclub env "ENV_FILE=${PROD_ENV_FILE}" "${CURRENT_LINK}/backend/.venv/bin/python" -m app.cli)
+cli=(sudo -u "${APP_USER}" -- env "ENV_FILE=${PROD_ENV_FILE}" "${CURRENT_LINK}/backend/.venv/bin/python" -m app.cli)
 if [[ "${DRY_RUN}" == "1" ]]; then
-  run "${cli[@]}" create-super-admin --if-missing --member-id "${admin_id:-<asked>}" --email "${admin_email:-<asked>}" --name "${admin_name:-<asked>}"
+  run "${cli[@]}" has-super-admin
+  log "[dry-run] an existing super administrator is kept; one is created (password asked twice, never echoed) only if none exists"
 else
   status=0; (cd "${CURRENT_LINK}/backend" && "${cli[@]}" has-super-admin) || status=$?
-  if ((status == 3)); then
+  if ((status == 0)); then ok "A super administrator already exists; none created"
+  elif ((status == 3)); then
     [[ -t 0 ]] || die "No terminal to ask for the administrator's password; run this script interactively."
     while [[ -z "${admin_id}" ]]; do read -r -p "Sign-in ID for the super administrator (for example ADMIN-01): " admin_id; done
     while [[ -z "${admin_email}" ]]; do read -r -p "Email address: " admin_email; done
     while [[ -z "${admin_name}" ]]; do read -r -p "Full name: " admin_name; done
     (cd "${CURRENT_LINK}/backend" && "${cli[@]}" create-super-admin --if-missing \
       --member-id "${admin_id}" --email "${admin_email}" --name "${admin_name}") || die "The super administrator was not created; run this script again."
-  elif ((status != 0)); then
+  else
     die "Could not check for a super administrator (see the message above)."
   fi
 fi
 
-log "Step 4/4: health check"
-if [[ "${DRY_RUN}" == "1" ]]; then run "$(dirname "$0")/health.sh"; exit 0; fi
-"$(dirname "$0")/health.sh"
-site="$(sed -nE 's#^PUBLIC_SITE_URL=(.*)$#\1#p' "${PROD_ENV_FILE}" | tail -1)"
-ok "Installation complete. Open ${site:-the server address} and sign in at ${site:-}/login with the super administrator."
+log "Step 4/4: go live"
+if ((do_cutover)) && [[ "${DRY_RUN}" == "1" ]]; then
+  log "[dry-run] would run: ${here}/cutover.sh --approve (its own --dry-run plan needs an installed release)"
+elif ((do_cutover)); then
+  "${here}/cutover.sh" --approve
+else
+  ok "Installed and staged. Nothing is serving yet. Review, then go live with:"
+  log "  sudo env \"PATH=\$PATH\" ${here}/cutover.sh --dry-run"
+  log "  sudo env \"PATH=\$PATH\" ${here}/cutover.sh --approve"
+fi

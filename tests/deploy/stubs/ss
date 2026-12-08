@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fake ss: listeners come from $STUB_STATE/ss.<port> ("pid=N" lines); nothing else is visible.
+port="$(grep -oE 'sport = :[0-9]+' <<<"$*" | grep -oE '[0-9]+$')"
+[[ -n "${port}" && -f "${STUB_STATE}/ss.${port}" ]] || exit 0
+while read -r pid; do kill -0 "${pid}" 2>/dev/null && echo "LISTEN 0 128 127.0.0.1:${port} 0.0.0.0:* users:((\"python\",pid=${pid},fd=3))"; done <"${STUB_STATE}/ss.${port}"

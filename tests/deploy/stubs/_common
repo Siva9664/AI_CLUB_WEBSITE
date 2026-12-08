@@ -1,0 +1,2 @@
+# Sourced by every stub: append the call (argv only) to the call log.
+stub_log() { printf '%s\t%s\n' "$(basename "$0")" "$(printf '%q ' "$@")" >>"${STUB_LOG:?}"; }

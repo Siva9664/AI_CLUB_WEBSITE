@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+source "$(dirname "$0")/_common"; stub_log "$@"
+echo "${@: -1}" >>"${STUB_STATE}/users"

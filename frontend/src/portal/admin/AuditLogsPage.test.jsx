@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ADMIN, authValue, mockFetch, renderWithProviders } from '../../test/utils';
 import AuditLogsPage from './AuditLogsPage';
 
@@ -58,11 +58,18 @@ describe('audit logs page', () => {
     expect(screen.getByText('You do not have permission to do that.')).toBeInTheDocument();
   });
 
+  afterEach(() => vi.restoreAllMocks());
+
   it('exports with the current filters through the v1 API', async () => {
     const { calls } = setup({ '/api/v1/admin/audit-logs/export': () => new Response('a,b', { status: 200, headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="audit-log.csv"' } }) });
-    URL.createObjectURL = () => 'blob:test';
-    URL.revokeObjectURL = () => {};
+    // jsdom cannot follow a download link ("Not implemented: navigation to another Document"): record the click
+    // instead, which also lets the test check the file that the browser would save.
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clicked = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function record() { clicked.push({ href: this.href, download: this.download }); });
     fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
     await waitFor(() => expect(calls.some((call) => call.path === '/api/v1/admin/audit-logs/export' && call.url.includes('format=csv'))).toBe(true));
+    await waitFor(() => expect(clicked).toEqual([{ href: 'blob:test', download: 'audit-log.csv' }]));
   });
 });

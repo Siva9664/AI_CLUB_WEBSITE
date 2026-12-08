@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Fake curl: URLs matching STUB_CURL_FAIL fail; $STUB_STATE/curl_fail_count fails that many calls first.
+source "$(dirname "$0")/_common"; stub_log "$@"
+url=""; out=""; prev=""
+for a in "$@"; do [[ "${a}" == http*://* ]] && url="${a}"; [[ "${prev}" == -o ]] && out="${a}"; prev="${a}"; done
+counter="${STUB_STATE}/curl_fail_count"
+if [[ -f "${counter}" ]]; then n="$(cat "${counter}")"; if ((n > 0)); then echo $((n - 1)) >"${counter}"; exit 22; fi; fi
+[[ -n "${STUB_CURL_FAIL:-}" && "${url}" =~ ${STUB_CURL_FAIL} ]] && exit 22
+[[ -n "${out}" ]] && exit 0
+echo '<!doctype html><html><body><div id="root"></div></body></html>'

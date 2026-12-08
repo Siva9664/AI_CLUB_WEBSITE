@@ -2,9 +2,13 @@
 
 Target architecture: **React build → Nginx → FastAPI (uvicorn) → native PostgreSQL + local disk storage**,
 managed by systemd: `ai-club-api` (uvicorn) and `ai-club-worker` (scheduled jobs, `JOBS_OWNER=fastapi`). The
-legacy Express API has been retired; `deploy.sh` and `setup.sh` stop, disable and remove its old
-`ai-club-legacy.service` unit on servers that still have it. `LEGACY_API_UPSTREAM` and `PORT` are no longer
-read and can be deleted from an existing env file.
+legacy Express API has been retired; its unit (`ai-club.service` or `ai-club-legacy.service`, only when it really
+runs `node /opt/ai-club`) is stopped and disabled by the approved cutover (`scripts/cutover.sh`), never by
+`setup.sh` or `deploy.sh`. Its unit file and `/opt/ai-club` are kept.
+
+**A server that already hosts other sites, databases or an earlier installation** (for example PostgreSQL on
+port 5433, the default and portfolio Nginx sites, the retired Express site): follow
+[EXISTING_SERVER_DEPLOYMENT_GUIDE.md](../EXISTING_SERVER_DEPLOYMENT_GUIDE.md). It has the exact commands.
 
 Nothing deploys automatically. Pushing to `main` runs CI only. The old Vercel and Render configuration files
 (which pointed at the Express service) have been removed.
@@ -23,61 +27,55 @@ Nothing deploys automatically. Pushing to `main` runs CI only. The old Vercel an
 
 ## First installation in one command
 
-On a new Ubuntu 24.04 server (with Node.js 22+ installed and this repository cloned), one command does
-everything from the beginning: packages, a **new** PostgreSQL database, the settings file with random secrets,
-services, Nginx, the first release with every table created, the first super administrator (it asks for the
-sign-in ID, email, name and the password, twice and without echo) and a health check.
+On a new Ubuntu 24.04 server (with Node.js 22+ installed and this repository cloned). The PostgreSQL port,
+database and role are always given explicitly; nothing assumes port 5432.
 
 ```bash
-sudo git clone https://github.com/Siva9664/AI_CLUB_WEBSITE.git /opt/ai-club-src && cd /opt/ai-club-src
-sudo scripts/install.sh --db-name aiclub_assessment_db --dry-run   # review every step
-sudo scripts/install.sh --db-name aiclub_assessment_db             # LAN only (HTTP)
-# or with a domain: sudo scripts/install.sh --db-name aiclub_assessment_db --domain club.example.org --email admin@example.org
+git clone https://github.com/Siva9664/AI_CLUB_WEBSITE.git ~/AI_CLUB_WEBSITE && cd ~/AI_CLUB_WEBSITE
+sudo env "PATH=$PATH" scripts/install.sh --dry-run --pg-port 5432 --db-name aiclub_assessment_db --db-user aiclub_app \
+     --create-db --server-name 192.168.1.10 --tls-cert /etc/ssl/aiclub/fullchain.pem --tls-key /etc/ssl/aiclub/privkey.pem
+# the same without --dry-run; add --cutover to start the services and enable the Nginx site at the end
 ```
 
-Running it again is safe: finished steps are skipped and nothing existing is overwritten. After that:
+`install.sh` runs `setup.sh --prod` (packages that are missing, the `aiclub` user, `/srv/ai-club`, the role and
+database with a random password sent to PostgreSQL only as a SCRAM verifier, the restore role, the env file, the
+systemd units and the staged Nginx site), the first `deploy.sh`, and creates the first super administrator only
+when there is none (it asks for the sign-in ID, email, name and the password, twice and without echo). Running it
+again is safe. Going live is `scripts/cutover.sh --approve` (or `--cutover`): it enables and starts the
+services, activates the Nginx site with automatic rollback, and checks health.
 
-- **Every boot**: the services start by themselves (systemd). `scripts/status.sh`, `scripts/start.sh`,
+- **Every boot** (after the cutover): the services start by themselves. `scripts/status.sh`, `scripts/start.sh`,
   `scripts/stop.sh` manage them.
-- **Every update**: `sudo scripts/deploy.sh --ref origin/main --execute --confirm-production` backs up the
-  database, applies only the new migrations and restarts.
-
-The sections below describe the same steps one by one.
+- **Every update**: `sudo env "PATH=$PATH" scripts/deploy.sh --ref origin/main --expect-sha <sha> --execute --confirm-production`
+  checks the database target, backs up and restore-tests the database, applies only the new migrations and restarts.
 
 ## 1. Prepare the server (once)
 
 ```bash
-sudo apt-get install -y git
 # Node.js 22+ is needed to build the frontend; Ubuntu 24.04 ships Node 18, so install the
 # NodeSource 22.x (or 24.x) package first: https://github.com/nodesource/distributions
-sudo git clone https://github.com/Siva9664/AI_CLUB_WEBSITE.git /opt/ai-club-src
-cd /opt/ai-club-src
-
-sudo scripts/setup.sh --prod --dry-run                     # review every step first
-sudo scripts/setup.sh --prod                               # LAN-only, HTTP
-sudo scripts/setup.sh --prod --domain club.example.org --email admin@example.org   # HTTPS
+sudo env "PATH=$PATH" scripts/setup.sh --prod --dry-run --pg-port 5432 --db-name aiclub_assessment_db --db-user aiclub_app --create-db \
+     --server-name 192.168.1.10 --http
 ```
 
-`setup.sh --prod` installs Nginx, PostgreSQL, Python 3.12, uv and certbot; creates the `aiclub` system user and
-the directories above; creates the PostgreSQL role `aiclub_app` and database `ai_club` **only if they do not
-exist**, plus `aiclub_restore` (LOGIN, CREATEDB only) used solely by the isolated restore check to create and
-drop scratch databases (`RESTORE_ADMIN_URL`); writes `/etc/ai-club/production.env` **only if it does not exist** (random database password and
-session secret); installs the systemd units and the Nginx site. It never overwrites existing data or
-credentials.
+`setup.sh --prod` (see the header of the script for every option) never restarts PostgreSQL, never changes its
+settings without `--approve-pg-settings`, never removes another Nginx site and never enables or starts the
+services. It sizes the API workers and database pools to the free connections of the cluster (`API_WORKERS`,
+`DB_POOL_SIZE`, `DB_MAX_OVERFLOW`) and pins the database the scripts may act on (`EXPECTED_DATABASE_HOST`,
+`_PORT`, `_NAME`, `_USER`): deploy, backup, restore and cutover refuse any other database.
 
-### Domain and HTTPS
+### HTTPS and plain HTTP
 
-The final domain is not decided yet, so both modes are supported:
+- **HTTPS (official assessments)**: `--tls-cert FILE --tls-key FILE`. For LAN addresses the certificate must list
+  them as IP SANs and be issued by a CA the students' browsers trust (the institution's CA). For a public domain,
+  obtain a Let's Encrypt certificate first (for example `certbot certonly --webroot -w /var/www/certbot -d <domain>`
+  while the HTTP site is active), then point `--tls-cert`/`--tls-key` at `/etc/letsencrypt/live/<domain>/`.
+- **Plain HTTP (temporary private-network testing only)**: `--http`. Only private addresses are accepted and
+  `ALLOW_INSECURE_HTTP=true` is written: the API accepts `http://` origins only for private, loopback or `.local`
+  addresses and drops the `Secure` cookie flag.
 
-- **With a domain**: `--domain` and `--email` request a Let's Encrypt certificate (HTTP-01 webroot) and install
-  the HTTPS site (HTTP redirects to HTTPS, HSTS, TLS 1.2/1.3, HTTP/2). The certbot timer renews it and reloads Nginx (deploy hook).
-  `ALLOWED_ORIGINS`/`PUBLIC_SITE_URL` are set to `https://<domain>`.
-- **LAN only (no domain)**: the HTTP site is installed and `ALLOW_INSECURE_HTTP=true` is written. The API then
-  accepts `http://` origins **only** for private, loopback or `.local` addresses and drops the `Secure` cookie
-  flag. Never use this mode on an Internet-facing server.
-
-Moving from LAN to a domain later: re-run `setup.sh --prod --domain … --email …` (the env file is kept), then
-edit `ALLOWED_ORIGINS`, `PUBLIC_SITE_URL` and set `ALLOW_INSECURE_HTTP=false` in the env file and restart.
+Switching from HTTP to HTTPS later: `sudo env "PATH=$PATH" scripts/migrate-env.sh --tls-cert … --tls-key … --approve`,
+then `sudo scripts/nginx-site.sh activate --approve` and `sudo systemctl restart ai-club-api ai-club-worker`.
 
 ### Students behind one address (campus NAT)
 

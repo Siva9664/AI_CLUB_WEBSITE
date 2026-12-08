@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+if [[ "$1" == passwd ]] && grep -qx "$2" "${STUB_STATE}/users" 2>/dev/null; then echo "$2:x:999:999::/srv/ai-club:/usr/sbin/nologin"; exit 0; fi
+exec /usr/bin/getent "$@"

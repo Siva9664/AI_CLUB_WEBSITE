@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+source "$(dirname "$0")/_common"; stub_log "$@"
+if [[ "$*" == *-t* ]]; then
+  [[ -f "${STUB_STATE}/nginx_t_fail" ]] && { echo "nginx: [emerg] unexpected \"}\" (stub)" >&2; exit 1; }
+  [[ -f "${STUB_STATE}/nginx_t_warn" ]] && echo "nginx: [warn] conflicting server name \"192.168.76.17\" on 0.0.0.0:80, ignored" >&2
+  exit 0
+fi
+echo "nginx version: nginx/1.24.0 (stub)" >&2

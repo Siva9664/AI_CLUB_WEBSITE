@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Fake systemctl: unit state lives in $STUB_STATE/units/<unit>.{active,enabled}; unit files in $AICLUB_SYSROOT.
+source "$(dirname "$0")/_common"; stub_log "$@"
+dir="${STUB_STATE}/units"; mkdir -p "${dir}"
+cmd="$1"; shift; now=0; quiet=0; units=()
+for a in "$@"; do case "$a" in --now) now=1 ;; --quiet|-q) quiet=1 ;; -*) ;; *) units+=("$a") ;; esac; done
+file_of() { echo "${AICLUB_SYSROOT}/etc/systemd/system/$1"; }
+lock_start() {
+  [[ "$1" == ai-club-worker.service && -n "${STUB_LOCK_PGPORT:-}" ]] || return 0
+  PGHOST="${STUB_LOCK_PGHOST}" PGPORT="${STUB_LOCK_PGPORT}" PGUSER="${STUB_LOCK_PGUSER}" PGPASSWORD="${STUB_LOCK_PGPASSWORD}" PGDATABASE="${STUB_LOCK_PGDATABASE}" \
+    setsid "${REAL_PSQL}" -Xqc "SELECT pg_advisory_lock(742918999)" -c "SELECT pg_sleep(600)" >/dev/null 2>&1 </dev/null &
+  echo $! >"${dir}/worker-lock.pid"
+}
+lock_stop() { [[ -f "${dir}/worker-lock.pid" ]] && kill -- "-$(cat "${dir}/worker-lock.pid")" 2>/dev/null; rm -f "${dir}/worker-lock.pid"; return 0; }
+start() { [[ -n "${STUB_FAIL_START:-}" && "$1" =~ ${STUB_FAIL_START} ]] && return 1; echo active >"${dir}/$1.active"; lock_start "$1"; }
+stop() { echo inactive >"${dir}/$1.active"; [[ "$1" != ai-club-worker.service ]] || lock_stop; }
+case "${cmd}" in
+  is-active) a="$(cat "${dir}/${units[0]}.active" 2>/dev/null || echo inactive)"; ((quiet)) || echo "${a}"; [[ "${a}" == active ]] ;;
+  is-enabled) e="$(cat "${dir}/${units[0]}.enabled" 2>/dev/null || echo disabled)"; ((quiet)) || echo "${e}"; [[ "${e}" == enabled ]] ;;
+  cat) [[ -f "$(file_of "${units[0]}")" ]] && cat "$(file_of "${units[0]}")" ;;
+  enable) for u in "${units[@]}"; do echo enabled >"${dir}/${u}.enabled"; ((now)) && { start "${u}" || exit 1; }; done; exit 0 ;;
+  disable) for u in "${units[@]}"; do echo disabled >"${dir}/${u}.enabled"; ((now)) && stop "${u}"; done; exit 0 ;;
+  start|restart) for u in "${units[@]}"; do [[ "${cmd}" == restart ]] && stop "${u}"; start "${u}" || exit 1; done ;;
+  stop) for u in "${units[@]}"; do stop "${u}"; done ;;
+  reload) [[ -f "${STUB_STATE}/nginx_reload_fail" ]] && exit 1; exit 0 ;;
+  daemon-reload|list-unit-files) exit 0 ;;
+  show) echo "MainPID=0" ;;
+  *) exit 0 ;;
+esac

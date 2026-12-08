@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fake sudo: runs the command as the current user. "psql" as postgres goes to the test cluster's superuser
+# (STUB_SUPER_* variables) over TCP instead of the local socket; the requested -p port is kept.
+source "$(dirname "$0")/_common"; stub_log "$@"
+user=root
+while (($#)); do case "$1" in -u) user="$2"; shift 2 ;; -H|-n|-E) shift ;; --) shift; break ;; *) break ;; esac; done
+if [[ "${user}" == postgres && "$1" == psql ]]; then
+  shift; args=()
+  while (($#)); do case "$1" in -h) args+=(-h 127.0.0.1); shift 2 ;; *) args+=("$1"); shift ;; esac; done
+  PGUSER="${STUB_SUPER_PGUSER}" PGPASSWORD="${STUB_SUPER_PGPASSWORD}" exec psql "${args[@]}"
+fi
+if [[ "${user}" == postgres && "$1" == env ]]; then
+  # restore.sh --use-postgres-superuser: env PGHOST=socket PGPORT=... PGDATABASE=... CMD
+  shift; envs=()
+  while [[ "$1" == *=* ]]; do case "$1" in PGHOST=*) envs+=(PGHOST=127.0.0.1) ;; *) envs+=("$1") ;; esac; shift; done
+  exec env "${envs[@]}" PGUSER="${STUB_SUPER_PGUSER}" PGPASSWORD="${STUB_SUPER_PGPASSWORD}" "$@"
+fi
+exec "$@"

@@ -111,8 +111,8 @@ if ((dist)); then
   ngx="${work}/nginx"; mkdir -p "${ngx}/conf.d" "${ngx}/snippets"; chmod 755 "${work}" "${ngx}" "${ngx}/conf.d" "${ngx}/snippets"
   for snippet in ai-club-common.conf ai-club-proxy.conf ai-club-headers-repeat.conf ai-club-campus-networks.conf; do cp "${REPO_ROOT}/deploy/nginx/${snippet}" "${ngx}/snippets/"; done
   sed "s/server 127.0.0.1:8000;/server 127.0.0.1:${api_port};/" "${REPO_ROOT}/deploy/nginx/ai-club-ratelimit.conf" >"${ngx}/conf.d/ai-club-ratelimit.conf"
-  sed -e 's/__DOMAIN__/_/' -e "s/listen 80 default_server;/listen ${web_port} default_server;/" \
-      -e "s/listen \[::\]:80 default_server;/listen [::]:${web_port} default_server;/" \
+  sed -e 's/__SERVER_NAMES__/_/' -e "s/listen 80;/listen ${web_port} default_server;/" \
+      -e "s/listen \[::\]:80;/listen [::]:${web_port} default_server;/" \
       "${REPO_ROOT}/deploy/nginx/ai-club-http.conf.template" >"${ngx}/conf.d/ai-club.conf"
   chmod 644 "${ngx}"/conf.d/* "${ngx}"/snippets/*
   nginx_name="aiclub-e2e-nginx-$$"

@@ -111,14 +111,14 @@ check "no unit for the retired Express service" bash -c "[[ ! -e ${release}/depl
 
 for snippet in ai-club-common.conf ai-club-proxy.conf ai-club-headers-repeat.conf ai-club-campus-networks.conf; do install -m 644 "${release}/deploy/nginx/${snippet}" "/etc/nginx/snippets/${snippet}"; done
 sed "s/127.0.0.1:8000/127.0.0.1:${API_PORT}/" "${release}/deploy/nginx/ai-club-ratelimit.conf" >/etc/nginx/conf.d/ai-club-ratelimit.conf
-sed -e "s/__DOMAIN__/_/g" -e "s/listen 80 default_server;/listen ${WEB_PORT} default_server;/" -e "/listen \[::\]:80/d" \
+sed -e "s/__SERVER_NAMES__/_/g" -e "s/listen 80;/listen ${WEB_PORT} default_server;/" -e "/listen \[::\]:80/d" \
   "${release}/deploy/nginx/ai-club-http.conf.template" >/etc/nginx/sites-available/ai-club.conf
 ln -sfn /etc/nginx/sites-available/ai-club.conf /etc/nginx/sites-enabled/ai-club.conf
 rm -f /etc/nginx/sites-enabled/default
 check "nginx -t" nginx -t -q
 
 # ExecStart of ai-club-api.service (port and worker count adapted for the container).
-exec_start="$(sed -n 's/^ExecStart=//p' "${release}/deploy/systemd/ai-club-api.service" | sed -e "s/--port 8000/--port ${API_PORT}/" -e 's/--workers 4/--workers 2/')"
+exec_start="$(sed -n 's/^ExecStart=//p' "${release}/deploy/systemd/ai-club-api.service" | sed -e "s/--port 8000/--port ${API_PORT}/" -e 's/--workers ${API_WORKERS}/--workers 2/')"
 runuser -u aiclub -- env ENV_FILE=/etc/ai-club/production.env bash -c "cd /srv/ai-club/current/backend && exec ${exec_start}" >/tmp/api.log 2>&1 &
 runuser -u aiclub -- env ENV_FILE=/etc/ai-club/production.env bash -c "cd /srv/ai-club/current/backend && exec .venv/bin/python -m app.workers.run" >/tmp/worker.log 2>&1 &
 worker_pid=$!

@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+echo "16 main ${STUB_PG_PORT} ${STUB_PG_STATUS:-online} postgres /var/lib/postgresql/16/main /var/log/postgresql/postgresql-16-main.log"

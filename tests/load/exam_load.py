@@ -295,8 +295,8 @@ def render_nginx(directory: Path, listen: int, upstream: int, campus: str = "") 
             networks.write(f"{campus} 1;\n")
     ratelimit = (source / "ai-club-ratelimit.conf").read_text().replace("server 127.0.0.1:8000;", f"server 127.0.0.1:{upstream};")
     (directory / "conf.d/ai-club-ratelimit.conf").write_text(ratelimit)
-    site = (source / "ai-club-http.conf.template").read_text().replace("__DOMAIN__", "_")
-    site = re.sub(r"listen (\[::\]:)?80 default_server;", lambda m: f"listen {m.group(1) or ''}{listen} default_server;", site)
+    site = (source / "ai-club-http.conf.template").read_text().replace("__SERVER_NAMES__", "_")
+    site = re.sub(r"listen (\[::\]:)?80;", lambda m: f"listen {m.group(1) or ''}{listen} default_server;", site)
     (directory / "conf.d/ai-club.conf").write_text(site)
 
 

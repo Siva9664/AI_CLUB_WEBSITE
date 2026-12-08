@@ -7,18 +7,23 @@
 #                                                   (takes a safety backup first, stops services).
 # Options: --keep (keep the scratch database), --dry-run, --yes
 #
+# The isolated check connects with RESTORE_ADMIN_URL: a least-privilege role (LOGIN CREATEDB, nothing else;
+# scripts/setup.sh --create-restore-role) that creates, fills and drops a scratch database named
+# aiclub_restore_check_<time>. It never restores over the application database or any existing database.
+# --use-postgres-superuser uses the local postgres superuser on the application's port instead (explicit only).
+#
 # Encrypted backups (db.dump.gpg, media.tar.gz.gpg) need the private key: BACKUP_GPG_SECRET_KEY_FILE
 # (exported secret key) and, if it is protected, BACKUP_GPG_PASSPHRASE_FILE. Without the key an
 # isolated check verifies checksums and the encrypted packet structure, then exits with status 3
 # (restore test blocked) instead of claiming success.
 # shellcheck source=scripts/lib/common.sh
 source "$(dirname "$0")/lib/common.sh"
-mode="isolated"; understood=0; keep=0; src=""
+mode="isolated"; understood=0; keep=0; src=""; use_super=0
 parse_common_flags "$@"; set -- "${REMAINING_ARGS[@]+"${REMAINING_ARGS[@]}"}"
 while (($#)); do
   case "$1" in
     --isolated) mode="isolated" ;; --target-primary) mode="primary" ;;
-    --i-understand-this-replaces-data) understood=1 ;; --keep) keep=1 ;;
+    --i-understand-this-replaces-data) understood=1 ;; --keep) keep=1 ;; --use-postgres-superuser) use_super=1 ;;
     -*) die "Unknown option $1" ;; *) src="$1" ;;
   esac; shift
 done
@@ -66,32 +71,45 @@ if [[ -f "${src}/db.dump.gpg" ]]; then
   ok "Decrypted into a private temporary directory"
 fi
 
+if [[ -n "${RESTORE_ADMIN_URL:-}" ]]; then admin_url="${RESTORE_ADMIN_URL}"
+elif [[ "$(detect_mode)" == "prod" ]]; then
+  ((use_super)) || die "RESTORE_ADMIN_URL is not configured (scripts/setup.sh --create-restore-role); or pass --use-postgres-superuser"
+  admin_url=""
+else load_env_file "${RUNTIME_DIR}/pg-test/test.env"; admin_url="${TEST_DATABASE_ADMIN_URL:?Run scripts/test-db.sh init}"; fi
+app_port=""; app_db=""
+if [[ -n "${DATABASE_URL:-}" ]]; then parse_pg_url "$(libpq_url)"; app_port="${PGU_PORT:-5432}"; app_db="${PGU_DB}"; fi
+# Connections go through PG* variables (with_pg): no password in the process list or in dry-run output.
 admin_psql() {
-  if [[ -n "${RESTORE_ADMIN_URL:-}" ]]; then psql "${RESTORE_ADMIN_URL}" -Xq "$@"
-  elif [[ "$(detect_mode)" == "prod" ]]; then sudo -u postgres psql -Xq "$@"
-  else load_env_file "${RUNTIME_DIR}/pg-test/test.env"; psql "${TEST_DATABASE_ADMIN_URL:?Run scripts/test-db.sh init}" -Xq "$@"; fi
+  if [[ -n "${admin_url}" ]]; then with_pg "${admin_url}" psql -Xq -v ON_ERROR_STOP=1 "$@"
+  else pg_super "${app_port:?DATABASE_URL has no port}" -q "$@"; fi
 }
-scratch_url() {
-  if [[ -n "${RESTORE_ADMIN_URL:-}" ]]; then echo "${RESTORE_ADMIN_URL%/*}/$1"
-  elif [[ "$(detect_mode)" == "prod" ]]; then echo "postgresql:///$1?host=/var/run/postgresql"
-  else echo "${TEST_DATABASE_ADMIN_URL%/*}/$1"; fi
+scratch_run() {  # scratch_run DB CMD ARGS... — CMD connected to the scratch database
+  local db="$1"; shift
+  if [[ -n "${admin_url}" ]]; then
+    with_pg "${admin_url}" env PGDATABASE="${db}" "$@"
+  else sudo -u postgres -- env PGHOST="${PG_SOCKET_DIR}" PGPORT="${app_port}" PGDATABASE="${db}" "$@"; fi
 }
+if [[ -n "${admin_url}" ]]; then
+  parse_pg_url "$(libpq_url "${admin_url}")"
+  admin_target="${PGU_USER}@${PGU_HOST:-socket}:${PGU_PORT:-5432}"
+  is_super="$(admin_psql -Atc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user" 2>/dev/null || true)"
+  [[ "${is_super}" != "t" ]] || warn "RESTORE_ADMIN_URL logs in as a superuser; a CREATEDB-only role is enough (least privilege)"
+else admin_target="postgres@socket:${app_port}"; fi
 
 if [[ "${mode}" == "isolated" ]]; then
-  scratch="aiclub_restore_check_$(date +%Y%m%d%H%M%S)"
-  log "Isolated restore into scratch database ${scratch}"
+  scratch="aiclub_restore_check_$(date +%Y%m%d%H%M%S)_$$"
+  [[ "${scratch}" != "${app_db}" ]] || die "Refusing: the scratch name equals the application database"
+  log "Isolated restore into scratch database ${scratch} (${admin_target})"
+  if [[ "${DRY_RUN}" != "1" ]]; then
+    exists="$(admin_psql -Atc "SELECT count(*) FROM pg_database WHERE datname = '${scratch}'")"
+    [[ "${exists}" == "0" ]] || die "Refusing: database ${scratch} already exists"
+  fi
   run admin_psql -c "CREATE DATABASE ${scratch}"
   # shellcheck disable=SC2317,SC2329  # invoked by the EXIT trap
   cleanup() { ((keep)) || admin_psql -c "DROP DATABASE IF EXISTS ${scratch} WITH (FORCE)" >/dev/null 2>&1 || true; remove_workdir; }
   trap cleanup EXIT
-  url="$(scratch_url "${scratch}")"
-  if [[ "$(detect_mode)" == "prod" && -z "${RESTORE_ADMIN_URL:-}" ]]; then
-    run sudo -u postgres pg_restore --no-owner --no-privileges --exit-on-error -d "${scratch}" "${dump}"
-    counts() { sudo -u postgres psql -d "${scratch}" -XAtq -F $'\t' -c "$1"; }
-  else
-    run pg_restore --no-owner --no-privileges --exit-on-error -d "${url}" "${dump}"
-    counts() { psql "${url}" -XAtq -F $'\t' -c "$1"; }
-  fi
+  run scratch_run "${scratch}" pg_restore --no-owner --no-privileges --exit-on-error -d "${scratch}" "${dump}"
+  counts() { scratch_run "${scratch}" psql -XAtq -F $'\t' -c "$1"; }
   [[ "${DRY_RUN}" == "1" ]] && exit 0
   actual="$(counts "SELECT table_name, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM public.%I', table_name), false, true, '')))[1]::text FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY 1")"
   if [[ -f "${src}/row-counts.tsv" ]]; then
@@ -112,6 +130,9 @@ fi
 ((understood)) || die "Refusing: add --i-understand-this-replaces-data to replace the application database"
 [[ -n "${DATABASE_URL:-}" ]] || die "DATABASE_URL is not configured"
 url="$(libpq_url)"; db="$(db_name_from_url "${url}")"
+if [[ "$(detect_mode)" == "prod" ]]; then
+  validate_db_target "${url}" "$( [[ -d "${CURRENT_LINK}/backend" ]] && echo "${CURRENT_LINK}/backend" || echo "${REPO_ROOT}/backend")/alembic/versions"
+fi
 confirm "Replace database '${db}' and media with ${src}?" || die "Aborted"
 here="$(dirname "$0")"
 flags=(); [[ "${DRY_RUN}" == "1" ]] && flags+=(--dry-run)
@@ -119,7 +140,8 @@ log "Taking a safety backup first"
 "${here}/backup.sh" --label pre-restore "${flags[@]+"${flags[@]}"}"
 log "Stopping services"
 "${here}/stop.sh" "${flags[@]+"${flags[@]}"}"
-run pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction -d "${url}" "${dump}"
+if [[ "${DRY_RUN}" == "1" ]]; then run pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction -d "${db}" "${dump}"
+else with_pg "${url}" pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --single-transaction -d "${db}" "${dump}"; fi
 if [[ -f "${media_archive}" ]]; then
   storage="$(storage_dir)"
   [[ -d "${storage}" ]] && run mv "${storage}" "${storage}.pre-restore-$(date +%Y%m%d%H%M%S)"

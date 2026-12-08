@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fake install: the owner/group options need root; drop them and record the call.
+source "$(dirname "$0")/_common"; stub_log "$@"
+args=(); while (($#)); do case "$1" in -o|-g) shift 2 ;; *) args+=("$1"); shift ;; esac; done
+exec /usr/bin/install "${args[@]}"

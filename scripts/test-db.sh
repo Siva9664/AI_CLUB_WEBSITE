@@ -21,9 +21,11 @@ timezone = 'UTC'
 CONF
   start
   local tpw; tpw="$(openssl rand -hex 16)"
-  PGPASSWORD="$(cat "${DIR}/.superpw")" psql -q -h 127.0.0.1 -p "${PORT}" -U aiclub_test_super -d postgres \
-    -c "CREATE ROLE aiclub_test LOGIN PASSWORD '${tpw}' NOSUPERUSER CREATEDB NOCREATEROLE NOREPLICATION" \
-    -c "CREATE DATABASE aiclub_test OWNER aiclub_test"
+  # Statements on stdin: the password never appears in the process list.
+  PGPASSWORD="$(cat "${DIR}/.superpw")" psql -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "${PORT}" -U aiclub_test_super -d postgres <<SQL
+CREATE ROLE aiclub_test LOGIN PASSWORD '${tpw}' NOSUPERUSER CREATEDB NOCREATEROLE NOREPLICATION;
+CREATE DATABASE aiclub_test OWNER aiclub_test;
+SQL
   printf 'TEST_DATABASE_URL=postgresql://aiclub_test:%s@127.0.0.1:%s/aiclub_test\nTEST_DATABASE_ADMIN_URL=postgresql://aiclub_test:%s@127.0.0.1:%s/postgres\n' \
     "${tpw}" "${PORT}" "${tpw}" "${PORT}" >"${DIR}/test.env"
   ok "Test cluster ready on 127.0.0.1:${PORT} (credentials in ${DIR}/test.env)"

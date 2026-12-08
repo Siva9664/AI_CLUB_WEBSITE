@@ -15,6 +15,8 @@ if ((package)); then
   trap 'rm -rf "${work}"' EXIT
   log "Exporting ${ref} (${sha}) from git (uncommitted changes are NOT included)"
   run git archive --format=tar "${ref}" | run tar -x -C "${work}"
+  # The exact commit, checked by scripts/deploy.sh before the release is unpacked.
+  [[ "${DRY_RUN}" == "1" ]] || git rev-parse --verify "${ref}^{commit}" >"${work}/RELEASE_COMMIT"
   src="${work}"
 else
   src="${REPO_ROOT}"
