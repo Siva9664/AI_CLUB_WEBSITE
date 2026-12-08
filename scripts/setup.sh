@@ -41,8 +41,14 @@ setup_dev() {
   if ((browsers)); then log "Installing Playwright browsers"; run npx --prefix frontend playwright install chromium firefox webkit; fi
   if ((migrate)); then
     load_app_env
-    log "Backing up before migrating $(redact_url "${DATABASE_URL}")"
-    run "$(dirname "$0")/backup.sh" --label pre-migrate --verify-restore
+    tables="$(psql "$(libpq_url)" -XAtqc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")" \
+      || die "Cannot reach the database $(redact_url "${DATABASE_URL}")"
+    if ((tables == 0)); then
+      ok "New empty database $(db_name_from_url "$(libpq_url)"): nothing to back up before the first migration"
+    else
+      log "Backing up before migrating $(redact_url "${DATABASE_URL}")"
+      run "$(dirname "$0")/backup.sh" --label pre-migrate --verify-restore
+    fi
     run uv --directory backend run alembic upgrade head
   fi
   ok "Development setup complete. Start with scripts/start.sh"
