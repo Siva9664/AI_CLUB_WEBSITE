@@ -8,22 +8,25 @@
 #     verified backup) applies pending migrations to the development database.
 #
 # Production server (Ubuntu 24.04, run as root, review with --dry-run first):
-#   sudo scripts/setup.sh --prod [--domain example.org --email admin@example.org] [--dry-run]
+#   sudo scripts/setup.sh --prod [--domain example.org --email admin@example.org] [--db-name ai_club] [--dry-run]
 #     installs packages, creates the service user, directories, PostgreSQL role and
 #     database (only if absent), /etc/ai-club/production.env (only if absent),
 #     systemd units and the Nginx site. HTTPS is requested from Let's Encrypt only
-#     when --domain and --email are both given. Existing data is never overwritten.
+#     when --domain and --email are both given. --db-name names the database created for a new
+#     installation (default ai_club); it is written to the env file once. Existing data is never overwritten.
 # shellcheck source=scripts/lib/common.sh
 source "$(dirname "$0")/lib/common.sh"
-prod=0; browsers=0; migrate=0; domain=""; email=""
+prod=0; browsers=0; migrate=0; domain=""; email=""; db_name="ai_club"
 parse_common_flags "$@"; set -- "${REMAINING_ARGS[@]+"${REMAINING_ARGS[@]}"}"
 while (($#)); do
   case "$1" in
     --prod) prod=1 ;; --browsers) browsers=1 ;; --migrate) migrate=1 ;;
-    --domain) domain="$2"; shift ;; --email) email="$2"; shift ;;
+    --domain) domain="$2"; shift ;; --email) email="$2"; shift ;; --db-name) db_name="$2"; shift ;;
     *) die "Unknown option $1" ;;
   esac; shift
 done
+
+[[ "${db_name}" =~ ^[a-z_][a-z0-9_]{0,62}$ ]] || die "--db-name: use lower-case letters, digits and _ (for example aiclub_assessment_db)"
 
 setup_dev() {
   require_cmd node npm uv psql pg_dump initdb pg_ctl openssl curl
@@ -73,7 +76,7 @@ setup_prod() {
     local db_pw restore_pw secret; db_pw="$(openssl rand -hex 24)"; restore_pw="$(openssl rand -hex 24)"; secret="$(openssl rand -base64 48 | tr -d '\n')"
     if [[ "${DRY_RUN}" == "1" ]]; then
       run sudo -u postgres psql -Xqc "CREATE ROLE aiclub_app LOGIN PASSWORD '<generated>'"
-      run sudo -u postgres createdb -O aiclub_app ai_club
+      run sudo -u postgres createdb -O aiclub_app "${db_name}"
       run sudo -u postgres psql -Xqc "CREATE ROLE aiclub_restore LOGIN CREATEDB PASSWORD '<generated>'"
     else
       if sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_roles WHERE rolname='aiclub_app'" | grep -q 1; then
@@ -81,8 +84,8 @@ setup_prod() {
       fi
       # The password is passed on stdin so it never appears in the process list.
       sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -v pw="${db_pw}" <<<"CREATE ROLE aiclub_app LOGIN PASSWORD :'pw';"
-      sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_database WHERE datname='ai_club'" | grep -q 1 \
-        || sudo -u postgres createdb -O aiclub_app ai_club
+      sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_database WHERE datname='${db_name}'" | grep -q 1 \
+        || sudo -u postgres createdb -O aiclub_app "${db_name}"
       # Separate least-privilege role for the isolated restore check (scratch databases only).
       if ! sudo -u postgres psql -XAtqc "SELECT 1 FROM pg_roles WHERE rolname='aiclub_restore'" | grep -q 1; then
         sudo -u postgres psql -Xq -v ON_ERROR_STOP=1 -v pw="${restore_pw}" <<<"CREATE ROLE aiclub_restore LOGIN CREATEDB PASSWORD :'pw';"
@@ -99,7 +102,7 @@ setup_prod() {
       umask 027
       cat >"${PROD_ENV_FILE}" <<ENV
 APP_ENV=production
-DATABASE_URL=postgresql://aiclub_app:${db_pw}@127.0.0.1:5432/ai_club
+DATABASE_URL=postgresql://aiclub_app:${db_pw}@127.0.0.1:5432/${db_name}
 DATABASE_SSL=false
 SESSION_SECRET=${secret}
 ALLOWED_ORIGINS=${origin}
@@ -135,7 +138,8 @@ ENV
     if [[ "${DRY_RUN}" == "1" ]]; then log "[dry-run] would write ${PROD_ENV_FILE} (ALLOWED_ORIGINS=${origin}, ALLOW_INSECURE_HTTP=${insecure_http})"
     else ok "Wrote ${PROD_ENV_FILE} (review it; SMTP and chatbot keys stay empty until you add them)"; fi
   else
-    ok "${PROD_ENV_FILE} exists — left unchanged"
+    ok "${PROD_ENV_FILE} exists — left unchanged (database: $(sed -nE 's#^DATABASE_URL=.*@([^@]*)$#\1#p' "${PROD_ENV_FILE}" | tail -1))"
+    [[ "${db_name}" == "ai_club" ]] || warn "--db-name applies to new installations only; the existing env file decides the database"
   fi
 
   # Connection budget: 4 API workers x (DB_POOL_SIZE 15 + DB_MAX_OVERFLOW 15) = 120, plus the worker
