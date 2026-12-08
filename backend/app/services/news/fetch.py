@@ -8,6 +8,8 @@
   rebinding between check and use;
 * redirects are never followed; non-200 responses are errors;
 * content type must be XML/RSS/Atom or JSON Feed, body capped at 1 MiB, total time capped;
+* discovery searches (``access: search-api``, see ``discovery``) call only the reviewed API host of the catalog entry,
+  at most as often as the provider allows (GDELT: one request every five seconds), and accept JSON only;
 * publisher images (``fetch_image``) go through the same pinned, redirect-free path: HTTPS only, JPEG/PNG/WebP
   only, at most 3 MiB, and are re-encoded by the caller before anything is stored.
 """
@@ -22,12 +24,16 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from app.services.news import catalog, feeds
+from app.services.news import catalog, discovery, feeds
 from app.services.news.categories import safe_news_url
 
 MAX_BYTES = 1024 * 1024
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
 TOTAL_TIMEOUT = 12.0
+# Search APIs answer more slowly than feeds (GDELT can take several seconds for the TLS handshake alone).
+SEARCH_TIMEOUT = 35.0
+SEARCH_HTTP_TIMEOUT = httpx.Timeout(30.0, connect=15.0)
+HTTP_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 IMAGE_TIMEOUT = 8.0
 FEED_ACCEPT = "application/atom+xml,application/rss+xml,application/feed+json,application/xml,text/xml"
 FEED_TYPES = ("xml", "rss", "atom", "json")
@@ -92,6 +98,8 @@ def _retry_after(value: str | None) -> int:
 
 
 async def fetch_source(source: dict, *, resolver: Resolver = system_resolver, transport: httpx.AsyncBaseTransport | None = None) -> str:
+    if source.get("access") == discovery.ACCESS and not source.get("custom"):
+        return await _search(source, resolver, transport)
     if source.get("custom"):
         try:
             url = feeds.validate_feed_url(source.get("url"))
@@ -108,6 +116,23 @@ async def fetch_source(source: dict, *, resolver: Resolver = system_resolver, tr
         return await asyncio.wait_for(_fetch(source["url"], resolver, transport), TOTAL_TIMEOUT)
     except TimeoutError:
         raise FetchError("Source request timeout.") from None
+
+
+async def _search(source: dict, resolver: Resolver, transport: httpx.AsyncBaseTransport | None) -> str:
+    reviewed = catalog.approved(source.get("id"))
+    if not reviewed or reviewed.get("access") != discovery.ACCESS:
+        raise FetchError("Source is not approved.")
+    url = discovery.request_url(reviewed, datetime.now(UTC))
+    api_host = urlsplit(reviewed["url"]).hostname
+    if not safe_news_url(url) or urlsplit(url).hostname != api_host:
+        raise FetchError("Search request is not for the reviewed API host.")
+    await discovery.throttle(api_host)
+    try:
+        request = _get(url, resolver, transport, accept="application/json", types=("json",), limit=MAX_BYTES, http_timeout=SEARCH_HTTP_TIMEOUT)
+        body = await asyncio.wait_for(request, SEARCH_TIMEOUT)
+    except TimeoutError:
+        raise FetchError("Source request timeout.") from None
+    return body.decode("utf-8", errors="replace")
 
 
 async def fetch_image(url: str, *, resolver: Resolver = system_resolver, transport: httpx.AsyncBaseTransport | None = None) -> bytes:
@@ -127,7 +152,16 @@ async def _fetch(url: str, resolver: Resolver, transport: httpx.AsyncBaseTranspo
     return body.decode("utf-8", errors="replace")
 
 
-async def _get(url: str, resolver: Resolver, transport: httpx.AsyncBaseTransport | None, *, accept: str, types: tuple[str, ...], limit: int) -> bytes:
+async def _get(
+    url: str,
+    resolver: Resolver,
+    transport: httpx.AsyncBaseTransport | None,
+    *,
+    accept: str,
+    types: tuple[str, ...],
+    limit: int,
+    http_timeout: httpx.Timeout = HTTP_TIMEOUT,
+) -> bytes:
     parts = urlsplit(url)
     host = parts.hostname or ""
     try:
@@ -145,7 +179,7 @@ async def _get(url: str, resolver: Resolver, transport: httpx.AsyncBaseTransport
         "User-Agent": USER_AGENT,
         "Accept-Encoding": "identity",
     }
-    async with httpx.AsyncClient(transport=transport, follow_redirects=False, trust_env=False, timeout=httpx.Timeout(10.0, connect=5.0)) as client:
+    async with httpx.AsyncClient(transport=transport, follow_redirects=False, trust_env=False, timeout=http_timeout) as client:
         try:
             async with client.stream("GET", pinned, headers=headers, extensions={"sni_hostname": host}) as response:
                 if response.status_code != 200:

@@ -126,5 +126,62 @@
     "verified": false,
     "termsUrl": "https://unstop.com/",
     "reason": "No suitable authorized feed/API and redistribution permission verified."
+  },
+  {
+    "id": "gdelt-ai-discovery",
+    "name": "GDELT worldwide news search",
+    "url": "https://api.gdeltproject.org/api/v2/doc/doc",
+    "access": "search-api",
+    "verified": true,
+    "verifiedAt": "2026-12-08",
+    "articleHosts": null,
+    "category": "AI News",
+    "contentType": "article",
+    "intervalHours": 24,
+    "dailyOnly": true,
+    "summaryMode": "discovery",
+    "reason": "Discovers links only. Each article is published only when its publisher is on the reviewed allowlist or two allowlisted publishers confirm the story; everything else waits for review.",
+    "provider": "gdelt",
+    "terms": [
+      "artificial intelligence",
+      "machine learning",
+      "generative AI",
+      "large language model",
+      "AI research",
+      "AI model"
+    ],
+    "maxResults": 75,
+    "termsUrl": "https://www.gdeltproject.org/about.html#termsofuse",
+    "license": "Search metadata only (title, link, date); every article belongs to its publisher",
+    "attribution": "Found through the GDELT Project.",
+    "requestGapMs": 5000,
+    "attempts": 2,
+    "homepage": "https://www.gdeltproject.org"
+  },
+  {
+    "id": "hn-ai-discovery",
+    "name": "Hacker News search (Algolia)",
+    "url": "https://hn.algolia.com/api/v1/search_by_date",
+    "access": "search-api",
+    "verified": true,
+    "verifiedAt": "2026-12-08",
+    "articleHosts": null,
+    "category": "AI News",
+    "contentType": "article",
+    "intervalHours": 24,
+    "dailyOnly": true,
+    "summaryMode": "discovery",
+    "reason": "Discovers links only. Each article is published only when its publisher is on the reviewed allowlist or two allowlisted publishers confirm the story; everything else waits for review.",
+    "provider": "hn-algolia",
+    "terms": [
+      "AI"
+    ],
+    "minPoints": 20,
+    "maxResults": 50,
+    "termsUrl": "https://hn.algolia.com/api",
+    "license": "Search metadata only (title, link, date); every article belongs to its publisher",
+    "attribution": "Found through Hacker News (Algolia search API).",
+    "requestGapMs": 1500,
+    "homepage": "https://news.ycombinator.com"
   }
 ]

@@ -12,7 +12,7 @@ from app.core.audit import audit
 from app.core.database import get_session, scalar
 from app.services.content.common import not_found
 from app.services.content.crud import list_revisions
-from app.services.news import admin, category_admin, feeds, queries, service
+from app.services.news import admin, category_admin, discovery_admin, feeds, queries, service
 
 router = APIRouter()
 PREFIX = "/admin/content/news"
@@ -30,6 +30,12 @@ class SourceTest(BaseModel):
 
 class SourceImages(BaseModel):
     show_images: bool
+
+
+class DiscoveryDomain(BaseModel):
+    domain: str = Field(min_length=3, max_length=253)
+    list: Literal["allow", "block"]
+    note: str | None = Field(default=None, max_length=200)
 
 
 class NewsBulk(BaseModel):
@@ -64,6 +70,23 @@ async def delete_category(
     result = await category_admin.delete(db, user, key, reassign_to)
     await db.commit()
     return result
+
+
+@router.get("/discovery/domains")
+async def discovery_domains(response: Response, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+    response.headers.update(NO_STORE)
+    return await discovery_admin.domains(db)
+
+
+@router.post("/discovery/domains", status_code=201)
+async def add_discovery_domain(body: DiscoveryDomain, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+    return await discovery_admin.add_domain(db, user, body.domain, body.list, body.note)
+
+
+@router.delete("/discovery/domains/{domain}", status_code=204)
+async def remove_discovery_domain(domain: str, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> Response:
+    await discovery_admin.remove_domain(db, user, domain)
+    return Response(status_code=204)
 
 
 @router.get("/sources")

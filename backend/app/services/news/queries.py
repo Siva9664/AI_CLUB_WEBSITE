@@ -40,7 +40,8 @@ COLUMNS = f"""c.id, c.title, c.excerpt, c.body, c.status, c.payload, c.published
   s.name AS db_source_name, s.homepage AS db_homepage, s.attribution AS db_attribution, COALESCE(s.is_custom, FALSE) AS source_custom,
   n.opportunity, n.content_type, n.collected_at, n.published_at AS source_published_at,
   COALESCE(n.tags, '{{}}') AS tags, n.image_file, n.image_url, COALESCE(n.coverage, 1) AS coverage, n.archived_at,
-  COALESCE(s.show_images, FALSE) AS show_images, ({ARCHIVED_SQL}) AS is_archived,
+  COALESCE(s.show_images, FALSE) AS show_images, n.publisher, COALESCE(n.confirmed_by, '{{}}') AS confirmed_by,
+  ({ARCHIVED_SQL}) AS is_archived,
   {CATEGORY_SQL} AS category_label, {SCORE_SQL} AS trending_score"""
 IMAGE_PATH = "/api/v1/public/news/images/"
 
@@ -53,6 +54,14 @@ def public_item(row: dict) -> dict:
             "name": row.get("db_source_name") or "News source",
             "homepage": row.get("db_homepage"),
             "attribution": row.get("db_attribution") or f"Source: {row.get('db_source_name')}",
+        }
+    if row.get("publisher"):
+        # Found through a search API: the article belongs to its publisher; the search service is only how it was found.
+        found_via = (source or {}).get("attribution") or ""
+        source = {
+            "name": row["publisher"],
+            "homepage": f"https://{row['publisher']}",
+            "attribution": f"Reported by {row['publisher']}. {found_via}".strip(),
         }
     return {
         "id": row["id"],
@@ -84,6 +93,8 @@ def admin_item(row: dict) -> dict:
             "approval": row.get("approval") or "approved",
             "source_id": row.get("source_id"),
             "is_manual": row.get("source_id") is None,
+            "publisher": row.get("publisher"),
+            "confirmed_by": list(row.get("confirmed_by") or []),
             "featured": bool(row["featured"] if row.get("featured") is not None else payload.get("featured")),
             "trending": bool(row.get("trending")),
             "trending_boost": int(row.get("trending_boost") or 0),

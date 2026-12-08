@@ -14,6 +14,11 @@ Modes:
 A source that fails is retried up to three times within a run (not for 3xx/4xx answers); a ``Retry-After`` is
 honoured; after three failed runs in a row the source waits exponentially longer (up to a day) before the next
 attempt. Published articles older than ``NEWS_ARCHIVE_DAYS`` (90) are archived, never deleted.
+
+Discovery sources (search APIs, ``discovery``) run only in the daily, manual and single-source modes. Their results are
+screened (public HTTPS link, not a blocked domain, an AI subject), de-duplicated like feed items and verified: an
+allowlisted publisher, or a story confirmed by two independent allowlisted publishers, is published; anything else is
+stored unpublished with ``approval = 'pending'`` for the review queue.
 """
 
 import asyncio
@@ -30,7 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import as_json, execute, one, rows, scalar
-from app.services.news import catalog, feeds, images
+from app.services.news import catalog, discovery, feeds, images
 from app.services.news.fetch import FetchError, fetch_source
 from app.services.news.normalize import FeedError, normalize_article, parse_feed
 
@@ -149,6 +154,7 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
             await record_coverage(db, matched, article, source)
             await db.commit()
             return "duplicate"
+        review = bool(article.get("review"))
         created = await scalar(
             db,
             """INSERT INTO content_entries (id, type, page_key, section_key, title, excerpt, body, payload, status, published_at)
@@ -159,7 +165,7 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
                 "title": article["title"],
                 "summary": article["summary"],
                 "payload": as_json({"category": article["category"]}),
-                "status": "published",
+                "status": "draft" if review else "published",
                 "published": article["published_at"],
             },
         )
@@ -169,9 +175,9 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
         await execute(
             db,
             """INSERT INTO news_details (content_id, source_id, external_id, canonical_url, category, content_type, approval,
-                 published_at, opportunity, title_key, tags, image_url)
+                 published_at, opportunity, title_key, tags, image_url, publisher, confirmed_by)
                VALUES (:id, :source, :external, :url, :category, :content_type, :approval, :published, CAST(:opportunity AS jsonb),
-                 :title_key, CAST(:tags AS text[]), :image_url)""",
+                 :title_key, CAST(:tags AS text[]), :image_url, :publisher, CAST(:confirmed_by AS text[]))""",
             {
                 "id": entry_id,
                 "source": source["id"],
@@ -179,12 +185,14 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
                 "url": article["canonical_url"],
                 "category": article["category"],
                 "content_type": article["content_type"],
-                "approval": "approved",
+                "approval": "pending" if review else "approved",
                 "published": article["published_at"],
                 "opportunity": as_json(article.get("opportunity") or {}),
                 "title_key": article["title_key"],
                 "tags": list(article.get("tags") or []),
                 "image_url": article.get("image_url"),
+                "publisher": article.get("publisher"),
+                "confirmed_by": list(article.get("confirmed_by") or []),
             },
         )
         await db.commit()
@@ -193,7 +201,25 @@ async def store_article(db: AsyncSession, article: dict, source: dict, titles: T
         return "duplicate"
     titles.add(article["title_key"])
     article["id"] = entry_id
-    return "inserted"
+    return "queued" if review else "inserted"
+
+
+async def discovery_lists(db: AsyncSession) -> tuple[set[str], set[str]]:
+    """Domains administrators added to the discovery allowlist and blocklist."""
+    found = await rows(db, "SELECT domain, list FROM news_discovery_domains")
+    return {row["domain"] for row in found if row["list"] == "allow"}, {row["domain"] for row in found if row["list"] == "block"}
+
+
+async def recent_witnesses(db: AsyncSession) -> list[tuple[str, str]]:
+    """(publisher domain, title) of published articles from the last three days, for confirming discovered stories."""
+    found = await rows(
+        db,
+        """SELECT COALESCE(n.publisher, lower(regexp_replace(n.canonical_url, '^https://(www\\.)?([^/?#]+).*$', '\\2'))) AS domain, c.title
+           FROM news_details n JOIN content_entries c ON c.id = n.content_id
+           WHERE n.approval = 'approved' AND n.collected_at > NOW() - INTERVAL '3 days' AND n.canonical_url IS NOT NULL
+           ORDER BY n.collected_at DESC LIMIT 2000""",
+    )
+    return [(row["domain"], row["title"]) for row in found if row["domain"]]
 
 
 async def resolve_source(db: AsyncSession, source_id: str) -> dict | None:
@@ -264,6 +290,12 @@ async def source_failed(db: AsyncSession, source: dict, message: str, retry_afte
     return failures
 
 
+def _run_order(row: dict) -> tuple:
+    entry = catalog.source(row["id"]) or {}
+    searching = entry.get("access") == discovery.ACCESS
+    return (searching, int(entry.get("requestGapMs", 0)) if searching else 0, row["id"])
+
+
 def _forced(mode: str, source: dict, only: str | None) -> bool:
     if mode == "source":
         return source["id"] == only
@@ -275,13 +307,14 @@ def _forced(mode: str, source: dict, only: str | None) -> bool:
 
 
 async def _fetch_with_retries(fetcher: Fetcher, source: dict, sleep: Callable[[float], Awaitable], attempts_used: list[int]) -> str:
-    for attempt in range(ATTEMPTS):
+    attempts = int(source.get("attempts", ATTEMPTS))
+    for attempt in range(attempts):
         attempts_used[0] = attempt + 1
         try:
             return await fetcher(source)
         except FetchError as error:
             # Redirects, client errors and rate limits are not retried; timeouts, network errors and 5xx are.
-            if attempt == ATTEMPTS - 1 or (error.status and 300 <= error.status < 500):
+            if attempt == attempts - 1 or (error.status and 300 <= error.status < 500):
                 raise
             await sleep((source.get("requestGapMs", 1500) + 500) * (attempt + 1) / 1000)
     raise FetchError("Source request failed.")  # pragma: no cover - the loop always returns or raises
@@ -337,6 +370,8 @@ async def collect(
             enabled = await rows(db, "SELECT id, show_images FROM news_sources WHERE enabled = TRUE AND id = :id", {"id": only})
         else:
             enabled = await rows(db, "SELECT id, show_images FROM news_sources WHERE enabled = TRUE ORDER BY id")
+        # Feeds first, then the search APIs (fastest first), so a slow search service cannot use up the time budget.
+        enabled = sorted(enabled, key=_run_order)
         titles = await load_title_index(db)
         rules = await category_rules(db)
         started = time.monotonic()
@@ -350,6 +385,9 @@ async def collect(
             source = await resolve_source(db, source_id)
             if not source:
                 results.append({"source_id": source_id, "status": "skipped", "reason": "Source permissions unverified."})
+                continue
+            if source.get("dailyOnly") and mode == "incremental":
+                results.append({"source_id": source_id, "status": "skipped", "reason": "Runs in the daily 06:00 run only."})
                 continue
             interval = int(source.get("intervalHours", 6)) * 3600
             if _forced(mode, source, only):
@@ -367,18 +405,29 @@ async def collect(
             attempts = [0]
             try:
                 xml = await _fetch_with_retries(fetcher, source, sleep, attempts)
-                entries = parse_feed(xml or "")
+                discovering = source.get("access") == discovery.ACCESS
+                entries = discovery.parse_results(source, xml or "") if discovering else parse_feed(xml or "")
                 result["fetched"] = len(entries)
                 reasons: dict[str, int] = {}
+                if discovering:
+                    result["queued"] = 0
+                    allowed, blocked = await discovery_lists(db)
+                    witnesses = [(entry["publisher"], entry["title"]) for entry in entries] + await recent_witnesses(db)
                 for entry in entries:
                     try:
+                        if discovering and (dropped := discovery.screen(entry, blocked=blocked)):
+                            raise ValueError(dropped)
                         article = normalize_article(entry, source, clock(), rules=rules, archive_days=settings.news_archive_days)
                     except ValueError as error:
                         result["rejected"] += 1
                         reasons[str(error)] = reasons.get(str(error), 0) + 1
                         continue
+                    if discovering:
+                        decision, confirmed = discovery.verify(article, allowed=allowed, witnesses=witnesses)
+                        article["review"] = decision == "review"
+                        article["confirmed_by"] = confirmed
                     state = await store_article(db, article, source, titles)
-                    if state in ("inserted", "duplicate"):
+                    if state in ("inserted", "duplicate", "queued"):
                         result[state] += 1
                     if state == "inserted" and article.get("image_url") and item["show_images"]:
                         pending_images.append((article["id"], article["image_url"], result))

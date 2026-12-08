@@ -205,7 +205,8 @@ def normalize_article(
     if archive_days and source.get("feedDateMeaning") != "event-start" and published < now - timedelta(days=archive_days):
         raise ValueError("Older than the archive window.")
     host = urlsplit(canonical).hostname
-    if not custom and host not in (source.get("articleHosts") or []):
+    discovered = source.get("access") == "search-api"  # verified against the publisher allowlist in ``discovery``
+    if not custom and not discovered and host not in (source.get("articleHosts") or []):
         raise ValueError("Article publisher is not allowlisted.")
     if source["id"] == "arxiv-research":
         parts = urlsplit(canonical)
@@ -224,7 +225,7 @@ def normalize_article(
         ruled = keyword_category(" ".join([title, *entry.get("categories", []), str(entry.get("description") or "")[:2000]]), rules or [])
         category = ruled or (detected if detected in NEWS_CATEGORIES else source["category"])
     mode = source.get("summaryMode")
-    if mode not in ("research-metadata", "metadata", "feed"):
+    if mode not in ("research-metadata", "metadata", "feed", "discovery"):
         raise ValueError("No reviewed summary adapter for source.")
     day = published.date().isoformat()
     name = plain_text(source.get("name"), 100)
@@ -248,6 +249,9 @@ def normalize_article(
             f"Event listing discovered on {day}. Registration dates, eligibility and event details require administrator "
             "verification at the original organizer's listing."
         )
+    elif discovered:
+        publisher = plain_text(entry.get("publisher") or host, 100)
+        summary = f"Reported by {publisher} on {day}. Read the full article on the publisher's site."
     else:
         summary = f"Update published by {name} on {day}. Read the original publisher's announcement for the full details."
     article = {
@@ -261,8 +265,10 @@ def normalize_article(
         "content_type": content_type,
         "opportunity": {},
         "tags": auto_tags(title, excerpt, entry.get("categories", [])),
-        "image_url": feed_image(entry.get("image")),
+        "image_url": None if discovered else feed_image(entry.get("image")),
     }
+    if discovered:
+        article["publisher"] = (entry.get("publisher") or host or "").lower()
     if event_start:
         article["opportunity"] = {"startDate": event_start.isoformat(), "verificationStatus": "unverified"}
     return article
