@@ -56,15 +56,26 @@ describe('RowActions', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
-  it('stays open when an unrelated text field scrolls, and closes when the page scrolls', () => {
+  it('stays open when an unrelated text field scrolls, and closes when the page scroll moves the button', () => {
     const { trigger } = setup();
+    let top = 100;
+    trigger.getBoundingClientRect = () => ({ top, bottom: top + 24, left: 500, right: 524, width: 24, height: 24 });
     const field = document.createElement('input');
     document.body.appendChild(field);
     fireEvent.click(trigger);
     fireEvent.scroll(field);
     expect(screen.getByRole('menu')).toBeInTheDocument();
+    top = 40; // the page scrolled: the button moved up
     fireEvent.scroll(document);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     field.remove();
+  });
+
+  it('stays open for a late scroll event when the button has not moved (a scroll that ended before the click)', () => {
+    const { trigger } = setup();
+    trigger.getBoundingClientRect = () => ({ top: 100, bottom: 124, left: 500, right: 524, width: 24, height: 24 });
+    fireEvent.click(trigger);
+    fireEvent.scroll(document);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 });

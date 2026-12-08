@@ -21,6 +21,7 @@ export function RowActions({ subject, primary, items }) {
   const [position, setPosition] = useState(null);
   const trigger = useRef(null);
   const menu = useRef(null);
+  const placedAt = useRef(null);
   const id = useId();
 
   const close = (focusTrigger = true) => { setOpen(false); setPosition(null); if (focusTrigger) trigger.current?.focus(); };
@@ -29,6 +30,7 @@ export function RowActions({ subject, primary, items }) {
   useLayoutEffect(() => {
     if (!open || !trigger.current) return;
     const rect = trigger.current.getBoundingClientRect();
+    placedAt.current = { top: rect.top, left: rect.left };
     const height = menu.current?.offsetHeight || 0;
     const below = rect.bottom + 6 + height <= window.innerHeight;
     setPosition({
@@ -49,11 +51,16 @@ export function RowActions({ subject, primary, items }) {
       if (!menu.current?.contains(event.target) && !trigger.current?.contains(event.target)) setOpen(false);
     };
     const away = () => setOpen(false);
-    // Only a scroll that moves the button (the page or a container holding it) closes the menu; a text field that
-    // scrolls its own content (a long search term when it loses focus) does not.
+    // Only a scroll that really moves the button closes the menu. A text field scrolling its own content (a long
+    // search term when it loses focus) does not, and neither does a scroll event that arrives just after the click
+    // from a scroll that ended before it (the button is still where the menu was placed).
     const scrolled = (event) => {
       const target = event.target;
-      if (target === document || target === document.documentElement || target === document.body || target?.contains?.(trigger.current)) setOpen(false);
+      const holdsButton = target === document || target === document.documentElement || target === document.body || target?.contains?.(trigger.current);
+      if (!holdsButton) return;
+      const rect = trigger.current?.getBoundingClientRect();
+      const placed = placedAt.current;
+      if (!rect || !placed || Math.abs(rect.top - placed.top) > 2 || Math.abs(rect.left - placed.left) > 2) setOpen(false);
     };
     document.addEventListener('pointerdown', outside);
     window.addEventListener('resize', away);
