@@ -7,6 +7,7 @@ import { useUnreadCount } from '../lib/useUnread';
 import { Avatar, Breadcrumbs, Drawer, cx, useCardTilt } from '../ui';
 import { Brand } from '../site/Brand';
 import ThemeToggle from '../site/ThemeToggle';
+import PortalAurora from '../three/PortalAurora';
 import { navigationFor, primaryRouteFor } from './navigation';
 import { hasEligibleAssessment } from './student/assessment-state';
 import { useStudentAssessmentsV1 } from './student/useStudentAssessmentsV1';
@@ -78,7 +79,7 @@ export default function PortalShell({ section, children, crumbs }) {
 
   const name = session?.name || session?.member_id || 'Member';
   return <div className={cx('portal', collapsed && 'portal--collapsed')}>
-    <div className="portal-aurora" aria-hidden="true" />
+    <PortalAurora />
     <a href="#workspace-content" className="skip-link">Skip to content</a>
     <aside className="portal-sidebar" aria-label="Workspace sidebar">
       <div className={cx('mb-6 flex items-center gap-2', collapsed ? 'justify-center' : 'justify-between')}>
@@ -105,7 +106,7 @@ export default function PortalShell({ section, children, crumbs }) {
         </div>
       </header>
       <main id="workspace-content" tabIndex={-1} className="portal-content outline-none">
-        {children}
+        <div key={pathname} className="page-enter">{children}</div>
       </main>
     </div>
 

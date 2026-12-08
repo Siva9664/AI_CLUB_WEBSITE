@@ -6,7 +6,8 @@ import { useResource } from '../../lib/useResource';
 import { Button, EmptyState, ErrorState, GlassPanel, Skeleton, Tabs } from '../../ui';
 import { AchievementCard, DomainCard, EventCard, NewsCard, PersonCard, ProjectCard, StatTile } from '../cards';
 import { GalleryTile } from '../GalleryTile';
-import HeroVisual from '../hero/HeroVisual';
+import { EmblemProvider } from '../../three/EmblemLayer';
+import { HeroScene } from '../../three/HeroScene';
 import { Lightbox } from '../Lightbox';
 import { Section } from '../Section';
 import { useSite } from '../site-context';
@@ -18,7 +19,7 @@ function Hero({ site, loading }) {
   // Below 1024 px the 3D visual is a band under the text, never behind it, so the text stays readable.
   return <section aria-labelledby="hero-title" className="hero relative isolate overflow-hidden">
     <div className="site-container grid items-center pt-14 pb-4 md:pt-20 lg:min-h-[min(86svh,54rem)] lg:py-24">
-      <div className="max-w-[40rem]">
+      <div className="hero-copy max-w-[40rem]">
         <p className="eyebrow m-0 mb-5">{INSTITUTION}</p>
         <h1 id="hero-title" className="m-0 text-5xl font-bold leading-[1.02] tracking-[-0.035em] sm:text-6xl lg:text-7xl">
           <span className="text-gradient">SIET</span> AI Club
@@ -34,7 +35,7 @@ function Hero({ site, loading }) {
         </div>
       </div>
     </div>
-    <HeroVisual className="hero-visual--placed" />
+    <HeroScene className="hero-visual hero-visual--placed" />
   </section>;
 }
 
@@ -102,7 +103,7 @@ export default function HomePage() {
   const stats = list(home?.stats).filter((stat) => typeof stat.value === 'number');
   const objectives = list(site?.objectives).filter(Boolean);
 
-  return <>
+  return <EmblemProvider>
     <Hero site={site} loading={loading && !site} />
 
     {loading && <div className="site-container grid gap-5 py-10 sm:grid-cols-3" aria-busy="true" aria-label="Loading club information">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-40" />)}</div>}
@@ -185,5 +186,5 @@ export default function HomePage() {
     </>}
 
     <Lightbox items={gallery.slice(0, 8)} index={lightbox} onClose={() => setLightbox(null)} onIndex={setLightbox} />
-  </>;
+  </EmblemProvider>;
 }

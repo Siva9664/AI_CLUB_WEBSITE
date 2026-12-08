@@ -30,13 +30,25 @@ function setup(options) {
 }
 
 describe('useCardTilt', () => {
-  it('tilts an interactive card toward a mouse pointer by at most a few degrees', () => {
+  it('tilts an interactive card toward a mouse pointer by at most 6 degrees and moves the reflection', () => {
     const { card, inside } = setup();
     pointer(inside);
-    expect(card.style.getPropertyValue('--tilt-x')).toBe('2.40deg');
-    expect(card.style.getPropertyValue('--tilt-y')).toBe('2.40deg');
+    expect(card.style.getPropertyValue('--tilt-x')).toBe('4.80deg');
+    expect(card.style.getPropertyValue('--tilt-y')).toBe('4.80deg');
+    expect(card.style.getPropertyValue('--glare-x')).toBe('90.0%');
+    expect(card.style.getPropertyValue('--glare-y')).toBe('10.0%');
     pointer(document.body);
     expect(card.style.getPropertyValue('--tilt-x')).toBe('');
+    expect(card.style.getPropertyValue('--glare-x')).toBe('');
+  });
+
+  it('never exceeds 6 degrees, even at the corner of a card', () => {
+    const { card, inside } = setup();
+    const event = new MouseEvent('pointermove', { bubbles: true, clientX: 100, clientY: 0 });
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+    inside.dispatchEvent(event);
+    expect(Math.abs(parseFloat(card.style.getPropertyValue('--tilt-x')))).toBeLessThanOrEqual(6);
+    expect(Math.abs(parseFloat(card.style.getPropertyValue('--tilt-y')))).toBeLessThanOrEqual(6);
   });
 
   it('does nothing when the visitor prefers reduced motion', () => {

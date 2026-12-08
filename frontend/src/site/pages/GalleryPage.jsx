@@ -13,6 +13,7 @@ import PortalHeading from '../../portal/PortalHeading';
 
 const KINDS = [{ value: '', label: 'All' }, { value: 'event', label: 'Events' }, { value: 'achievement', label: 'Achievements' }];
 const MEDIA = [{ value: '', label: 'All media' }, { value: 'photo', label: 'Photos' }, { value: 'video', label: 'Videos' }];
+const TILE_RATIOS = ['4 / 5', '4 / 3', '1 / 1', '3 / 4', '16 / 10', '4 / 3'];
 
 function query(params) {
   const search = new URLSearchParams();
@@ -112,8 +113,9 @@ export default function GalleryPage({ portal = false }) {
         {items.error && <ErrorState title="The gallery could not be loaded" error={items.error.status === 404 ? 'The gallery service is not available yet.' : items.error} onRetry={items.retry} />}
         {!items.loading && !items.error && itemList.length === 0 && <EmptyState icon={ImageOff} title={filtered ? 'No items match these filters' : 'No photos or videos published yet'}>{filtered ? 'Try a different search or clear the filters.' : 'Photos and videos from club events and achievements will appear here once they are published.'}</EmptyState>}
         {!items.loading && itemList.length > 0 && <>
-          <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 md:grid-cols-3 lg:grid-cols-4">
-            {itemList.map((item, index) => <li key={item.id}><GalleryTile item={item} onOpen={() => setLightbox(index)} /></li>)}
+          {/* Masonry with depth: varied tile proportions; on hover the tile comes forward and the rest recede. */}
+          <ul className="gallery-masonry gallery-depth m-0 list-none p-0">
+            {itemList.map((item, index) => <li key={item.id} style={{ '--tile-ratio': TILE_RATIOS[index % TILE_RATIOS.length] }}><GalleryTile item={item} onOpen={() => setLightbox(index)} /></li>)}
           </ul>
           <Pagination className="mt-8" page={items.data?.page || page} pageSize={items.data?.page_size || itemList.length || 1} total={items.data?.total || itemList.length} onChange={(value) => { update({ page: value }); window.scrollTo({ top: 0 }); }} label="Gallery pages" />
         </>}

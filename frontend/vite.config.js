@@ -58,7 +58,11 @@ export default defineConfig(({ mode }) => {
             // that imports a non-vendor chunk.
             groups: [
               { name: 'vendor-three', test: /node_modules[\\/]three[\\/]/, maxSize: 240 * 1024, priority: 40 },
-              { name: 'vendor-r3f', test: /node_modules[\\/](@react-three|its-fine|zustand|use-sync-external-store|react-reconciler|suspend-react|react-use-measure)[\\/]/, priority: 35 },
+              // Post-processing (bloom, depth of field) is requested only by the desktop hero, so it is its own chunk.
+              { name: 'vendor-post', test: /node_modules[\\/](@react-three[\\/]postprocessing|postprocessing|n8ao)[\\/]/, priority: 38 },
+              // React Three Fiber, drei and everything they pull in (listed explicitly: a catch-all would also take
+              // the router's dependencies and load 3D code on every page).
+              { name: 'vendor-r3f', test: /node_modules[\\/](@react-three|its-fine|zustand|use-sync-external-store|react-reconciler|suspend-react|react-use-measure|three-stdlib|three-mesh-bvh|maath|meshline|camera-controls|troika-[\w-]+|webgl-sdf-generator|bidi-js|tunnel-rat|stats-gl|stats\.js|detect-gpu|glsl-noise|hls\.js|@use-gesture|@monogrid|@mediapipe|@babel[\\/]runtime|base64-js|buffer|ieee754|fflate|potpack|draco3d|lil-gui)[\\/]/, priority: 35 },
               { name: 'vendor-motion', test: /node_modules[\\/](motion|framer-motion|motion-dom|motion-utils)[\\/]/, priority: 30 },
               { name: 'vendor-lucide', test: /node_modules[\\/]lucide-react[\\/]/, priority: 25 },
               { name: 'vendor-router', test: /node_modules[\\/](react-router|react-router-dom)[\\/]/, priority: 20 },

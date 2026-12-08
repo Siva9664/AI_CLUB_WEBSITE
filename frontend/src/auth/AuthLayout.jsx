@@ -2,17 +2,20 @@ import { ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { INSTITUTION } from '../config/brand';
 import { Brand } from '../site/Brand';
-import NeuralFallback from '../site/hero/NeuralFallback';
+import { NetworkBackdrop } from '../three/HeroScene';
 import ThemeToggle from '../site/ThemeToggle';
 
-/** Calm two-column layout for sign-in and password pages (no 3D, no chatbot). */
+/**
+ * Two-column layout for sign-in and password pages (no chatbot). The glass card sits over the particle network,
+ * which leans toward the cursor on capable devices and is a static drawing otherwise (three/HeroScene.jsx).
+ */
 export default function AuthLayout({ title, description, children, back = { to: '/', label: 'Back to website' } }) {
   return <div className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,36rem)]">
     <a href="#auth-main" className="skip-link">Skip to form</a>
     <div className="lab-backdrop" aria-hidden="true" />
-    <aside className="relative hidden overflow-hidden border-r border-line lg:flex lg:flex-col lg:justify-between lg:p-12" aria-label="About the member platform">
+    <NetworkBackdrop className="auth-backdrop" />
+    <aside className="relative z-[1] hidden overflow-hidden border-r border-line lg:flex lg:flex-col lg:justify-between lg:p-12" aria-label="About the member platform">
       <Brand subtitle="Member platform" />
-      <NeuralFallback className="absolute inset-x-0 top-1/2 h-[70%] w-full -translate-y-1/2 opacity-70" />
       <div className="relative max-w-md">
         <h2 className="m-0 text-3xl">One secure sign-in for members and staff.</h2>
         <p className="mb-0 mt-3 text-muted">{INSTITUTION}</p>
@@ -22,7 +25,7 @@ export default function AuthLayout({ title, description, children, back = { to: 
         </ul>
       </div>
     </aside>
-    <main id="auth-main" tabIndex={-1} className="flex flex-col px-4 py-6 outline-none sm:px-8 lg:px-12">
+    <main id="auth-main" tabIndex={-1} className="relative z-[1] flex flex-col px-4 py-6 outline-none sm:px-8 lg:px-12">
       <div className="flex items-center justify-between gap-3">
         <Link to={back.to} className="inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-muted hover:text-ink"><ArrowLeft size={16} aria-hidden="true" />{back.label}</Link>
         <ThemeToggle />

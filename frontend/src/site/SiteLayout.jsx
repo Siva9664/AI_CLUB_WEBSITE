@@ -14,13 +14,15 @@ function ScrollReset() {
 /** Public marketing chrome: skip link, sticky navbar, footer and the assistant. */
 export default function SiteLayout() {
   useCardTilt();
+  const { pathname } = useLocation();
   return <>
     <a href="#main-content" className="skip-link">Skip to main content</a>
     <div className="lab-backdrop" aria-hidden="true" />
     <ScrollReset />
     <Navbar />
     <main id="main-content" tabIndex={-1} className="outline-none">
-      <Outlet />
+      {/* Fade/slide in on each route change (none under reduced motion). */}
+      <div key={pathname} className="page-enter"><Outlet /></div>
     </main>
     <Footer />
     <ChatWidget />

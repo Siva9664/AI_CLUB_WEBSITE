@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, ClipboardList, KeyRound, MonitorPlay, RefreshC
 import { useResource } from '../../lib/useResource';
 import { formatDateTime } from '../../site/format';
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, Skeleton } from '../../ui';
+import { ProgressRing } from '../../ui/ProgressRing';
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
 import { groupCode, useAccessCode } from './access-code';
@@ -30,17 +31,16 @@ function minutes(seconds) {
 
 export function CodePanel({ assessmentId }) {
   const { code, remaining, windowSeconds, error, loading } = useAccessCode(assessmentId);
-  const percent = Math.max(0, Math.min(100, (remaining / (windowSeconds || 60)) * 100));
   return <Card role="region" className="grid gap-3 p-5" aria-labelledby="code-title">
     <h2 id="code-title" className="m-0 inline-flex items-center gap-2 text-base"><KeyRound size={18} aria-hidden="true" className="text-link" />Current access code</h2>
     {loading && <Skeleton className="h-16" />}
     {error && <p className="m-0 text-sm text-muted" role="alert">{error.status === 409 ? 'The access code is available only while the assessment is published.' : error.message}</p>}
     {code && <>
       <p className="m-0 select-all font-mono text-5xl font-bold tracking-[0.2em] [overflow-wrap:anywhere]" aria-label={`Access code ${code.split('').join(' ')}`}>{groupCode(code)}</p>
-      <div className="grid gap-1">
-        <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-label="Time until the code changes" aria-valuemin={0} aria-valuemax={windowSeconds} aria-valuenow={remaining}>
-          <div className="h-full rounded-full bg-[var(--cyan)]" style={{ width: `${percent}%`, transition: 'none' }} />
-        </div>
+      <div className="flex items-center gap-4">
+        <ProgressRing value={remaining} max={windowSeconds || 60} size={64} stroke={6} label="Time until the code changes">
+          <span aria-hidden="true" className="text-base">{remaining}</span>
+        </ProgressRing>
         <p className="m-0 text-sm text-muted" role="timer">Changes in <strong>{remaining}</strong> seconds</p>
       </div>
       <p className="m-0 text-xs text-subtle">Students enter this code once to start. A new code does not affect attempts already in progress.</p>

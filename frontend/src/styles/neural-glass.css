@@ -1,0 +1,237 @@
+/* ── Neural Glass ─────────────────────────────────────────────────────────────
+   The design layer on top of the base tokens in app.css. Rules (docs/DESIGN_SYSTEM.md):
+   - Glass is for SURFACES (cards, panels, navbar, sidebar, top bar, dialogs, drawers, toasts, chat panel):
+     blur 16–24 px, saturate(160 %), a 1 px light inner edge, fine grain, a coloured glow on hover.
+   - Neumorphism is for CONTROLS only (buttons, toggles, inputs, tabs, chips, stat tiles): raised at rest, pressed
+     in on :active, a 2 px focus ring.
+   - One gradient (cyan → violet). The exam screen opts out of all of it (bottom of this file). */
+
+:root,
+:root[data-theme="dark"] {
+  --glass-blur: 20px;
+  --glass-blur-strong: 24px;
+  --glass-blur-soft: 16px;
+  --glass-saturate: 160%;
+  --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --glass-glow: 0 0 0 1px color-mix(in srgb, var(--cyan) 35%, transparent), 0 18px 50px -18px color-mix(in srgb, var(--cyan) 45%, transparent), 0 10px 40px -20px color-mix(in srgb, var(--violet) 55%, transparent);
+  --grain-opacity: 0.045;
+}
+:root[data-theme="light"] {
+  --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --glass-glow: 0 0 0 1px color-mix(in srgb, var(--cyan) 30%, transparent), 0 18px 44px -20px color-mix(in srgb, var(--cyan) 35%, transparent), 0 10px 36px -22px color-mix(in srgb, var(--violet) 40%, transparent);
+  --grain-opacity: 0.03;
+}
+
+/* Fine grain: an inline SVG turbulence tile (data: URI, allowed by img-src). */
+:root {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+@layer components {
+  /* ── Glass surfaces ── */
+  .ui-glass, .ui-card {
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+    box-shadow: var(--glass-edge), var(--shadow-panel);
+    isolation: isolate;
+  }
+  .ui-card { backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-saturate)); -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-saturate)); }
+  .ui-glass::after, .ui-card::after, .ui-dialog::after, .ui-drawer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background-image: var(--grain);
+    opacity: var(--grain-opacity);
+    pointer-events: none;
+    mix-blend-mode: overlay;
+  }
+  .ui-dialog, .ui-drawer {
+    backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+    -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(var(--glass-saturate));
+    box-shadow: var(--glass-edge), var(--shadow-pop);
+    isolation: isolate;
+  }
+  .ui-toast {
+    backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-saturate));
+    -webkit-backdrop-filter: blur(var(--glass-blur-soft)) saturate(var(--glass-saturate));
+  }
+
+  /* Interactive cards: up to 6° of tilt toward the pointer (ui/useCardTilt.js), a lift and a light reflection that
+     follows the pointer (--glare-x/--glare-y). Touch screens and reduced motion get neither. */
+  /* No transform at all unless a mouse (fine pointer) is used and motion is allowed: on phones a resting 3D
+     transform would still promote every card to its own layer, and a tap would leave a sticky :hover lift. */
+  .ui-card--interactive { transition: border-color 0.2s ease, box-shadow 0.25s ease; }
+  .ui-card--interactive::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(28rem circle at var(--glare-x, 50%) var(--glare-y, 0%), rgba(255, 255, 255, 0.14), transparent 45%);
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+  :root[data-theme="light"] .ui-card--interactive::before { background: radial-gradient(28rem circle at var(--glare-x, 50%) var(--glare-y, 0%), rgba(255, 255, 255, 0.75), transparent 45%); }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .ui-card--interactive {
+      transform: perspective(900px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg));
+      transition: border-color 0.2s ease, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease;
+    }
+    .ui-card--interactive:hover { will-change: transform; }
+    .ui-card--interactive:hover {
+      border-color: color-mix(in srgb, var(--cyan) 35%, var(--line-strong));
+      transform: perspective(900px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg)) translateY(-4px);
+      box-shadow: var(--glass-edge), var(--glass-glow);
+    }
+    .ui-card--interactive:hover::before { opacity: 1; }
+  }
+  .ui-card--interactive:focus-within { box-shadow: var(--glass-edge), var(--glass-glow); }
+
+  /* ── Neumorphic controls ── */
+  .ui-btn, .ui-icon-btn, .ui-page-btn { transition: box-shadow 0.18s ease, transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.18s ease, border-color 0.18s ease, filter 0.18s ease; }
+  .ui-btn:hover:not(:disabled), .ui-icon-btn:hover { transform: translateY(-1px); }
+  .ui-btn:active:not(:disabled), .ui-icon-btn:active { transform: translateY(1px) scale(0.98); box-shadow: var(--shadow-pressed); }
+  .ui-btn--primary:active:not(:disabled) { box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.3); }
+  .ui-btn--primary:hover:not(:disabled) { box-shadow: 0 14px 34px -12px color-mix(in srgb, var(--cyan) 70%, transparent), 0 8px 30px -14px color-mix(in srgb, var(--violet) 70%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+  .ui-toggle__thumb { transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease; }
+  .ui-tab { transition: color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease; }
+  .ui-tab:active { box-shadow: var(--shadow-pressed); }
+  .ui-badge { box-shadow: var(--shadow-raised); }
+  .ui-badge--cyan, .ui-badge--violet, .ui-badge--success, .ui-badge--warning, .ui-badge--danger { box-shadow: none; }
+
+  /* Stat tiles are raised controls, not glass. */
+  .ui-stat {
+    position: relative;
+    display: grid;
+    gap: 0.25rem;
+    padding: 1.5rem;
+    border-radius: var(--radius-panel);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    box-shadow: var(--shadow-raised);
+  }
+  .ui-stat__value { font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+
+  /* Progress ring (ui/ProgressRing.jsx) */
+  .ui-ring { position: relative; display: inline-grid; place-items: center; flex: none; border-radius: 999px; box-shadow: var(--shadow-raised); background: var(--surface-2); }
+  .ui-ring svg { position: absolute; inset: 0; }
+  .ui-ring__track { stroke: var(--line-strong); }
+  .ui-ring__value { stroke: url(#ui-ring-grad); transition: stroke-dashoffset 0.25s linear; }
+  .ui-ring__label { position: relative; font-family: var(--font-display); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ink); }
+}
+
+/* 2 px focus ring on every control (offset from the surface so it reads on glass and on gradients). */
+@layer base {
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+}
+.ui-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* Shell glass: header, portal sidebar and top bar. */
+.site-header, .portal-sidebar, .portal-topbar, .chat-panel {
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+/* ── 3D gates (three/SceneGate.jsx) ── */
+/* :where() keeps this at zero specificity so placement classes (.hero-visual--placed) decide the position. */
+:where(.scene-gate) { position: relative; }
+.scene-gate__poster { position: absolute; inset: 0; transition: opacity 0.7s ease; }
+.scene-gate__poster.is-hidden { opacity: 0; }
+.scene-gate canvas { pointer-events: none; }
+.aurora-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+.portal-aurora-gate { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+.portal-aurora-gate .scene-gate__poster { position: static; }
+
+/* Section emblems: the DOM slot the shared emblem canvas draws into; the icon underneath is the poster. */
+.section-emblem { position: relative; display: inline-grid; place-items: center; width: 3.5rem; height: 3.5rem; flex: none; border-radius: 1rem; border: 1px solid var(--line); background: var(--surface-2); box-shadow: var(--shadow-raised); color: var(--link); }
+.section-emblem__icon { transition: opacity 0.5s ease; }
+.section-emblem[data-live="true"] .section-emblem__icon { opacity: 0; }
+
+/* Sign-in: the network fills the page behind the glass card (masked toward the edges). */
+.auth-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.6;
+  -webkit-mask-image: radial-gradient(ellipse 60% 65% at 30% 45%, #000 25%, transparent 100%);
+  mask-image: radial-gradient(ellipse 60% 65% at 30% 45%, #000 25%, transparent 100%);
+}
+.auth-backdrop .scene-gate__poster { opacity: 1; }
+.auth-backdrop .scene-gate__poster.is-hidden { opacity: 0; }
+
+/* Hero: text sits on a soft scrim (its own stacking context, above the scene) so it stays readable. */
+.hero-copy { position: relative; z-index: 1; isolation: isolate; }
+.hero-copy::before {
+  content: "";
+  position: absolute;
+  inset: -2.5rem -3rem;
+  z-index: -1;
+  border-radius: 3rem;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bg) 78%, transparent), transparent);
+  pointer-events: none;
+}
+
+/* ── Scroll storytelling: sections rise into place as they enter (scroll-driven where supported). ── */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .story-reveal {
+      animation: story-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+    .story-parallax {
+      animation: story-parallax linear both;
+      animation-timeline: view();
+      animation-range: cover;
+    }
+  }
+}
+@keyframes story-reveal { from { opacity: 0.001; transform: translateY(28px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes story-parallax { from { transform: translateY(18px); } to { transform: translateY(-18px); } }
+
+/* ── Page transitions (route changes) ── */
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter { animation: page-enter 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+}
+@keyframes page-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* ── Gallery: masonry with depth ── */
+.gallery-masonry { columns: 2 10rem; column-gap: 0.85rem; }
+@media (min-width: 768px) { .gallery-masonry { columns: 3 14rem; column-gap: 1rem; } }
+@media (min-width: 1280px) { .gallery-masonry { columns: 4 14rem; } }
+.gallery-masonry > * { break-inside: avoid; margin-bottom: 0.85rem; }
+@media (min-width: 768px) { .gallery-masonry > * { margin-bottom: 1rem; } }
+.gallery-masonry .gallery-tile { aspect-ratio: var(--tile-ratio, 4 / 3); }
+.gallery-depth { perspective: 1200px; }
+
+/* Glass dialogs (and the gallery lightbox) rise in; none under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog { animation: dialog-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .ui-scrim { animation: scrim-in 0.2s ease both; }
+}
+@keyframes dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 14px)) scale(0.97); } to { opacity: 1; transform: translate(-50%, -50%); } }
+@keyframes scrim-in { from { opacity: 0; } to { opacity: 1; } }
+.exam-shell ~ .ui-dialog, .exam-shell .ui-dialog { animation: none; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .gallery-depth .gallery-tile { transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.3s ease; transform-style: preserve-3d; }
+  .gallery-depth .gallery-tile:hover { transform: translateZ(24px) rotateX(2deg); box-shadow: var(--glass-glow); }
+  .gallery-depth:has(.gallery-tile:hover) .gallery-tile:not(:hover) { transform: translateZ(-14px); filter: saturate(0.8) brightness(0.92); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-card--interactive, .ui-card--interactive:hover { transform: none; }
+  .ui-card--interactive::before { display: none; }
+  .ui-btn:hover, .ui-btn:active, .ui-icon-btn:hover, .ui-icon-btn:active { transform: none; }
+}
+
+/* ── Exam screen: no 3D, no animated background, no heavy blur, no grain. ── */
+.exam-shell .ui-glass, .exam-shell .ui-card, .exam-shell .ui-dialog, .exam-shell .ui-drawer, .exam-shell .ui-toast {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  transform: none;
+}
+.exam-shell .ui-glass::after, .exam-shell .ui-card::after, .exam-shell .ui-dialog::after, .exam-shell .ui-card--interactive::before { display: none; }

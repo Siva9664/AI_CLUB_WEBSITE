@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { BarChart3, Bot, Brain, CalendarDays, Code2, Cpu, Database, Eye, FlaskConical, GitBranch, Globe2, Image as ImageIcon, MapPin, MessageSquareText, Network, PlayCircle, ShieldCheck, Sparkles, Trophy, Users } from 'lucide-react';
 import { safeUrl } from '../lib/apiV1';
 import { Avatar, Badge, Card } from '../ui';
+import { useCountUp } from '../ui/useCountUp';
 import { OutboundLink } from './ExternalLink';
 import { formatDate, formatDateTime, MODE_LABEL } from './format';
 
@@ -129,8 +130,13 @@ export function NewsCard({ item, compact = false, onPreview, onTag }) {
 }
 
 export function StatTile({ stat }) {
-  return <div className="ui-glass grid gap-1 p-6">
-    <span className="font-display text-4xl font-bold tracking-tight text-ink md:text-5xl">{new Intl.NumberFormat('en-IN').format(stat.value)}</span>
+  // Counts up when it scrolls into view; screen readers and reduced motion get the final value directly.
+  const [ref, shown] = useCountUp(stat.value);
+  const format = (value) => new Intl.NumberFormat('en-IN').format(value);
+  return <div ref={ref} className="ui-stat">
+    <span className="ui-stat__value text-4xl font-bold tracking-tight text-ink md:text-5xl">
+      <span aria-hidden="true">{format(shown)}</span><span className="sr-only">{format(stat.value)}</span>
+    </span>
     <span className="text-sm font-semibold text-muted">{stat.label}</span>
     {stat.source && <span className="text-xs text-subtle">Source: {stat.source}</span>}
   </div>;
