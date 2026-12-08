@@ -163,7 +163,8 @@ sudo -u aiclub env ENV_FILE=/etc/ai-club/production.env .venv/bin/python -m app.
 - Both commands first check that the database is at the latest migration. On an empty database, an old
   (pre-Alembic, Express-era) database or one a release behind they stop, name the database and print the fix
   (back up, then `alembic upgrade head`) instead of failing on a missing column. `/api/v1/health/ready` answers
-  503 with `"schema": "legacy" | "behind" | "empty" | "ahead"` in the same situations.
+  503 with `"schema": "legacy" | "behind" | "empty"` in the same situations. A database newer than the code
+  (after an automatic code rollback) is accepted: migrations are expand-only.
 - It acts on the database the API uses: `ONLINE_DATABASE_URL` when set (a hosted PostgreSQL), otherwise
   `DATABASE_URL`. The first line of output names it (`Database: local (…)` or `Database: online (…)`, host
   and database only, never the credentials); press Ctrl+C there if it is the wrong one.

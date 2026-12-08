@@ -145,8 +145,8 @@ async def health_ready(request: Request) -> JSONResponse:
         logger.warning("readiness_database_unavailable", extra={"request_id": _request_id(request)})
         return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"}, headers={"Cache-Control": "no-store"})
     if schema_problem(status):
-        # A database that is not at the latest migration would fail requests with SQL errors; keep the
-        # instance out of service until `alembic upgrade head` has run.
+        # A database older than this code would fail requests with SQL errors; report not ready until
+        # `alembic upgrade head` has run.
         logger.warning("readiness_schema_not_current", extra={"request_id": _request_id(request), "schema": status["state"]})
         return JSONResponse(
             status_code=503,

@@ -71,7 +71,8 @@ async def test_states_from_empty_to_current_and_unknown(scratch_db):  # noqa: F8
     with psycopg.connect(scratch_db, autocommit=True) as conn:
         conn.execute("UPDATE alembic_version SET version_num = '9999_from_newer_code'")
     ahead = await _status(scratch_db)
-    assert ahead["state"] == "ahead" and "do not downgrade" in schema_problem(ahead)
+    # Newer than this code (for example after an automatic code rollback): compatible by the expand-only rule.
+    assert ahead["state"] == "ahead" and schema_problem(ahead) is None
 
 
 async def test_legacy_database_is_named_then_upgrades_with_its_data(scratch_db):  # noqa: F811

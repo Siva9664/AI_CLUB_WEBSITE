@@ -64,18 +64,16 @@ def _is_ancestor(revision: str, head: str) -> bool:
 
 
 def schema_problem(status: dict, label: str | None = None) -> str | None:
-    """A sentence for operators when the schema is not current, else None."""
+    """A sentence for operators when the database is too old for this code, else None.
+
+    "ahead" is not a problem: after an automatic code rollback the previous release runs against the newer
+    schema, which the expand-only migration rule (docs/DEPLOYMENT.md) keeps compatible."""
     where = label or database_label()
     state, current, head = status["state"], status["current"], status["head"]
-    if state in ("current", "unknown"):
+    if state in ("current", "unknown", "ahead"):
         return None
     if state == "empty":
         return f"The database {where} has no tables yet. {UPGRADE_HINT}"
     if state == "legacy":
         return f"The database {where} has the old (pre-Alembic) schema and has not been upgraded. {UPGRADE_HINT}"
-    if state == "behind":
-        return f"The database {where} is at migration {current}; this version needs {head}. {UPGRADE_HINT}"
-    return (
-        f"The database {where} is at migration {current}, which this version of the code does not know "
-        f"(latest here: {head}). Deploy the matching code version; do not downgrade the database."
-    )
+    return f"The database {where} is at migration {current}; this version needs {head}. {UPGRADE_HINT}"
