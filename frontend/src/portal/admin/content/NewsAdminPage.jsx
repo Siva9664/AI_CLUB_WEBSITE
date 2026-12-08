@@ -8,22 +8,25 @@ import PortalHeading from '../../PortalHeading';
 import PortalShell from '../../PortalShell';
 import { ConfirmDialog } from '../account-shared';
 import { errorText, query } from '../api';
+import NewsReviewQueue from './NewsReviewQueue';
 import { RevisionsDialog, StatusPill } from './shared';
 
 const NEWS = '/admin/content/news';
 const PAGE_SIZE = 20;
-const TABS = [{ value: 'articles', label: 'Articles' }, { value: 'sources', label: 'Sources' }, { value: 'categories', label: 'Categories' }, { value: 'history', label: 'Refresh history' }];
+const tabs = (waiting) => [{ value: 'articles', label: 'Articles' }, { value: 'review', label: waiting ? `Needs review (${waiting})` : 'Needs review' }, { value: 'sources', label: 'Sources' }, { value: 'categories', label: 'Categories' }, { value: 'history', label: 'Refresh history' }];
 const RUN_TONE = { success: 'success', partial: 'warning', failed: 'danger', skipped: 'neutral', running: 'info' };
-const RUN_MODE = { daily: 'Daily 06:00 run', incremental: 'Every-30-minute run', manual: 'Refresh now', source: 'One source refreshed' };
+const RUN_MODE = { daily: 'Daily 06:00 run and AI news discovery', incremental: 'Every-30-minute run', manual: 'Refresh now', source: 'One source refreshed' };
 const splitList = (text) => String(text || '').split(',').map((part) => part.trim()).filter(Boolean);
 const FEED_URL = /^https?:\/\/[^\s/]+\.[^\s/]+\S*$/i;
 
 function summarizeRun(run) {
   const results = run.results || [];
   const inserted = results.reduce((sum, item) => sum + (item.inserted || 0), 0);
+  const queued = results.reduce((sum, item) => sum + (item.queued || 0), 0);
   const failed = results.filter((item) => item.status === 'failed').length;
+  const review = queued ? `, ${queued} for review` : '';
   const archived = run.archived ? `, ${run.archived} archived` : '';
-  return `${inserted} new article${inserted === 1 ? '' : 's'}${failed ? `, ${failed} source${failed === 1 ? '' : 's'} failed` : ''}${archived}`;
+  return `${inserted} new article${inserted === 1 ? '' : 's'}${review}${failed ? `, ${failed} source${failed === 1 ? '' : 's'} failed` : ''}${archived}`;
 }
 
 function ArticleForm({ item, categories, onClose, onSaved }) {
@@ -389,7 +392,7 @@ function RunHistory({ runs, total, page, onPage }) {
         {(run.results || []).length > 0 && <ul className="m-0 grid list-none gap-1 p-0 text-sm">
           {run.results.map((result, index) => <li key={`${result.source_id || index}`} className="[overflow-wrap:anywhere]">
             <strong>{result.source_id || 'Run'}</strong>: {result.status === 'failed' || !result.status ? <span className="text-[var(--danger,#b42318)]">{result.error || 'Failed'}</span>
-              : result.status === 'skipped' ? `skipped (${result.reason})` : `${result.fetched} fetched, ${result.inserted} new, ${result.duplicate} duplicates, ${result.rejected} rejected${result.images ? `, ${result.images} images` : ''}${result.attempts > 1 ? ` (after ${result.attempts} attempts)` : ''}`}
+              : result.status === 'skipped' ? `skipped (${result.reason})` : `${result.fetched} fetched, ${result.inserted} new, ${result.queued ? `${result.queued} for review, ` : ''}${result.duplicate} duplicates, ${result.rejected} rejected${result.images ? `, ${result.images} images` : ''}${result.attempts > 1 ? ` (after ${result.attempts} attempts)` : ''}`}
           </li>)}
         </ul>}
       </Card></li>)}
@@ -412,6 +415,9 @@ export default function NewsAdminPage() {
   const sourceItems = (sources.data?.items || []).map((item) => ({ ...item, category_key: String(item.category || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') }));
   const { retry: reloadSources } = sources;
   const { retry: reloadRuns } = runs;
+  const domains = useResource(`${NEWS}/discovery/domains`);
+  const { retry: reloadDomains } = domains;
+  const waiting = domains.data?.pending || 0;
 
   async function refresh() {
     setRefreshing(true);
@@ -419,15 +425,17 @@ export default function NewsAdminPage() {
       const result = await v1.post(`${NEWS}/collect`);
       const inserted = (result.results || []).reduce((sum, item) => sum + (item.inserted || 0), 0);
       const failed = (result.results || []).filter((item) => item.status === 'failed').length;
-      toast({ title: failed ? 'Refresh finished with errors' : 'Refresh finished', description: `${inserted} new article${inserted === 1 ? '' : 's'}${failed ? `, ${failed} source${failed === 1 ? '' : 's'} failed` : ''}.`, tone: failed ? 'warning' : 'success' });
-    } catch (cause) { toast({ title: 'Refresh not started', description: errorText(cause), tone: 'error' }); } finally { setRefreshing(false); reloadSources(); reloadRuns(); }
+      const queued = (result.results || []).reduce((sum, item) => sum + (item.queued || 0), 0);
+      toast({ title: failed ? 'Refresh finished with errors' : 'Refresh finished', description: `${inserted} new article${inserted === 1 ? '' : 's'}${queued ? `, ${queued} for review` : ''}${failed ? `, ${failed} source${failed === 1 ? '' : 's'} failed` : ''}.`, tone: failed ? 'warning' : 'success' });
+    } catch (cause) { toast({ title: 'Refresh not started', description: errorText(cause), tone: 'error' }); } finally { setRefreshing(false); reloadSources(); reloadRuns(); reloadDomains(); }
   }
 
   return <PortalShell section="News">
-    <PortalHeading eyebrow="Content" title="News" description="Articles are collected every 30 minutes (each source keeps its own minimum interval) and in full every day at 06:00 India time, then published automatically. Articles are archived after 90 days, never deleted automatically. You can edit, unpublish, archive or delete any article."
+    <PortalHeading eyebrow="Content" title="News" description="Articles are collected every 30 minutes (each source keeps its own minimum interval) and in full every day at 06:00 India time, then published automatically. Every morning a search also finds AI news worldwide: articles from allowlisted publishers, or confirmed by two of them, are published; the rest wait in Needs review. Articles are archived after 90 days, never deleted automatically. You can edit, unpublish, archive or delete any article."
       actions={<Button variant="primary" icon={RefreshCw} loading={refreshing} onClick={refresh}>Refresh now</Button>} />
-    <div className="mb-4"><Tabs items={TABS} value={tab} onChange={setTab} label="News sections" asFilter /></div>
+    <div className="mb-4"><Tabs items={tabs(waiting)} value={tab} onChange={setTab} label="News sections" asFilter /></div>
     {tab === 'articles' && <Articles categories={categories} sources={sourceItems} onChanged={reloadSources} />}
+    {tab === 'review' && <NewsReviewQueue domains={domains} onChanged={reloadDomains} />}
     {tab === 'sources' && (sources.loading ? <Skeleton className="h-24" /> : sources.error ? <ErrorState title="Sources could not be loaded" error={sources.error} onRetry={reloadSources} />
       : <Sources sources={sourceItems} categories={categories} reload={reloadSources} onCollected={reloadRuns} />)}
     {tab === 'categories' && (categoriesData.loading ? <Skeleton className="h-24" /> : categoriesData.error ? <ErrorState title="Categories could not be loaded" error={categoriesData.error} onRetry={reloadCategories} />
