@@ -4,8 +4,12 @@ create-super-admin
     Creates the first super administrator of a new installation (replaces the bootstrap accounts that the
     retired Express service created on startup). The password is read from the terminal without echo, or
     from standard input with ``--password-stdin``; it is never printed, logged or stored in plain text.
-    Refuses to run when an active super administrator already exists unless ``--additional`` is given;
-    further administrators are normally created on the Staff Accounts page.
+    Refuses to run when an active super administrator already exists unless ``--additional`` is given
+    (``--if-missing`` makes that case a no-op, for first-run scripts); further administrators are normally
+    created on the Staff Accounts page.
+
+has-super-admin
+    Exit status 0 when an active super administrator exists, 3 when none does (used by scripts/install.sh).
 
 reset-super-admin-password
     Sets a new password for an existing super administrator, for example when it is lost. Works on the
@@ -37,6 +41,10 @@ from app.services.system.common import EMAIL_RE, MEMBER_ID_RE
 
 class CommandError(Exception):
     pass
+
+
+class NoSuperAdmin(Exception):
+    """has-super-admin found none (exit status 3, not an error)."""
 
 
 def read_password(from_stdin: bool, identifiers: list[str], prompt: str = "Password for the new super administrator: ") -> str:
@@ -99,6 +107,17 @@ async def create_super_admin(*, member_id: str, email: str, name: str, password:
         )
         await db.commit()
     return user_id
+
+
+async def active_super_admins() -> list[str]:
+    async with SessionFactory() as db:
+        found = await rows(
+            db,
+            """SELECT member_id FROM users WHERE role = 'admin' AND status = 'active'
+                 AND permissions @> CAST(:perm AS jsonb) ORDER BY member_id""",
+            {"perm": as_json([SUPER_ADMIN])},
+        )
+    return [row["member_id"] for row in found]
 
 
 def database_label() -> str:
@@ -189,6 +208,8 @@ def parse(argv: list[str]) -> argparse.Namespace:
     create.add_argument("--name", required=True)
     create.add_argument("--password-stdin", action="store_true", help="read the password from the first line of standard input")
     create.add_argument("--additional", action="store_true", help="allow it even when a super administrator already exists")
+    create.add_argument("--if-missing", action="store_true", help="do nothing (exit 0) when an active super administrator exists")
+    commands.add_parser("has-super-admin", help="exit 0 when an active super administrator exists, 3 when none does")
     reset = commands.add_parser("reset-super-admin-password", help="set a new password for an existing super administrator")
     which = reset.add_mutually_exclusive_group()
     which.add_argument("--member-id", help="sign-in ID of the super administrator (default: the only one)")
@@ -210,18 +231,28 @@ async def _reset(args: argparse.Namespace) -> None:
 
 async def _run(args: argparse.Namespace) -> None:
     try:
+        if args.command == "create-super-admin":
+            member_id, name = args.member_id.strip(), " ".join(args.name.split())
+            if not MEMBER_ID_RE.match(member_id):
+                raise CommandError("The member ID must be 3-80 characters: letters, digits, '.', '_', '/' or '-'.")
+            if not EMAIL_RE.match(args.email.strip()):
+                raise CommandError("Enter a valid email address.")
+            if not 2 <= len(name) <= 120:
+                raise CommandError("The name must be 2-120 characters.")
         print(f"Database: {database_label()}")
         await require_current_schema()
         if args.command == "reset-super-admin-password":
             await _reset(args)
             return
-        member_id, name = args.member_id.strip(), " ".join(args.name.split())
-        if not MEMBER_ID_RE.match(member_id):
-            raise CommandError("The member ID must be 3-80 characters: letters, digits, '.', '_', '/' or '-'.")
-        if not EMAIL_RE.match(args.email.strip()):
-            raise CommandError("Enter a valid email address.")
-        if not 2 <= len(name) <= 120:
-            raise CommandError("The name must be 2-120 characters.")
+        if args.command == "has-super-admin":
+            existing = await active_super_admins()
+            print(f"Super administrators: {', '.join(existing)}" if existing else "There is no active super administrator.")
+            if not existing:
+                raise NoSuperAdmin
+            return
+        if args.if_missing and (existing := await active_super_admins()):
+            print(f"A super administrator already exists ({', '.join(existing)}); nothing to do.")
+            return
         password = read_password(args.password_stdin, account_identifiers({"member_id": member_id, "email": args.email, "name": name}))
         await create_super_admin(member_id=member_id, email=args.email.strip(), name=name, password=password, additional=args.additional)
         print(f"Created super administrator {member_id}. Sign in at /login.")
@@ -236,6 +267,8 @@ def main(argv: list[str] | None = None) -> int:
     except CommandError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
+    except NoSuperAdmin:
+        return 3
     return 0
 
 

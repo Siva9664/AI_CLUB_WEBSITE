@@ -276,3 +276,27 @@ def test_interactive_prompt_hides_the_password_and_requires_it_twice(sql, make_u
     assert "New password for ROOT-1:" in output and "Repeat the password:" in output
     assert NEW_PASSWORD not in output  # never echoed or printed
     assert sql("SELECT count(*) FROM activity_logs WHERE action = 'staff.password_reset' AND entity_id = %s", (admin["id"],), fetch="one")[0] == 1
+
+
+def test_if_missing_creates_once_then_does_nothing(sql, db_url):
+    """First-run scripts call create-super-admin --if-missing on every run: it creates the account once and
+    afterwards exits 0 without asking for a password."""
+
+    def create(stdin: str) -> subprocess.CompletedProcess:
+        return subprocess.run(  # noqa: S603
+            [sys.executable, "-m", "app.cli", "create-super-admin", "--if-missing", "--password-stdin",
+             "--member-id", "ADMIN-01", "--email", "admin@example.test", "--name", "Club Administrator"],
+            input=stdin, capture_output=True, text=True, cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "ENV_FILE": "/nonexistent.env", "DATABASE_URL": db_url, "ONLINE_DATABASE_URL": ""},
+            timeout=120, check=False,
+        )  # fmt: skip
+
+    assert cli.main(["has-super-admin"]) == 3
+    first = create(PASSWORD + "\n")
+    assert first.returncode == 0, first.stderr
+    assert "Created super administrator ADMIN-01" in first.stdout and PASSWORD not in first.stdout + first.stderr
+    again = create("")  # no password available: it must not ask
+    assert again.returncode == 0, again.stderr
+    assert "A super administrator already exists (ADMIN-01); nothing to do." in again.stdout
+    assert sql("SELECT count(*) FROM users WHERE role_key = 'super_admin'", fetch="one")[0] == 1
+    assert cli.main(["has-super-admin"]) == 0

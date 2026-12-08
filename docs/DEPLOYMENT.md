@@ -21,6 +21,29 @@ Nothing deploys automatically. Pushing to `main` runs CI only. The old Vercel an
 | `/etc/ai-club/production.env` | secrets and settings | root:aiclub, 640 |
 | `/var/log/ai-club` | application logs (also in journald) | aiclub, 750 |
 
+## First installation in one command
+
+On a new Ubuntu 24.04 server (with Node.js 22+ installed and this repository cloned), one command does
+everything from the beginning: packages, a **new** PostgreSQL database, the settings file with random secrets,
+services, Nginx, the first release with every table created, the first super administrator (it asks for the
+sign-in ID, email, name and the password, twice and without echo) and a health check.
+
+```bash
+sudo git clone https://github.com/Siva9664/AI_CLUB_WEBSITE.git /opt/ai-club-src && cd /opt/ai-club-src
+sudo scripts/install.sh --db-name aiclub_assessment_db --dry-run   # review every step
+sudo scripts/install.sh --db-name aiclub_assessment_db             # LAN only (HTTP)
+# or with a domain: sudo scripts/install.sh --db-name aiclub_assessment_db --domain club.example.org --email admin@example.org
+```
+
+Running it again is safe: finished steps are skipped and nothing existing is overwritten. After that:
+
+- **Every boot**: the services start by themselves (systemd). `scripts/status.sh`, `scripts/start.sh`,
+  `scripts/stop.sh` manage them.
+- **Every update**: `sudo scripts/deploy.sh --ref origin/main --execute --confirm-production` backs up the
+  database, applies only the new migrations and restarts.
+
+The sections below describe the same steps one by one.
+
 ## 1. Prepare the server (once)
 
 ```bash

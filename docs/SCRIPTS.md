@@ -7,7 +7,8 @@ otherwise **dev**. Override with `AICLUB_MODE=dev|prod`. Every script that chang
 
 | Script | Dev mode | Prod mode | Safety notes |
 |---|---|---|---|
-| `setup.sh` | `npm ci` (frontend), `uv sync --locked`, isolated test PostgreSQL; `--browsers` installs Playwright browsers; `--migrate` backs up (with restore verification) then runs `alembic upgrade head` | `--prod` (root): packages, `aiclub` user, directories, PostgreSQL role/database, env file, systemd units, Nginx site; `--domain D --email E` adds Let's Encrypt | never overwrites an existing env file, role or database; dry-run makes no database queries |
+| `install.sh` | — (production only) | root: first installation in one command — `setup.sh --prod` (with `--db-name`, `--domain`, `--email`), the first `deploy.sh` when no release exists, the first super administrator when none exists (asked for interactively), `health.sh` | safe to re-run: completed steps are skipped; `--dry-run` shows the plan |
+| `setup.sh` | `npm ci` (frontend), `uv sync --locked`, isolated test PostgreSQL; `--browsers` installs Playwright browsers; `--migrate` backs up (with restore verification) then runs `alembic upgrade head` | `--prod` (root): packages, `aiclub` user, directories, PostgreSQL role/database, env file, systemd units, Nginx site; `--domain D --email E` adds Let's Encrypt; `--db-name N` names a new database (default `ai_club`) | never overwrites an existing env file, role or database; dry-run makes no database queries |
 | `start.sh [svc…]` | background processes `api` (uvicorn :8000, reload), `worker` (scheduler), `web` (Vite :5174) | `systemctl start` on the units, then `health.sh` | refuses to start a service that is already running |
 | `stop.sh [svc…]` | stops the recorded process group | `systemctl stop` | only signals a process whose PID **and kernel start time** match what `start.sh` recorded |
 | `restart.sh [svc…]` | stop + start | `systemctl restart` | schedule outside examination windows |

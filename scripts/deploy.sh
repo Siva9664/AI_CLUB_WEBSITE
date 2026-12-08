@@ -40,7 +40,19 @@ if [[ "${DRY_RUN}" == "1" ]]; then
 else
   artifact="$("$(dirname "$0")/build.sh" --ref "${sha}" | tail -1)"
 fi
-run "$(dirname "$0")/backup.sh" --label pre-deploy
+# A brand-new database (first installation) has no tables and nothing to back up; any other database is
+# backed up and the deploy stops if that fails.
+tables=1
+if [[ "${DRY_RUN}" != "1" ]]; then
+  load_app_env
+  tables="$(psql "$(libpq_url)" -XAtqc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")" \
+    || die "Cannot reach the database $(redact_url "$(libpq_url)")"
+fi
+if ((tables == 0)); then
+  ok "New empty database $(db_name_from_url "$(libpq_url)"): nothing to back up before the first migration"
+else
+  run "$(dirname "$0")/backup.sh" --label pre-deploy
+fi
 run mkdir -p "${target}"
 # Files are owned by the deploying administrator (root), not the builder's UID; the service user only reads them.
 run tar -xzf "${artifact:-<artifact>}" -C "${target}" --no-same-owner

@@ -8,6 +8,10 @@ Production readiness (2026-12-08):
   database is at the latest migration. An empty, legacy (pre-Alembic) or older database is named with the fix
   instead of failing on `users.failed_login_count`; startup logs the same message. The health report works without
   `alembic_version` or `schema_migrations`.
+- `scripts/install.sh`: first installation in one command (new database with `--db-name`, migrations, first
+  super administrator asked for interactively, health check); safe to re-run. The first deploy no longer stops
+  on the pre-deploy backup of a new, empty database. New CLI commands `has-super-admin` and
+  `create-super-admin --if-missing`.
 - Nginx limits requests per student session and per browser, with the per-address limit as a ceiling. Addresses
   listed in `/etc/nginx/snippets/ai-club-campus-networks.conf` (a campus NAT) get a ceiling sized for a full
   examination hall; other addresses keep the previous limits.
