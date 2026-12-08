@@ -109,6 +109,7 @@ test('the student portal shows the same news', async ({ page }) => {
 });
 
 test('administrators manage categories, archive and sources', async ({ page }) => {
+  test.setTimeout(150_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   const errors = watch(page);
   await signIn(page, credentials('admin'));
@@ -158,8 +159,28 @@ test('administrators manage categories, archive and sources', async ({ page }) =
   await expect(allow).toHaveText('Allow images');
   await page.screenshot({ path: `${SHOTS}/admin-sources.png` });
 
-  // Refresh now with every source disabled (nothing is fetched), then the history shows the run.
-  await page.getByRole('button', { name: 'Refresh now' }).click();
+  // Refresh now with every source disabled (nothing is fetched), then the history shows the run. The endpoint allows
+  // two refreshes a minute per administrator; when this account refreshed recently (another browser project or a
+  // repeated run), the 429 must be shown as a lasting error, and the refresh must succeed after Retry-After.
+  const refreshNow = async () => {
+    const [response] = await Promise.all([
+      page.waitForResponse((reply) => reply.url().endsWith('/admin/content/news/collect') && reply.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Refresh now' }).click(),
+    ]);
+    return response;
+  };
+  let response = await refreshNow();
+  if (response.status() === 429) {
+    const alert = page.getByRole('alert').filter({ hasText: 'Refresh not started' });
+    await expect(alert).toContainText('Try again in a minute');
+    await page.waitForTimeout(Number(response.headers()['retry-after'] || 60) * 1000 + 1000);
+    await expect(alert).toBeVisible(); // errors stay until dismissed
+    await alert.getByRole('button', { name: 'Dismiss notification' }).click();
+    // The browser itself reports the refused request in the console; that one message is expected here.
+    for (let index = errors.length - 1; index >= 0; index -= 1) if (/status of 429/.test(errors[index])) errors.splice(index, 1);
+    response = await refreshNow();
+  }
+  expect(response.status()).toBe(200);
   await expect(page.getByText('Refresh finished')).toBeVisible();
   await page.getByRole('group', { name: 'News sections' }).getByRole('button', { name: 'Refresh history' }).click();
   // Another browser project may have refreshed too (shared test database): one entry is enough.
