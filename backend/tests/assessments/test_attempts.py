@@ -578,3 +578,52 @@ async def test_monitor_counts_autosave_time_and_recent_events(manager, signed_in
     assert recent[0]["at"] > recent[-1]["at"] and by_name["B busy"]["event_total"] == 7
     assert by_name["C late"]["status"] == "expired" and by_name["C late"]["last_autosave_at"] is None and late["attempt_id"]
     assert by_name["C late"]["recent_events"] == []
+
+
+async def test_autosaves_racing_a_submit_are_either_graded_or_refused(manager, signed_in, frozen, sql):
+    """Answers sent at the same moment as Submit: each one is either acknowledged and then counted in the final
+    result, or refused with ATTEMPT_SUBMITTED. Never acknowledged and lost, never a second result. Submit is sent
+    a little later in each round, so the rounds cover "all refused", "some saved" and "all saved"."""
+    delays = (0, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.04, 0.08, 0.3)
+    student_api, _ = await signed_in("student")
+    _, assessment_id = await _setup(manager, frozen, attempt_limit=len(delays))
+    seen = Counter()
+
+    async def submit_after(attempt_id: str, delay: float, key: str):
+        await asyncio.sleep(delay)
+        return await student_api.post(f"/api/v1/student/attempts/{attempt_id}/submit", headers={"Idempotency-Key": key})
+
+    for round_number, delay in enumerate(delays):
+        attempt = await _begin(manager, student_api, assessment_id)
+        attempt_id = attempt["attempt_id"]
+        questions = attempt["questions"]
+        keys = {question["id"]: _key(sql, attempt_id, question["id"])[0] for question in questions}
+        saves = [
+            student_api.put(
+                f"/api/v1/student/attempts/{attempt_id}/answers/{question['id']}",
+                json={"response": {"option_id": keys[question["id"]]}, "client_seq": 1},
+            )
+            for question in questions
+        ]
+        submitted, *answers = await asyncio.gather(submit_after(attempt_id, delay, f"race-{round_number}"), *saves)
+        assert submitted.status_code == 200 and submitted.json()["status"] == "submitted", submitted.text
+        acknowledged = set()
+        for question, response in zip(questions, answers, strict=True):
+            if response.status_code == 200:
+                assert response.json()["saved"] is True
+                acknowledged.add(question["id"])
+            else:
+                assert response.status_code == 409 and response.json()["code"] == "ATTEMPT_SUBMITTED", response.text
+        seen["saved"] += len(acknowledged)
+        seen["refused"] += len(questions) - len(acknowledged)
+        graded = sql("SELECT question_id, is_correct, assigned_points FROM assessment_attempt_questions WHERE attempt_id = %s", (attempt_id,))
+        assert {row[0] for row in graded if row[1]} == acknowledged  # every acknowledged answer graded, nothing refused counted
+        expected = sum(row[2] for row in graded if row[0] in acknowledged)
+        obtained, status, results = sql(
+            """SELECT obtained_marks, status, (SELECT count(*) FROM activity_logs WHERE action = 'assessment.attempt_submitted'
+                 AND entity_id = t.id) FROM assessment_attempts t WHERE id = %s""",
+            (attempt_id,),
+            fetch="one",
+        )
+        assert (obtained, status, results) == (expected, "submitted", 1)
+    assert seen["saved"] and seen["refused"], seen  # both outcomes really happened
