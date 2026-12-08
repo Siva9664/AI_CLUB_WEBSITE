@@ -170,3 +170,55 @@ without and with a wrong secret and 200 with the right one (0 inserted, 28 dupli
 - The Firefox axe-scan crash on `/news` (section 4) was resolved by relabelling the sections with `aria-label`.
 - Not deployed to production; the existing assessment, authentication, backup and student-management suites were
   run as regression tests (above).
+
+## 6. AI news discovery (2026-12-08)
+
+The daily 06:00 IST run now also *searches* for AI news worldwide, through two free services that need no API key:
+GDELT DOC 2.0 (`gdelt-ai-discovery`) and the Hacker News Algolia search API (`hn-ai-discovery`). They are catalogue
+sources like the feeds: disabled until an administrator enables them, collected under the same lease, leader lock
+and SSRF-pinned fetcher, with the same duplicate detection, categories, tags, 90-day archive, run history and source
+health. Details and request parameters: [docs/NEWS_SOURCES.md](docs/NEWS_SOURCES.md).
+
+**Verification rule.** Search services only discover links. A discovered article is published automatically only
+when **(a)** its publisher's domain is on the reviewed allowlist (`backend/app/services/news/discovery_domains.json`,
+61 publishers, or a domain an administrator added), or **(b)** the same story is carried by **two or more independent
+allowlisted publishers** (different domains, in this run's results or among articles published in the last three
+days; headlines sharing at least three meaningful words and half of all their meaningful words). Everything else is
+stored unpublished (`approval = 'pending'`) in **Needs review** at `/admin/news` with Approve, Reject, "Add domain to
+allowlist" (publishes that publisher's waiting articles too) and "Block domain". Before verification, results are
+dropped with a recorded reason when the link is not public HTTPS, the domain is blocked (reviewed blocklist: social,
+video, forums, blogs, shorteners; or an administrator's blocklist) or the title has no AI subject.
+
+**What is stored:** title, link without tracking parameters, publisher domain, date and a one-line factual summary
+(at most 280 characters). No article text, no article page requests, no images from search results. Articles are
+attributed to the publisher ("Reported by reuters.com. Found through the GDELT Project.").
+
+**Limits:** GDELT at most one request every 5 s (enforced in code), 2 attempts; HN one request a second, 3 attempts; a
+429 is never retried; search requests have longer time-outs (15 s connect, 30 s total) than feeds; discovery sources
+run after the feeds, the faster one first, so a slow or failing search service cannot hold up the others.
+
+**Database:** migration `0014_news_discovery` (`news_details.publisher`, `news_details.confirmed_by`, table
+`news_discovery_domains` with backup change tracking); up, down and up again tested with existing articles.
+
+**Tests:** `tests/content/test_news_discovery.py` (13: request building, parsing, the 5-second GDELT throttle, the
+pinned JSON-only fetch, screening, the verification rule, publication and queueing in a real collection, duplicates on
+a second run, approve/reject, allowlisting and blocking, audit log entries, a failing provider not stopping the other,
+run order and attempts, permissions) and `test_news_discovery_migration.py`; frontend
+`NewsReviewQueue.test.jsx` (5). Full backend suite: 409 passed, 1 skipped.
+
+**Live run (scratch database on the test cluster, 2026-12-08, daily mode):**
+
+| Source | Fetched | Published | Needs review | Dropped |
+|---|---|---|---|---|
+| Hacker News search | 11 | 1 (npr.org, allowlisted) | 7 (newyorker.com, blog.pragmaticengineer.com, thecityreporter.nyc and 4 others) | 3 (2 not about AI, 1 blocked domain) |
+| GDELT | 0 | 0 | 0 | request failed |
+
+GDELT did not answer from this machine: the first attempts hit the old 5-second connect time-out (GDELT's TLS
+handshake took 8.6 s), and later single requests minutes apart received **429 "Please limit requests to one every 5
+seconds"** after a deliberately slow handshake. GDELT throttles this IP address beyond its published limit; the
+longer search time-outs were added because of the first finding. **GDELT discovery is therefore not verified live**;
+its parsing and verification are covered by tests with synthetic responses in GDELT's documented format.
+
+**Not done:** an end-to-end browser test of the review queue against seeded discovered articles (the e2e stack cannot
+seed them without network access); the queue is covered by unit tests and the backend API tests.
+

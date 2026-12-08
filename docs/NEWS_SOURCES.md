@@ -95,3 +95,38 @@ only, JPEG/PNG/WebP checked by content, at most 3 MiB, 8 s), re-encoded and serv
 (`/api/v1/public/news/images/<hash>`), so readers' browsers never contact the publisher. Turning images off hides
 them immediately; deleting an article deletes its image file when no other article uses it. The reviewed NASA and
 NIST feeds checked on 2026-12-07 carry no entry images, so no image was downloaded from them.
+
+## AI news discovery through search APIs (2026-12-08)
+
+Two free search services, neither of which needs an API key, are in the catalogue as **discovery sources**
+(`access: search-api`). Like every catalogue source they are disabled until an administrator enables them under
+Sources, and they run only in the daily 06:00 IST run, "Refresh now" and the per-source refresh (never in the
+30-minute run).
+
+| Source | Request | Limits respected | Terms |
+|---|---|---|---|
+| `gdelt-ai-discovery` (GDELT DOC 2.0) | `api.gdeltproject.org/api/v2/doc/doc`, `mode=artlist`, `format=json`, English sources, last 24 h, at most 75 results, AI search terms | at most one request every 5 s (enforced in code), 2 attempts, 429 never retried | https://www.gdeltproject.org/about.html#termsofuse |
+| `hn-ai-discovery` (Hacker News Algolia) | `hn.algolia.com/api/v1/search_by_date`, stories of the last 26 h with at least 20 points, at most 50 | at most one request a second, 3 attempts | https://hn.algolia.com/api |
+
+**The search services only discover links.** From each result only the title, the link (tracking parameters
+removed), the publisher's domain and the date are kept, plus a one-line factual summary ("Reported by <publisher> on
+<date>…", at most 280 characters). Article pages are never fetched, no article text is stored and no image is taken
+from search results (GDELT's `socialimage` is ignored), whatever the source's image setting. Articles are attributed
+to their publisher ("Reported by reuters.com. Found through the GDELT Project.") and link to the original.
+
+**Verification rule.** A discovered article is published automatically only when either
+
+1. its publisher's domain (or a parent domain: `news.mit.edu` matches `mit.edu`) is on the **reviewed allowlist**
+   (`backend/app/services/news/discovery_domains.json`, 61 publishers with editorial standards, research hosts and
+   primary sources such as AI labs and universities) or on the allowlist administrators add to; or
+2. **two or more independent allowlisted publishers** carry the same story: a different domain each, among this
+   run's results or the articles published in the last three days, with headlines that share at least three
+   meaningful words and half of all their meaningful words.
+
+Everything else is stored unpublished (`approval = 'pending'`) in **Needs review** under `/admin/news`, with
+Approve, Reject, "Add domain to allowlist" (also publishes that publisher's waiting articles) and "Block domain".
+Before verification, results are dropped (and counted in the run history with the reason) when the link is not a
+public HTTPS address, the domain is on the reviewed blocklist (social networks, video sites, blogs and forums
+including Hacker News itself, link shorteners) or an administrator's blocklist, or the title has no AI subject.
+Duplicates are detected exactly as for feeds (canonical URL, external id, near-identical title → extra coverage).
+

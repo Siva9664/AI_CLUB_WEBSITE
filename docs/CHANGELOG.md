@@ -2,6 +2,18 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+AI news discovery (added on 2026-12-08; migration `0014_news_discovery`):
+
+- The daily 06:00 IST run also searches GDELT DOC 2.0 and the Hacker News Algolia API (free, no key) for AI news
+  worldwide. Results are metadata only (title, link, publisher, date, a short factual summary), never article text
+  or images.
+- Published automatically only from allowlisted publishers or when two allowlisted publishers confirm the story;
+  everything else waits in the new **Needs review** tab of `/admin/news` (approve, reject, add the domain to the
+  allowlist, block the domain). Discovered articles are attributed to their publisher.
+- GDELT is called at most once every five seconds; search requests have their own longer time-outs; discovery
+  sources run after the feeds, so a slow or failing search service does not hold up the others.
+- New endpoints `discovery/domains` (list, add, remove, audit-logged); runs report `queued`.
+
 Neural Glass design (added on 2026-12-07; [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)):
 
 - Glass surfaces (16–24 px blur, 160 % saturation, light inner edge, hover glow, fine grain), neumorphic controls

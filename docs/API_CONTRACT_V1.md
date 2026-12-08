@@ -107,5 +107,10 @@ Under `/admin/content/news` (`content:news`): `items` (list with `archived=activ
 `categories` GET/POST, `categories/{key}` PATCH/DELETE (`?reassign_to=` when in use; built-in categories cannot be
 renamed or deleted), `sources` (add, edit, test, enable/disable), `sources/{id}/images` PUT `{show_images}`,
 `sources/{id}/collect` POST (refresh one source), `collect` POST (refresh all) and `runs` (history with mode, counts,
-attempts and archived total). Machine endpoint: `GET /internal/cron/news/{daily|incremental}` with
+attempts, archived total and, for discovery sources, `queued`). Review queue: `items?approval=pending` lists
+discovered articles waiting for review; `items/{id}/approve` publishes one, `items/{id}/reject` rejects it.
+Discovery domain lists: `discovery/domains` GET (administrator-added domains, the reviewed allow and block lists and
+the number of articles waiting), POST `{domain, list: allow|block, note?}` (`201`; allowing a domain publishes its
+waiting articles and returns `published`; `400` for anything that is not a domain name, `409` for a domain on the
+reviewed blocklist), `discovery/domains/{domain}` DELETE (`204`, `404` when absent). Machine endpoint: `GET /internal/cron/news/{daily|incremental}` with
 `Authorization: Bearer <NEWS_CRON_SECRET>`; `404` when no secret is configured, `401` when the header is wrong.
