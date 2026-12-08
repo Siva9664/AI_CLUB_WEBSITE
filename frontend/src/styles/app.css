@@ -543,6 +543,7 @@
   }
   .ui-toast--error { border-left-color: var(--danger); }
   .ui-toast--success { border-left-color: var(--success); }
+  .ui-toast--warning { border-left-color: var(--warning); }
 
   /* Tooltip */
   .ui-tooltip-wrap { position: relative; display: inline-flex; }
