@@ -24,6 +24,14 @@ fails=0; warns=0
 pass() { ok "PASS  $*"; }
 wrn()  { warn "WARN  $*"; warns=$((warns + 1)); }
 bad()  { printf '%s✖ FAIL  %s%s\n' "${C_RED}" "$*" "${C_RESET}" >&2; fails=$((fails + 1)); }
+# True when an online cluster listens on port $1.
+cluster_online() {
+  local _ver _name port status _rest
+  while IFS=$' \t' read -r _ver _name port status _rest; do
+    [[ "${port}" == "$1" && "${status}" == online ]] && return 0
+  done < <(pg_lsclusters -h 2>/dev/null)
+  return 1
+}
 # expect LEVEL "passing message" "failing message" CMD... — LEVEL is bad (FAIL) or wrn (WARN).
 expect() { local level="$1" yes="$2" no="$3"; shift 3; if "$@"; then pass "${yes}"; else "${level}" "${no}"; fi; }
 is_root || wrn "not running as root: some checks are limited (env file, other users' processes, nginx -t)"
@@ -35,10 +43,10 @@ for c in psql pg_dump pg_restore nginx curl ss python3; do expect bad "${c}" "${
 
 log "PostgreSQL clusters"
 if command -v pg_lsclusters >/dev/null; then
-  pg_lsclusters -h 2>/dev/null | while read -r ver name port status _; do log "  ${ver}/${name} port ${port} ${status}"; done
+  pg_lsclusters -h 2>/dev/null | while IFS=$' \t' read -r ver name port status _; do log "  ${ver}/${name} port ${port} ${status}"; done
   if [[ -n "${pg_port}" ]]; then
     expect bad "a cluster is online on port ${pg_port}" "no online cluster on port ${pg_port}" \
-      bash -c 'pg_lsclusters -h 2>/dev/null | awk -v p="$1" '"'"'$3 == p && $4 == "online" {f=1} END {exit !f}'"'"'' _ "${pg_port}"
+      cluster_online "${pg_port}"
   fi
 fi
 [[ -z "${pg_port}" || "${pg_port}" != 5432 ]] || wrn "--pg-port 5432: make sure this is really the platform's cluster"
@@ -51,7 +59,7 @@ else
   perms="$(stat -c '%U:%G %a' "${env_file}")"
   if [[ "${perms}" == "root:${APP_USER} 640" || "${perms}" == "root:root 600" ]]; then pass "${env_file} ${perms}"; else wrn "${env_file} is ${perms} (expected root:${APP_USER} 640)"; fi
   report="$(envtool inspect "${env_file}")"; status=$?
-  sed 's/^/    /' <<<"${report}"
+  while IFS= read -r line; do printf '    %s\n' "${line}"; done <<<"${report}"
   if ((status == 0)); then pass "no duplicate or conflicting database settings"; else bad "duplicate or conflicting settings in ${env_file} (above)"; fi
   expect wrn "database target pinned (EXPECTED_DATABASE_*)" "no EXPECTED_DATABASE_* pins: this is not yet a migrated FastAPI env (scripts/migrate-env.sh)" \
     grep -q '^EXPECTED_DATABASE_NAME=' "${env_file}"

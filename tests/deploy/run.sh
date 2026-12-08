@@ -543,9 +543,25 @@ t_shell_quality() {
   check "no script removes the default Nginx site" bash -c "! grep -nE 'rm .*sites-enabled/default' '${SRC}'/scripts/*.sh"
 }
 
+t_preflight_read_only() {
+  new_world pre; make_existing_db pre; legacy_env
+  existing_setup >"${OUT}/setup" 2>&1 || { fail "setup"; return; }
+  local before; before="$(tree_state)"; : >"${LOG}"
+  "${REPO}/scripts/preflight.sh" --pg-port "${TPORT}" >"${OUT}/pre" 2>&1
+  check "lists the cluster as VERSION/NAME" contains "${OUT}/pre" "16/main port ${TPORT} online"
+  check "finds the online cluster on the given port" contains "${OUT}/pre" "PASS  a cluster is online on port ${TPORT}"
+  check "pinned env reports no conflicting settings" contains "${OUT}/pre" "PASS  no duplicate or conflicting database settings"
+  "${REPO}/scripts/preflight.sh" --pg-port 5999 >"${OUT}/pre-wrong" 2>&1
+  check "a port with no cluster fails" contains "${OUT}/pre-wrong" "FAIL  no online cluster on port 5999"
+  STUB_PG_STATUS=down "${REPO}/scripts/preflight.sh" --pg-port "${TPORT}" >"${OUT}/pre-down" 2>&1
+  check "a stopped cluster fails" contains "${OUT}/pre-down" "FAIL  no online cluster on port ${TPORT}"
+  check "preflight changes nothing on disk" test "${before}" == "$(tree_state)"
+  check "preflight makes no mutating system call" test -z "$(mutating_calls)"
+}
+
 CASES=(shell_quality connection_budget dry_run_changes_nothing fresh_installation existing_database_reuse incorrect_target_rejected
   environment_migration nginx_preservation_and_lan duplicate_default_server port_8000_conflict legacy_service_cutover
-  backup_and_isolated_restore first_deployment_failure deployment_rollback repeated_installation real_nginx_precedence)
+  backup_and_isolated_restore first_deployment_failure deployment_rollback repeated_installation real_nginx_precedence preflight_read_only)
 for c in "${CASES[@]}"; do run_case "${c}"; done
 printf '\n%d passed, %d failed\n' "${PASSED}" "${FAILED}"
 ((FAILED == 0)) || { printf 'failed: %s\n' "${FAILURES[*]}"; exit 1; }
