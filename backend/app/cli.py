@@ -23,13 +23,14 @@ import asyncio
 import getpass
 import sys
 import uuid
-from urllib.parse import urlsplit
 
 from app.core.audit import audit
 from app.core.config import settings
 from app.core.database import SessionFactory, as_json, engine, execute, one, rows, scalar
 from app.core.passwords import account_identifiers, hash_password, password_problems, verify_password
 from app.core.permissions import SUPER_ADMIN
+from app.core.schema import database_label as _where
+from app.core.schema import schema_problem, schema_status
 from app.services.accounts import users
 from app.services.system.common import EMAIL_RE, MEMBER_ID_RE
 
@@ -102,9 +103,16 @@ async def create_super_admin(*, member_id: str, email: str, name: str, password:
 
 def database_label() -> str:
     """Which database the command acts on, without credentials: "online (host/name)" or "local (host/name)"."""
-    parts = urlsplit(settings.database_url)
-    where = f"{parts.hostname or 'local socket'}{':' + str(parts.port) if parts.port else ''}/{parts.path.lstrip('/')}"
-    return f"{'online' if settings.using_online_database else 'local'} ({where})"
+    return f"{'online' if settings.using_online_database else 'local'} ({_where()})"
+
+
+async def require_current_schema() -> None:
+    """Stop before touching a database that is not at the latest migration (for example a legacy Express-era
+    database, where users.failed_login_count and other columns do not exist yet)."""
+    async with SessionFactory() as db:
+        problem = schema_problem(await schema_status(db), database_label())
+    if problem:
+        raise CommandError(problem)
 
 
 SUPER_ADMIN_ACCOUNT_SQL = """SELECT id, member_id, email, name, status FROM users
@@ -190,7 +198,6 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 
 async def _reset(args: argparse.Namespace) -> None:
-    print(f"Database: {database_label()}")
     async with SessionFactory() as db:
         account = await find_super_admin(db, member_id=args.member_id, email=args.email)
     status = "" if account["status"] == "active" else f" (status {account['status']}; the status is not changed)"
@@ -203,6 +210,8 @@ async def _reset(args: argparse.Namespace) -> None:
 
 async def _run(args: argparse.Namespace) -> None:
     try:
+        print(f"Database: {database_label()}")
+        await require_current_schema()
         if args.command == "reset-super-admin-password":
             await _reset(args)
             return

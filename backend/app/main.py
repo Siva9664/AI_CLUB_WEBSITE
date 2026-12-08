@@ -12,6 +12,7 @@ from app.api.v1.router import register
 from app.core.config import settings
 from app.core.database import database_probe, engine
 from app.core.logging import configure_logging
+from app.core.schema import schema_problem, schema_status
 from app.frontend_static import mount_frontend
 from app.middleware.csrf import CsrfMiddleware
 from app.middleware.origin import OriginMiddleware
@@ -24,6 +25,13 @@ logger = logging.getLogger("ai_club.errors")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_logging()
+    try:
+        async with engine.connect() as connection:
+            problem = schema_problem(await schema_status(connection))
+        if problem:
+            logging.getLogger("ai_club.startup").error("schema_not_current: %s", problem)
+    except Exception:  # noqa: BLE001 - the readiness check reports an unreachable database
+        logging.getLogger("ai_club.startup").warning("schema_check_skipped: the database is not reachable")
     yield
     await engine.dispose()
 
@@ -131,9 +139,20 @@ async def health_live() -> dict[str, str]:
 async def health_ready(request: Request) -> JSONResponse:
     try:
         await database_probe()
+        async with engine.connect() as connection:
+            status = await schema_status(connection)
     except Exception:
         logger.warning("readiness_database_unavailable", extra={"request_id": _request_id(request)})
         return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"}, headers={"Cache-Control": "no-store"})
+    if schema_problem(status):
+        # A database that is not at the latest migration would fail requests with SQL errors; keep the
+        # instance out of service until `alembic upgrade head` has run.
+        logger.warning("readiness_schema_not_current", extra={"request_id": _request_id(request), "schema": status["state"]})
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "database": "available", "schema": status["state"]},
+            headers={"Cache-Control": "no-store"},
+        )
     return JSONResponse(content={"status": "ready", "database": "available"}, headers={"Cache-Control": "no-store"})
 
 

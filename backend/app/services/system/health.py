@@ -7,22 +7,13 @@ import shutil
 import time
 from pathlib import Path
 
-from app.core.config import BACKEND_DIR, settings
+from app.core.config import settings
 from app.core.database import Executor, one, scalar
+from app.core.schema import alembic_head as _alembic_head
 from app.services.backup.config import backup_root
 from app.services.system.dashboard import email_counts, latest_jobs
 
 WALK_LIMIT = 200_000
-
-
-def _alembic_head() -> str | None:
-    try:
-        from alembic.config import Config
-        from alembic.script import ScriptDirectory
-
-        return ScriptDirectory.from_config(Config(str(BACKEND_DIR / "alembic.ini"))).get_current_head()
-    except Exception:  # noqa: BLE001 - reported as unknown
-        return None
 
 
 def _directory_report(path: Path) -> dict:
@@ -64,8 +55,13 @@ async def report(db: Executor, app_version: str) -> dict:
         await scalar(db, "SELECT 1")
         samples.append((time.perf_counter() - started) * 1000)
     server = await one(db, "SELECT current_setting('server_version') AS version, pg_database_size(current_database()) AS size")
-    alembic = await one(db, "SELECT version_num FROM alembic_version LIMIT 1")
-    legacy = await one(db, "SELECT count(*)::int AS applied, max(version) AS latest FROM schema_migrations")
+    has_alembic = await scalar(db, "SELECT to_regclass('public.alembic_version') IS NOT NULL")
+    alembic = await one(db, "SELECT version_num FROM alembic_version LIMIT 1") if has_alembic else None
+    legacy = (
+        await one(db, "SELECT count(*)::int AS applied, max(version) AS latest FROM schema_migrations")
+        if await scalar(db, "SELECT to_regclass('public.schema_migrations') IS NOT NULL")
+        else None
+    )
     head = await asyncio.to_thread(_alembic_head)
     storage_report, backup_report = await asyncio.gather(
         asyncio.to_thread(_directory_report, Path(settings.storage_root)), asyncio.to_thread(_directory_report, backup_root())
@@ -94,8 +90,8 @@ async def report(db: Executor, app_version: str) -> dict:
             "alembic_version": current,
             "alembic_head": head,
             "up_to_date": bool(head) and current == head,
-            "legacy_applied": legacy["applied"],
-            "legacy_latest": legacy["latest"],
+            "legacy_applied": legacy["applied"] if legacy else 0,
+            "legacy_latest": legacy["latest"] if legacy else None,
         },
         "storage": storage_report,
         "backups": {**backup_report, "latest": latest_backup},
