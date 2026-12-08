@@ -36,12 +36,15 @@ const THEMES = {
   light: { a: [0.05, 0.45, 0.56], b: [0.43, 0.16, 0.85], strength: 0.1 },
 };
 
+// A lost context (GPU reset, too many contexts) is not a defect: the static poster simply stays. Only a real
+// compile or link error in a live context is thrown to the error boundary.
 function compile(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'shader compile failed');
-  return shader;
+  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
+  if (gl.isContextLost()) return null;
+  throw new Error(gl.getShaderInfoLog(shader) || 'shader compile failed');
 }
 
 export default function AuroraCanvas({ theme = 'dark', active = true, tier = 'high', onReady }) {
@@ -58,11 +61,18 @@ export default function AuroraCanvas({ theme = 'dark', active = true, tier = 'hi
     const canvas = ref.current;
     const gl = canvas?.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' });
     if (!gl) throw new Error('WebGL2 is not available');
+    if (gl.isContextLost()) return undefined;
+    const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
+    const fragment = vertex && compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
+    if (!vertex || !fragment) return undefined;
     const program = gl.createProgram();
-    gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
-    gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'link failed');
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      if (gl.isContextLost()) return undefined;
+      throw new Error(gl.getProgramInfoLog(program) || 'link failed');
+    }
     gl.useProgram(program);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -91,7 +101,7 @@ export default function AuroraCanvas({ theme = 'dark', active = true, tier = 'hi
     let lastInput = performance.now();
     const draw = (now) => {
       frame = 0;
-      if (!activeRef.current || document.visibilityState === 'hidden' || now - lastInput > IDLE_MS) return; // paused until input
+      if (gl.isContextLost() || !activeRef.current || document.visibilityState === 'hidden' || now - lastInput > IDLE_MS) return; // paused until input
       frame = requestAnimationFrame(draw);
       if (now - last < 1000 / fps - 1) return;
       clock += Math.min(now - last, 100) / 1000;
@@ -109,7 +119,7 @@ export default function AuroraCanvas({ theme = 'dark', active = true, tier = 'hi
     };
     const wake = () => {
       lastInput = performance.now();
-      if (!frame && activeRef.current && document.visibilityState !== 'hidden') { last = performance.now() - 1000; frame = requestAnimationFrame(draw); }
+      if (!frame && !gl.isContextLost() && activeRef.current && document.visibilityState !== 'hidden') { last = performance.now() - 1000; frame = requestAnimationFrame(draw); }
     };
     wakeRef.current = wake;
     const events = ['pointermove', 'pointerdown', 'keydown', 'scroll', 'wheel', 'touchstart'];
@@ -128,5 +138,6 @@ export default function AuroraCanvas({ theme = 'dark', active = true, tier = 'hi
     };
   }, [tier]);
 
-  return <canvas ref={ref} className="aurora-canvas" aria-hidden="true" data-testid="aurora-canvas" />;
+  // A new canvas per tier: the cleanup releases the old context (loseContext), and a lost context cannot be reused.
+  return <canvas key={tier} ref={ref} className="aurora-canvas" aria-hidden="true" data-testid="aurora-canvas" />;
 }
