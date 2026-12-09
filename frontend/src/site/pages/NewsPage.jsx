@@ -26,7 +26,7 @@ function newsQuery({ category, q, tag, archive, page }) {
   return text ? `?${text}` : '';
 }
 
-function FeaturedStory({ item, lead, onPreview }) {
+function FeaturedStory({ item, lead, onPreview, detailPath }) {
   return <article className={`ui-glass grid min-w-0 content-start gap-3 overflow-hidden p-5 ${lead ? 'md:row-span-2' : ''}`}>
     {item.image && <img src={item.image} alt="" loading="lazy" decoding="async" width="960" height="540"
       className="-mx-5 -mt-5 mb-1 aspect-[16/9] w-[calc(100%+2.5rem)] max-w-none object-cover" />}
@@ -40,7 +40,8 @@ function FeaturedStory({ item, lead, onPreview }) {
     </h3>
     {item.summary && <p className={`m-0 text-sm text-muted ${lead ? 'line-clamp-4' : 'line-clamp-2'}`}>{item.summary}</p>}
     <p className="m-0 text-xs text-subtle">{item.source_name}{item.published_at ? ` · ${formatDate(item.published_at)}` : ''}</p>
-    <div><button type="button" className="text-sm font-semibold text-link underline-offset-2 hover:underline" onClick={() => onPreview(item)}>Preview<span className="sr-only">: {item.title}</span></button></div>
+    <div className="flex flex-wrap gap-x-4 gap-y-2"><button type="button" className="text-sm font-semibold text-link underline-offset-2 hover:underline" onClick={() => onPreview(item)}>Preview<span className="sr-only">: {item.title}</span></button>
+      <Link to={detailPath} className="text-sm font-semibold text-link underline-offset-2 hover:underline">Details<span className="sr-only">: {item.title}</span></Link></div>
   </article>;
 }
 
@@ -188,7 +189,7 @@ export default function NewsPage({ portal = false }) {
         </section>}
         {showFeatured && <section aria-label="Featured">
           <h2 id="featured-title" className="m-0 mb-4 text-lg">Featured</h2>
-          <div className="grid gap-4 md:grid-cols-2">{featuredItems.map((item, index) => <FeaturedStory key={item.id} item={item} lead={index === 0 && featuredItems.length > 1} onPreview={setPreview} />)}</div>
+          <div className="grid gap-4 md:grid-cols-2">{featuredItems.map((item, index) => <FeaturedStory key={item.id} item={item} lead={index === 0 && featuredItems.length > 1} onPreview={setPreview} detailPath={articlePath(item.id, portal)} />)}</div>
         </section>}
         <section aria-label={archive ? 'Archived articles' : 'Latest articles'} aria-busy={news.loading}>
           <h2 id="latest-title" className={showFeatured ? 'm-0 mb-4 text-lg' : 'sr-only'}>{archive ? 'Archived articles' : 'Latest articles'}</h2>
