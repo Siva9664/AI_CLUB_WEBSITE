@@ -118,13 +118,42 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - name: Build, serve frontend/dist with Nginx, run Playwright (home page with motion, exam, data-backed overflow)
-        run: scripts/dev/e2e.sh --dist --browsers chromium -- e2e/public.spec.js e2e/student-exam.spec.js e2e/portal-data-overflow.spec.js e2e/news.spec.js
+        run: scripts/dev/e2e.sh --dist --browsers chromium -- e2e/public.spec.js e2e/student-exam.spec.js e2e/portal-data-overflow.spec.js e2e/news.spec.js e2e/news-reports.spec.js
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-dist-report
           path: frontend/e2e/artifacts/
           retention-days: 7
+
+  deploy-regression:
+    name: Deployment regression (installer, cutover, backup, restore, rollback, real Nginx)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aiclub_test
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: aiclub_test
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aiclub_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_ADMIN_URL: postgresql://aiclub_test:ci-only-password@127.0.0.1:5434/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+        working-directory: backend
+      # Nginx is only used unprivileged on a high port by the tests (location precedence, headers, server names).
+      - run: sudo apt-get install -y -q nginx shellcheck postgresql-client
+      - run: tests/deploy/run.sh
 
   scripts:
     name: Shell scripts (shellcheck, dry runs)
