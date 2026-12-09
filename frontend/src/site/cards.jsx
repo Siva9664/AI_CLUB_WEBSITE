@@ -97,7 +97,7 @@ export function PersonCard({ person }) {
 }
 
 /** News article card. ``onPreview`` adds a "Preview" button; ``onTag`` turns tags into filter buttons. */
-export function NewsCard({ item, compact = false, onPreview, onTag }) {
+export function NewsCard({ item, compact = false, onPreview, onTag, detailPath }) {
   const tags = Array.isArray(item.tags) ? item.tags.slice(0, compact ? 0 : 3) : [];
   return <Card as="article" interactive className="grid content-start gap-3 overflow-hidden p-5">
     {!compact && item.image && <img src={item.image} alt="" loading="lazy" decoding="async" width="640" height="360"
@@ -124,6 +124,7 @@ export function NewsCard({ item, compact = false, onPreview, onTag }) {
     </p>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       {onPreview && <button type="button" className="text-sm font-semibold text-link underline-offset-2 hover:underline" onClick={() => onPreview(item)}>Preview<span className="sr-only">: {item.title}</span></button>}
+      {detailPath && <Link to={detailPath} className="text-sm font-semibold text-link underline-offset-2 hover:underline">Details<span className="sr-only">: {item.title}</span></Link>}
       {safeUrl(item.original_url) && <OutboundLink href={item.original_url} className="text-sm font-semibold text-link">Read original<span className="sr-only">: {item.title}</span></OutboundLink>}
     </div>
   </Card>;

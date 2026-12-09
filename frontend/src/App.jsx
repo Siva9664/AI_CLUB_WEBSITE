@@ -17,6 +17,9 @@ import { ErrorBoundary, LoadingState, PageCrash, ToastProvider } from './ui';
 
 const GalleryPage = lazyRoute(() => import('./site/pages/GalleryPage'));
 const NewsPage = lazyRoute(() => import('./site/pages/NewsPage'));
+const NewsReportsPage = lazyRoute(() => import('./site/pages/NewsReportsPage'));
+const NewsReportPage = lazyRoute(() => import('./site/pages/NewsReportPage'));
+const NewsArticlePage = lazyRoute(() => import('./site/pages/NewsArticlePage'));
 const ContactPage = lazyRoute(() => import('./site/pages/ContactPage'));
 const NotFoundPage = lazyRoute(() => import('./site/pages/NotFoundPage'));
 const LoginPage = lazyRoute(() => import('./auth/LoginPage'));
@@ -77,6 +80,12 @@ function LegacyRedirect({ to }) {
   return <Navigate to={to(Object.fromEntries(Object.entries(params).map(([key, value]) => [key, encodeURIComponent(value)])))} replace />;
 }
 
+/** /news/category/:slug → the news page filtered by that category (the query string is the canonical form). */
+function NewsCategoryRedirect({ base }) {
+  const { slug = '' } = useParams();
+  return <Navigate to={`${base}?category=${encodeURIComponent(slug)}`} replace />;
+}
+
 function NotificationsRedirect() {
   const { session, loading } = useAuth();
   if (loading) return null;
@@ -100,6 +109,11 @@ export function AppRoutes() {
           <Route index element={<HomePage />} />
           <Route path="/gallery" element={<GalleryPage />} />
           <Route path="/news" element={<NewsPage />} />
+          <Route path="/news/reports" element={<NewsReportsPage />} />
+          <Route path="/news/reports/:slug" element={<NewsReportPage />} />
+          <Route path="/news/article/:id" element={<NewsArticlePage />} />
+          <Route path="/news/category/:slug" element={<NewsCategoryRedirect base="/news" />} />
+          <Route path="/news/archive" element={<Navigate to="/news?view=archive" replace />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/unauthorized" element={<UnauthorizedPage />} />
           <Route path="/session-expired" element={<SessionExpiredPage />} />
@@ -133,6 +147,10 @@ export function AppRoutes() {
         <Route path="/student/community" element={student(<CommunityPage />)} />
         <Route path="/student/community/posts/:postId" element={student(<CommunityPostPage />)} />
         <Route path="/student/news" element={student(<PortalShell section="News"><NewsPage portal /></PortalShell>)} />
+        <Route path="/student/news/reports" element={student(<PortalShell section="News"><NewsReportsPage portal /></PortalShell>)} />
+        <Route path="/student/news/reports/:slug" element={student(<PortalShell section="News"><NewsReportPage portal /></PortalShell>)} />
+        <Route path="/student/news/article/:id" element={student(<PortalShell section="News"><NewsArticlePage portal /></PortalShell>)} />
+        <Route path="/student/news/category/:slug" element={student(<NewsCategoryRedirect base="/student/news" />)} />
         <Route path="/student/gallery" element={student(<PortalShell section="Gallery"><GalleryPage portal /></PortalShell>)} />
         <Route path="/student/achievements" element={student(<StudentAchievementsPage />)} />
         <Route path="/student/notifications" element={student(<InboxPage />)} />
@@ -152,6 +170,7 @@ export function AppRoutes() {
         <Route path="/admin/gallery" element={admin('/admin/gallery', <AdminCatalogPage kind="gallery" />)} />
         <Route path="/admin/achievements" element={admin('/admin/achievements', <AdminCatalogPage kind="achievements" />)} />
         <Route path="/admin/news" element={admin('/admin/news', <AdminNewsPage />)} />
+        <Route path="/admin/news/:tab" element={admin('/admin/news', <AdminNewsPage />)} />
         <Route path="/admin/announcements" element={admin('/admin/announcements', <AdminContentPage pageKey="home" contentType="announcement" pageTitle="Announcements" />)} />
         <Route path="/admin/contact-enquiries" element={admin('/admin/contact-enquiries', <ContactEnquiriesPage />)} />
         <Route path="/admin/students" element={admin('/admin/students', <StudentsPage />)} />

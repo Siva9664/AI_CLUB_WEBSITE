@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Archive, Clock3, Flame, Hash, Newspaper, Star, X } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Archive, CalendarDays, Clock3, FileText, Flame, FlaskConical, Hash, Newspaper, Star, X } from 'lucide-react';
 import { CLUB_NAME } from '../../config/brand';
 import { safeUrl } from '../../lib/apiV1';
 import { useResource } from '../../lib/useResource';
@@ -10,6 +10,7 @@ import { OutboundLink } from '../ExternalLink';
 import { formatDate } from '../format';
 import { PageHeader } from '../Section';
 import PortalHeading from '../../portal/PortalHeading';
+import { articlePath, REPORT_KINDS, reportPath } from '../news/report-format';
 
 export const SCHEDULE_TEXT = 'Updated every 30 minutes, with a full refresh daily at 6:00 AM IST.';
 const VIEWS = [{ value: '', label: 'Latest' }, { value: 'archive', label: 'Archive' }];
@@ -43,7 +44,7 @@ function FeaturedStory({ item, lead, onPreview }) {
   </article>;
 }
 
-function ArticlePreview({ item, onClose, onTag }) {
+function ArticlePreview({ item, onClose, onTag, portal }) {
   const detail = useResource(`/public/news/items/${encodeURIComponent(item.id)}`);
   const article = { ...item, ...(detail.data || {}) };
   const others = Array.isArray(detail.data?.also_reported_by) ? detail.data.also_reported_by : [];
@@ -51,6 +52,7 @@ function ArticlePreview({ item, onClose, onTag }) {
     description={`${article.category_label || 'News'}${article.published_at ? ` · ${formatDate(article.published_at)}` : ''} · ${article.source_name}`}
     footer={<>
       <Button onClick={onClose}>Close</Button>
+      <Link to={articlePath(article.id, portal)} className="ui-btn">Article page</Link>
       {safeUrl(article.original_url) && <OutboundLink href={article.original_url} className="ui-btn ui-btn--primary">Read the full article at {article.source_name}</OutboundLink>}
     </>}>
     <div className="grid gap-4">
@@ -71,6 +73,23 @@ function ArticlePreview({ item, onClose, onTag }) {
       </p>
     </div>
   </Modal>;
+}
+
+function SideList({ title, icon: Icon, resource, onPreview, empty, note }) {
+  const items = Array.isArray(resource.data?.items) ? resource.data.items.slice(0, 4) : [];
+  return <section aria-label={title} className="ui-glass p-5">
+    <h2 className="m-0 mb-3 inline-flex items-center gap-2 text-lg"><Icon size={18} aria-hidden="true" className="text-violet-ink" />{title}</h2>
+    {resource.loading && <Skeleton className="h-14" />}
+    {resource.error && <p className="m-0 text-sm text-muted">Unavailable right now.</p>}
+    {!resource.loading && !resource.error && items.length === 0 && <p className="m-0 text-sm text-muted">{empty}</p>}
+    {items.length > 0 && <ul className="m-0 grid list-none gap-3 p-0">
+      {items.map((item) => <li key={item.id}>
+        <button type="button" className="text-left text-sm font-semibold leading-snug text-ink hover:text-link" onClick={() => onPreview(item)}>{item.title}</button>
+        <p className="m-0 mt-1 text-xs text-subtle">{item.source_name}{item.published_at ? ` · ${formatDate(item.published_at)}` : ''}</p>
+      </li>)}
+    </ul>}
+    {note && items.length > 0 && <p className="m-0 mt-3 text-xs text-subtle">{note}</p>}
+  </section>;
 }
 
 // The sections are named with aria-label (the same text as their headings) rather than aria-labelledby: with
@@ -104,6 +123,11 @@ export default function NewsPage({ portal = false }) {
   const trending = useResource('/public/news/trending');
   const featured = useResource('/public/news/featured');
   const popularTags = useResource('/public/news/tags');
+  const latestReports = useResource(`${portal ? '/student' : '/public'}/news/reports/latest`);
+  const research = useResource('/public/news?type=research&page_size=4');
+  const listings = useResource('/public/news?type=listing&page_size=4');
+  const reportItems = ['daily', 'weekly', 'monthly'].map((kind) => latestReports.data?.[kind]).filter(Boolean);
+  const reportsPath = portal ? '/student/news/reports' : '/news/reports';
   const news = useResource(`${portal ? '/student/news' : '/public/news'}${newsQuery({ category, q, tag, archive, page })}`);
   const categoryItems = Array.isArray(categories.data?.items) ? categories.data.items : [];
   const trendingItems = Array.isArray(trending.data?.items) ? trending.data.items.slice(0, 6) : [];
@@ -147,6 +171,21 @@ export default function NewsPage({ portal = false }) {
           </div>}
           {archive && <p className="m-0 inline-flex items-center gap-2 text-sm text-subtle"><Archive size={15} aria-hidden="true" />Articles move to the archive 90 days after publication. Nothing is deleted.</p>}
         </div>
+        {!archive && !filtered && page === 1 && <section aria-label="Technology reports" className="ui-glass grid gap-3 p-4 md:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="m-0 inline-flex items-center gap-2 text-lg"><FileText size={18} aria-hidden="true" className="text-violet-ink" />Technology reports</h2>
+            <Link to={reportsPath} className="text-sm font-semibold text-link">All reports and archive</Link>
+          </div>
+          {latestReports.loading && <Skeleton className="h-16" />}
+          {!latestReports.loading && reportItems.length === 0 && <p className="m-0 text-sm text-muted">Daily, weekly and monthly reports appear here once a club editor publishes them.</p>}
+          {reportItems.length > 0 && <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-3">
+            {reportItems.map((report) => <li key={report.id} className="grid content-start gap-1">
+              <span className="text-xs font-semibold uppercase tracking-wide text-subtle">{REPORT_KINDS[report.kind]}</span>
+              <Link to={reportPath(report.slug, portal)} className="text-sm font-semibold leading-snug text-ink hover:text-link">{report.title}</Link>
+              <span className="text-xs text-subtle">{report.period?.label}</span>
+            </li>)}
+          </ul>}
+        </section>}
         {showFeatured && <section aria-label="Featured">
           <h2 id="featured-title" className="m-0 mb-4 text-lg">Featured</h2>
           <div className="grid gap-4 md:grid-cols-2">{featuredItems.map((item, index) => <FeaturedStory key={item.id} item={item} lead={index === 0 && featuredItems.length > 1} onPreview={setPreview} />)}</div>
@@ -159,7 +198,7 @@ export default function NewsPage({ portal = false }) {
             {filtered ? 'Try another keyword, tag or category.' : archive ? 'Articles appear here 90 days after publication.' : 'Articles appear here after the next collection run.'}
           </EmptyState>}
           {!news.loading && items.length > 0 && <>
-            {latest.length > 0 && <div className="grid gap-4 md:grid-cols-2">{latest.map((item) => <NewsCard key={item.id} item={item} onPreview={setPreview} onTag={setTag} />)}</div>}
+            {latest.length > 0 && <div className="grid gap-4 md:grid-cols-2">{latest.map((item) => <NewsCard key={item.id} item={item} onPreview={setPreview} onTag={setTag} detailPath={articlePath(item.id, portal)} />)}</div>}
             <Pagination className="mt-8" page={news.data?.page || page} pageSize={news.data?.page_size || items.length} total={news.data?.total || items.length} label="News pages" onChange={(value) => { const next = new URLSearchParams(params); if (value > 1) next.set('page', String(value)); else next.delete('page'); setParams(next); window.scrollTo({ top: 0 }); }} />
           </>}
         </section>
@@ -190,9 +229,13 @@ export default function NewsPage({ portal = false }) {
               </button>
             </li>)}</ul>
           </section>}
+          <SideList title="Research and innovation" icon={FlaskConical} resource={research} onPreview={setPreview}
+            empty="No research preprints yet." note="Preprints are not peer reviewed." />
+          <SideList title="Events and opportunities" icon={CalendarDays} resource={listings} onPreview={setPreview}
+            empty="No event listings right now." note="Check dates and eligibility on the organiser's page." />
         </div>
       </aside>
     </div>
-    {preview && <ArticlePreview item={preview} onClose={() => setPreview(null)} onTag={setTag} />}
+    {preview && <ArticlePreview item={preview} onClose={() => setPreview(null)} onTag={setTag} portal={portal} />}
   </>;
 }

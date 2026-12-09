@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Archive, ArchiveRestore, Eye, EyeOff, History, Image as ImageIcon, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { v1 } from '../../../lib/apiV1';
 import { useResource } from '../../../lib/useResource';
@@ -8,13 +9,19 @@ import PortalHeading from '../../PortalHeading';
 import PortalShell from '../../PortalShell';
 import { ConfirmDialog } from '../account-shared';
 import { errorText, query } from '../api';
+import NewsAnalytics from './NewsAnalytics';
 import NewsOverview from './NewsOverview';
+import NewsReportSchedules from './NewsReportSchedules';
+import NewsReportsAdmin from './NewsReportsAdmin';
 import NewsReviewQueue from './NewsReviewQueue';
 import { RevisionsDialog, StatusPill } from './shared';
 
 const NEWS = '/admin/content/news';
 const PAGE_SIZE = 20;
-const tabs = (waiting) => [{ value: 'articles', label: 'Articles' }, { value: 'review', label: waiting ? `Needs review (${waiting})` : 'Needs review' }, { value: 'sources', label: 'Sources' }, { value: 'categories', label: 'Categories' }, { value: 'history', label: 'Refresh history' }];
+const tabs = (waiting) => [{ value: 'articles', label: 'Articles' }, { value: 'review', label: waiting ? `Needs review (${waiting})` : 'Needs review' }, { value: 'sources', label: 'Sources' },
+  { value: 'categories', label: 'Categories' }, { value: 'reports', label: 'Reports' }, { value: 'analytics', label: 'Analytics' }, { value: 'schedules', label: 'Schedules' },
+  { value: 'history', label: 'Refresh history' }];
+const TAB_KEYS = new Set(['articles', 'review', 'sources', 'categories', 'reports', 'analytics', 'schedules', 'history']);
 const RUN_TONE = { success: 'success', partial: 'warning', failed: 'danger', skipped: 'neutral', running: 'info' };
 const RUN_MODE = { daily: 'Full research (feeds and news discovery)', incremental: 'Every-30-minute run', manual: 'Refresh all sources', source: 'One source refreshed' };
 const splitList = (text) => String(text || '').split(',').map((part) => part.trim()).filter(Boolean);
@@ -404,7 +411,12 @@ function RunHistory({ runs, total, page, onPage }) {
 
 export default function NewsAdminPage() {
   const toast = useToast();
-  const [tab, setTab] = useState('articles');
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const segment = pathname.replace(/^\/admin\/news\/?/, '').split('/')[0];
+  const tab = TAB_KEYS.has(segment) ? segment : 'articles';
+  // Each section has its own address (/admin/news/reports …), so it can be bookmarked and survives a reload.
+  const setTab = (value) => navigate(value === 'articles' ? '/admin/news' : `/admin/news/${value}`);
   const [runPage, setRunPage] = useState(1);
   const [running, setRunning] = useState('');
   const overview = useResource(`${NEWS}/overview`);
@@ -452,6 +464,9 @@ export default function NewsAdminPage() {
       : <Sources sources={sourceItems} categories={categories} reload={() => { reloadSources(); reloadOverview(); }} onCollected={() => { reloadRuns(); reloadOverview(); }} />)}
     {tab === 'categories' && (categoriesData.loading ? <Skeleton className="h-24" /> : categoriesData.error ? <ErrorState title="Categories could not be loaded" error={categoriesData.error} onRetry={reloadCategories} />
       : <Categories items={categoryItems} reload={reloadCategories} />)}
+    {tab === 'reports' && <NewsReportsAdmin categories={categories} sources={sourceItems} />}
+    {tab === 'analytics' && <NewsAnalytics />}
+    {tab === 'schedules' && <NewsReportSchedules overview={overview} />}
     {tab === 'history' && (runs.loading ? <Skeleton className="h-24" /> : runs.error ? <ErrorState title="History could not be loaded" error={runs.error} onRetry={reloadRuns} />
       : <RunHistory runs={runs.data?.items || []} total={runs.data?.total || 0} page={runPage} onPage={setRunPage} />)}
   </PortalShell>;
