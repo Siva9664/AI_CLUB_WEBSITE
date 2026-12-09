@@ -8,6 +8,9 @@ from urllib.parse import urlsplit, urlunsplit
 from app.services.content.common import plain_text
 
 SUMMARY_LIMIT = 280
+# Where the items of each feed format end, and the end tags that close the document after them.
+_ITEM_ENDS = {"rss": (b"</item>", b"</channel></rss>"), "feed": (b"</entry>", b"</feed>"), "rdf": (b"</item>", b"</rdf:RDF>")}
+_ROOT = re.compile(rb"<([A-Za-z_][\w.-]*:)?([A-Za-z_][\w.-]*)[\s>/]")
 BLOCKED_SUFFIXES = (".local", ".internal", ".localhost", ".test", ".invalid", ".lan", ".home", ".corp")
 
 
@@ -88,3 +91,28 @@ def source_from_row(row: dict) -> dict:
         "attribution": row.get("attribution") or f"Source: {name}",
         "articleHosts": None,
     }
+
+
+def complete_items(prefix: bytes, attempts: int = 8) -> bytes | None:
+    """The leading bytes of an RSS, RDF or Atom feed cut at the end of its last complete item and closed, or None.
+
+    For a feed longer than the fetch limit: only the bytes already read are used. The result is still parsed by
+    the hardened parser (no DTD, no entities), so a cut that leaves malformed XML fails there; a cut inside a
+    CDATA section is avoided by stepping back to an earlier item end."""
+    head = re.sub(rb"<\?.*?\?>|<!--.*?-->|<!DOCTYPE[^>]*>", b"", prefix[:4096], flags=re.DOTALL)
+    root = _ROOT.search(head)
+    kind = root.group(2).decode().lower() if root else ""
+    if kind not in _ITEM_ENDS:
+        return None
+    close, tail = _ITEM_ENDS[kind]
+    if kind == "rdf":  # close the root with the prefix the document uses
+        tail = b"</" + (root.group(1) or b"") + root.group(2) + b">"
+    end = len(prefix)
+    for _ in range(attempts):
+        end = prefix.rfind(close, 0, end)
+        if end == -1:
+            return None
+        cut = prefix[: end + len(close)]
+        if cut.count(b"<![CDATA[") == cut.count(b"]]>"):
+            return cut + tail
+    return None

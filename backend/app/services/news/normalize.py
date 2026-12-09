@@ -192,6 +192,8 @@ def normalize_article(
     title = plain_text(html.unescape(html.unescape(str(entry.get("title") or ""))), 220)
     if title and (len(title) < MIN_TITLE_LENGTH or PROMOTIONAL.search(title)):
         raise ValueError("Promotional or too-short title.")
+    if any(PROMOTIONAL.search(str(label)) for label in entry.get("categories") or []):
+        raise ValueError("Marked as sponsored or promotional by the publisher.")
     raw_url = str(entry.get("url") or "")
     if source["id"] == "arxiv-research" and raw_url.startswith("http://arxiv.org/abs/"):
         raw_url = "https:" + raw_url[len("http:") :]

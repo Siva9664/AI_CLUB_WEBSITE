@@ -79,7 +79,20 @@
     "tomshardware.com",
     "roadtovr.com",
     "uploadvr.com",
-    "mixed-news.com"
+    "mixed-news.com",
+    "cncf.io",
+    "kubernetes.io",
+    "cloud.google.com",
+    "aws.amazon.com",
+    "towardsdatascience.com",
+    "github.blog",
+    "blog.github.com",
+    "stackoverflow.blog",
+    "lwn.net",
+    "martinfowler.com",
+    "semiconductor-today.com",
+    "electronicsweekly.com",
+    "eenewseurope.com"
   ],
   "block": [
     "news.ycombinator.com",

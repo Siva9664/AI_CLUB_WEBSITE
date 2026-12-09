@@ -16,6 +16,7 @@
 
 import asyncio
 import ipaddress
+import logging
 import socket
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -26,6 +27,8 @@ import httpx
 
 from app.services.news import catalog, discovery, feeds
 from app.services.news.categories import safe_news_url
+
+logger = logging.getLogger("ai_club.news")
 
 MAX_BYTES = 1024 * 1024
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
@@ -147,8 +150,24 @@ async def fetch_image(url: str, *, resolver: Resolver = system_resolver, transpo
         raise FetchError("Image request timeout.") from None
 
 
+class _Overflow(Exception):
+    def __init__(self, prefix: bytes):
+        super().__init__("Source body exceeds limit.")
+        self.prefix = prefix
+
+
 async def _fetch(url: str, resolver: Resolver, transport: httpx.AsyncBaseTransport | None) -> str:
-    body = await _get(url, resolver, transport, accept=FEED_ACCEPT, types=FEED_TYPES, limit=MAX_BYTES)
+    """A feed body of at most MAX_BYTES. A longer feed is read only up to MAX_BYTES (no more is downloaded or held):
+    its complete items there, the newest in a publisher's feed, are kept, so one large feed does not fail the
+    source. A prefix without a complete item is still rejected."""
+    try:
+        body = await _get(url, resolver, transport, accept=FEED_ACCEPT, types=FEED_TYPES, limit=MAX_BYTES, keep_prefix=True)
+    except _Overflow as overflow:
+        salvaged = feeds.complete_items(overflow.prefix)
+        if salvaged is None:
+            raise FetchError("Source body exceeds limit.") from None
+        logger.info("news_feed_truncated", extra={"host": urlsplit(url).hostname, "kept_bytes": len(salvaged)})
+        body = salvaged
     return body.decode("utf-8", errors="replace")
 
 
@@ -161,6 +180,7 @@ async def _get(
     types: tuple[str, ...],
     limit: int,
     http_timeout: httpx.Timeout = HTTP_TIMEOUT,
+    keep_prefix: bool = False,
 ) -> bytes:
     parts = urlsplit(url)
     host = parts.hostname or ""
@@ -190,12 +210,15 @@ async def _get(
                     )
                 content_type = response.headers.get("content-type", "")
                 declared = response.headers.get("content-length")
-                if not any(token in content_type.lower() for token in types) or (declared and declared.isdigit() and int(declared) > limit):
+                too_long = bool(declared and declared.isdigit() and int(declared) > limit)
+                if not any(token in content_type.lower() for token in types) or (too_long and not keep_prefix):
                     raise FetchError("Source content type or length rejected.")
                 body = bytearray()
                 async for chunk in response.aiter_bytes():  # decoded size is what is capped
                     body.extend(chunk)
                     if len(body) > limit:
+                        if keep_prefix:
+                            raise _Overflow(bytes(body[:limit]))
                         raise FetchError("Source body exceeds limit.")
         except httpx.HTTPError as error:
             raise FetchError(f"Source request failed: {type(error).__name__}.") from None

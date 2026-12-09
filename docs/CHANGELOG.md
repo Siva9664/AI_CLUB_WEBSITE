@@ -9,6 +9,13 @@ Technology news coverage (2026-12-09; migration `0015_news_topics`):
   join the catalogue, all disabled until an administrator enables them. Publisher feeds use the new headline mode:
   title, link, date and attribution only; the publisher's description and images are never stored. Headlines from
   general publishers without a technology subject are rejected.
+- Trending and the automatic top story are ranked by recency, source credibility and relevance, with at most two
+  items from one publisher or category and one event listing; the top story is never an event listing, and the
+  Latest list spreads event listings out (at most one in every six items).
+- A feed longer than 1 MiB keeps its complete items within the first MiB instead of failing; the cap and the
+  other fetch limits are unchanged. Entries a publisher marks as sponsored are rejected.
+- Seventeen more headline publishers for Cloud and DevOps, Data Science, Software Development and Semiconductors
+  and VLSI (disabled until an administrator enables them).
 - Titles are decoded the way descriptions already were, so a publisher that escapes a title twice no longer
   shows a literal "&amp;" on the news pages.
 - New categories with keyword rules: Cybersecurity, Cloud and DevOps, Software Development, Data Science, Robotics

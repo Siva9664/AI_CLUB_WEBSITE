@@ -34,8 +34,8 @@ retired Express route to its replacement is in [API_PARITY_MATRIX.md](API_PARITY
 | GET | `/public/gallery/albums/{slug}` | `{album: Album, items: GalleryItem[]}` |
 | GET | `/public/gallery/items?kind=&media=photo\|video&album=&year=&q=&page=` | list of `GalleryItem` |
 | GET | `/public/news?category=&q=&source=&tag=&archived=&page=` | list of `NewsItem` (`archived=true`: the archive) |
-| GET | `/public/news/trending` | `{items: NewsItem[]}` (max 6) |
-| GET | `/public/news/featured` | `{items: NewsItem[]}` (featured, or the top trending item) |
+| GET | `/public/news/trending` | `{items: NewsItem[]}` (max 6; by recency, source credibility and relevance; at most 2 per publisher or category and 1 event listing) |
+| GET | `/public/news/featured` | `{items: NewsItem[]}` (featured, or the best-ranked story that is not an event listing) |
 | GET | `/public/news/categories` | `{items: [{key, label, count}]}` |
 | GET | `/public/news/tags` | `{items: [{tag, count}]}` |
 | GET | `/public/news/items/{id}` | `NewsItem` plus `also_reported_by: [{source_name, url, title}]` |

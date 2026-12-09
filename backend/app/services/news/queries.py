@@ -5,7 +5,7 @@ from typing import Any
 from app.core.config import settings
 from app.core.database import Executor, from_json, rows, scalar
 from app.services.content.common import envelope, iso, like, page_params
-from app.services.news import catalog
+from app.services.news import catalog, ranking
 from app.services.news.categories import KEY_TO_LABEL, category_key
 
 JOINED = "FROM content_entries c LEFT JOIN news_details n ON n.content_id = c.id LEFT JOIN news_sources s ON s.id = n.source_id"
@@ -44,6 +44,24 @@ COLUMNS = f"""c.id, c.title, c.excerpt, c.body, c.status, c.payload, c.published
   ({ARCHIVED_SQL}) AS is_archived,
   {CATEGORY_SQL} AS category_label, {SCORE_SQL} AS trending_score"""
 IMAGE_PATH = "/api/v1/public/news/images/"
+LISTING_TYPES = ", ".join(f"'{kind}'" for kind in sorted(ranking.LISTINGS))
+RANKING_POOL = 400
+# Latest order: newest first, except that event and hackathon listings are spread out, at most one in every
+# LISTING_EVERY items. A listing's date is when it was discovered (its feed date is the event's start), so a batch
+# of them would otherwise fill the top of the page after every collection. A listing never moves up: its slot is
+# the later of its chronological place among the news items and its spread-out place.
+LISTING_EVERY = 6
+_IS_LISTING = f"COALESCE(n.content_type IN ({LISTING_TYPES}), FALSE)"
+_DATE = "COALESCE(n.published_at, c.published_at, c.created_at)"
+_IN_GROUP = f"row_number() OVER (PARTITION BY {_IS_LISTING} ORDER BY {_DATE} DESC, c.id)"
+LATEST_SLOT = (
+    f"CASE WHEN {_IS_LISTING} THEN GREATEST({LISTING_EVERY} * {_IN_GROUP}, "
+    f"row_number() OVER (ORDER BY {_DATE} DESC, c.id) - {_IN_GROUP}) + 0.5 ELSE {_IN_GROUP} END"
+)
+
+
+def _featured(row: dict) -> bool:
+    return bool(row["featured"] if row.get("featured") is not None else (from_json(row.get("payload"), {}) or {}).get("featured"))
 
 
 def public_item(row: dict) -> dict:
@@ -78,7 +96,7 @@ def public_item(row: dict) -> dict:
         "tags": list(row.get("tags") or []),
         "image": IMAGE_PATH + row["image_file"] if row.get("image_file") and row.get("show_images") else None,
         "coverage": int(row.get("coverage") or 1),
-        "featured": bool(row["featured"] if row.get("featured") is not None else (from_json(row.get("payload"), {}) or {}).get("featured")),
+        "featured": _featured(row),
         "archived": bool(row.get("is_archived")),
     }
 
@@ -158,7 +176,7 @@ async def public_list(
     order = (
         "COALESCE(n.published_at, c.published_at, c.created_at) DESC"
         if archived
-        else "COALESCE(n.featured, (c.payload->>'featured') = 'true', FALSE) DESC, COALESCE(n.published_at, c.published_at, c.created_at) DESC"
+        else f"COALESCE(n.featured, (c.payload->>'featured') = 'true', FALSE) DESC, {LATEST_SLOT}, {_DATE} DESC"
     )
     found = await rows(
         db,
@@ -168,20 +186,30 @@ async def public_list(
     return envelope([public_item(row) for row in found], total, page, page_size)
 
 
-async def trending(db: Executor, limit: int = 6) -> list[dict]:
+async def _ranked(db: Executor) -> list[dict]:
+    """Public items from the last 60 days (and older ones an administrator marked), scored by ``ranking``."""
     where, params = await _public_filters(db, None, None, None)
+    flagged = "COALESCE(n.trending, FALSE) OR COALESCE(n.trending_boost, 0) > 0"
     found = await rows(
         db,
         f"""SELECT {COLUMNS} {JOINED} WHERE {where}
-        AND (COALESCE(n.trending, FALSE) OR COALESCE(n.published_at, c.published_at, c.created_at) > NOW() - INTERVAL '60 days')
-        ORDER BY trending_score DESC, c.id LIMIT :limit""",
-        {**params, "limit": limit},
+        AND ({flagged} OR COALESCE(n.published_at, c.published_at, c.created_at) > NOW() - INTERVAL '60 days')
+        ORDER BY ({flagged}) DESC, COALESCE(n.published_at, c.published_at, c.created_at) DESC, c.id LIMIT :limit""",
+        {**params, "limit": RANKING_POOL},
     )
-    return [public_item(row) for row in found]
+    for row in found:
+        row["featured"] = _featured(row)
+    return ranking.rank(found)
+
+
+async def trending(db: Executor, limit: int = 6) -> list[dict]:
+    """The best-scored items, at most two from one publisher or category and one event listing."""
+    return [public_item(row) for row in ranking.diverse(await _ranked(db), limit)]
 
 
 async def featured(db: Executor, limit: int = 3) -> list[dict]:
-    """Articles an administrator marked as featured (newest first); if there are none, the top trending article."""
+    """Articles an administrator marked as featured (newest first); if there are none, the top story: the best-scored
+    news article or research item. An event listing is never chosen as the top story automatically."""
     where, params = await _public_filters(db, None, None, None)
     found = await rows(
         db,
@@ -189,7 +217,11 @@ async def featured(db: Executor, limit: int = 3) -> list[dict]:
         ORDER BY COALESCE(n.published_at, c.published_at, c.created_at) DESC, c.id LIMIT :limit""",
         {**params, "limit": limit},
     )
-    return [public_item(row) for row in found] or await trending(db, 1)
+    if found:
+        return [public_item(row) for row in found]
+    ranked = await _ranked(db)
+    stories = [row for row in ranked if row.get("content_type") not in ranking.LISTINGS]
+    return [public_item(row) for row in ranking.diverse(stories or ranked, 1)]
 
 
 async def public_get(db: Executor, entry_id: str) -> dict | None:

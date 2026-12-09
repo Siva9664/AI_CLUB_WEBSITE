@@ -164,16 +164,16 @@ technology, and the live run showed the filter rejecting their on-topic headline
 | `the-robot-report` | `https://www.therobotreport.com/feed/` | Robotics and IoT | 200; 15 items |
 | `hackster-news` | `https://www.hackster.io/news.atom` | Robotics and IoT | 200; 25 items |
 | `mixed-news` | `https://mixed-news.com/en/feed/` | AR and VR | 200 through the collector; 20 items, all from the last 14 days |
-| `uploadvr` | `https://www.uploadvr.com/rss/` | AR and VR | 200 through the collector; 64 items; about 902 KiB, close to the 1 MiB cap (a larger feed is recorded as a failure, never truncated) |
+| `uploadvr` | `https://www.uploadvr.com/rss/` | AR and VR | 200 through the collector; 64 items; about 902 KiB, close to the 1 MiB cap (see "Large feeds" below) |
 | `nist-semiconductors` | `https://www.nist.gov/news-events/semiconductors/rss.xml` | Semiconductors and VLSI | 200; 40 items; same NIST review as above (public information, metadata summaries) |
 
 Considered and **not added**: EE Times, KDnuggets and Road to VR (their feeds answer curl but return **403 to this
 project's collector**; AR and VR is covered by MIXED and UploadVR instead, and Next Reality also refuses the collector,
 XR Today redirects and VRScout's feed is gone, which identifies itself as `SIETAIClubNews/1.0`; the refusal is respected, not worked around),
 CISA advisories (the feed answers 403 to automated clients), the NIST cybersecurity and
-AI topic feeds (empty), The Register and GitHub's blog (their feed addresses redirect, which the fetcher does not
-follow), SemiEngineering (no answer within 15 s), UploadVR (about 0.9 MiB, too close to the 1 MiB cap), and the AWS
-and Google Cloud vendor blogs (product announcements rather than news). NSF stays out of the catalogue: its row from
+AI topic feeds (empty), The Register (its feed address redirects to an API, which the fetcher does not
+follow) and SemiEngineering (no answer within 15 s). GitHub's blog and the AWS and Google Cloud vendor blogs were
+left out at first and were added in the second pass below. NSF stays out of the catalogue: its row from
 an earlier SQL migration remains disabled, and it has no current review.
 
 **Technology discovery.** `hn-tech-discovery` searches Hacker News for stories of the last 26 hours with at least 50
@@ -193,3 +193,69 @@ on the allowlist, so the same story found through discovery is verified too.
 (actor: the system, or the administrator who started the run), with the counts and the ids of the articles published
 and held for review. Approving all eligible articles writes `news.approve` for each article and one
 `news.approve_eligible` entry.
+
+## Ranking, large feeds and more topic publishers (2026-12-09, second pass)
+
+**Ranking** (`backend/app/services/news/ranking.py`). Trending and the automatic top story are no longer recency plus
+administrator flags alone. The score combines:
+
+- recency (`exp(-age / 72 h)`);
+- source credibility: primary sources and the club's own posts 1.0, reviewed publishers 0.95, research preprints 0.9,
+  administrators' own feeds 0.85, stories found through a search API 0.8. A catalogue entry can override its kind
+  with `credibility`: the vendor blogs (AWS, Google Cloud, GitHub) and the community-written Towards Data Science
+  have 0.85;
+- relevance: content type (an event or hackathon listing weighs 0.35), category (Events and Opportunities 0.6,
+  Technology News 0.9), a 1.1 lift for AI stories, and +15 for each additional source that confirms the story;
+- administrator signals, unchanged: trending flag +50, boost x5, featured +20.
+
+A diversity pass then fills Trending (6 items) with at most **two items from one publisher, two from one category
+and one event listing**, relaxing the category cap and then the rest only when there is not enough to fill the
+section. Without administrator-featured articles, the **top story is never an event listing**. The Latest list stays
+newest first, but event and hackathon listings are spread out, **at most one in every six items**. A listing's date
+is when it was discovered (its feed date is the event's start), so before this change a batch of 26 NIST listings
+filled the first page after every collection. Administrator-featured articles are still shown as chosen.
+
+**Large feeds.** The 1 MiB body cap, the 12 s limit, the content-type check, pinned DNS, no redirects and the hardened
+XML parser (no DTD, no entities) are unchanged. A feed that is longer than 1 MiB, or declares a longer length, is now
+read only up to 1 MiB, and nothing beyond that is downloaded or held. The complete items in that prefix are kept: the
+newest, because publishers list newest first. The cut is made after the last complete `</item>` or `</entry>`, never
+inside a CDATA section, and then parsed as usual. A prefix without a complete item is still rejected. Images and
+search-API answers stay all-or-nothing. Live examples: the Kubernetes blog (47 complete items in the first MiB) and
+Semiconductor Today.
+
+**Sponsored entries.** An entry whose feed categories mark it as sponsored, affiliate or promotional (for example The
+New Stack's `sponsored-post-contributed`) is rejected, like promotional titles already were.
+
+**More publishers for the thinner topics.** All of these use headline mode, stay disabled until an administrator
+enables them, are limited to their own article hosts, and are on the discovery allowlist. They were fetched once
+through the production fetcher (pinned DNS, `SIETAIClubNews/1.0`, no redirects, 1 MiB) on 2026-12-09:
+
+| Source ID | Feed | Default category | Live check |
+|---|---|---|---|
+| `the-new-stack` | `https://thenewstack.io/feed/` | Cloud and DevOps | 26 items, all from the last 7 days |
+| `cncf-blog` | `https://www.cncf.io/feed/` | Cloud and DevOps | 10 items, 5 from the last 7 days |
+| `kubernetes-blog` | `https://kubernetes.io/feed.xml` | Cloud and DevOps | over 1 MiB: 47 complete items kept |
+| `google-cloud-blog` | `https://cloudblog.withgoogle.com/rss/` | Cloud and DevOps | 20 items; vendor blog, credibility 0.85 |
+| `aws-news-blog` | `https://aws.amazon.com/blogs/aws/feed/` | Cloud and DevOps | 20 items; vendor blog, credibility 0.85 |
+| `hugging-face-blog` | `https://huggingface.co/blog/feed.xml` | Data Science | 100 items, 7 from the last 7 days |
+| `google-research-blog` | `https://research.google/blog/rss/` | Data Science | 100 items |
+| `towards-data-science` | `https://towardsdatascience.com/feed/` | Data Science | 20 items, 14 from the last 7 days; credibility 0.85 |
+| `bair-blog` | `https://bair.berkeley.edu/blog/feed.xml` | Data Science | 10 items |
+| `github-blog` | `https://blog.github.com/feed/` | Software Development | 10 items; the address `github.blog/feed/` redirects here (the publisher's own address, not a workaround); vendor blog, credibility 0.85 |
+| `stack-overflow-blog` | `https://stackoverflow.blog/feed/` | Software Development | 40 items |
+| `lwn` | `https://lwn.net/headlines/newrss` | Software Development | 15 items, all from the last 7 days |
+| `martin-fowler` | `https://martinfowler.com/feed.atom` | Software Development | 30 items |
+| `semiconductor-today` | `https://www.semiconductor-today.com/rss/news.xml` | Semiconductors and VLSI | over 1 MiB: 100 complete items kept; 18 from the last 7 days |
+| `electronics-weekly` | `https://www.electronicsweekly.com/feed/` | Semiconductors and VLSI | 10 items, all from the last 7 days |
+| `eenews-europe` | `https://www.eenewseurope.com/en/feed/` | Semiconductors and VLSI | 10 items, all from the last 7 days |
+| `ieee-spectrum-semiconductors` | `https://spectrum.ieee.org/feeds/topic/semiconductors.rss` | Semiconductors and VLSI | 30 items; webinar links to other hosts are rejected by `articleHosts` |
+
+Keyword rules still move a story to a better-matching category (an AI story on The New Stack goes to AI News).
+
+Considered and **not added**: DevOps.com, All About Circuits and BigDATAwire (403 to this collector: respected), Tom's
+Hardware (its feed redirects to plain HTTP), SemiEngineering (no answer within 15 s again), the CMU machine learning
+blog (its feed has a DTD, which the parser refuses), and Kaggle's blog on Medium (no post in years).
+
+**Allowlist additions:** cncf.io, kubernetes.io, cloud.google.com, aws.amazon.com, towardsdatascience.com, github.blog,
+blog.github.com, stackoverflow.blog, lwn.net, martinfowler.com, semiconductor-today.com, electronicsweekly.com and
+eenewseurope.com. huggingface.co, research.google and berkeley.edu were already listed.
