@@ -33,13 +33,19 @@ retired Express route to its replacement is in [API_PARITY_MATRIX.md](API_PARITY
 | GET | `/public/gallery/albums?kind=&q=&page=` | list of `Album` |
 | GET | `/public/gallery/albums/{slug}` | `{album: Album, items: GalleryItem[]}` |
 | GET | `/public/gallery/items?kind=&media=photo\|video&album=&year=&q=&page=` | list of `GalleryItem` |
-| GET | `/public/news?category=&q=&source=&tag=&archived=&page=` | list of `NewsItem` (`archived=true`: the archive) |
+| GET | `/public/news?category=&q=&source=&tag=&archived=&type=&page=` | list of `NewsItem` (`archived=true`: the archive; `type=research` research items, `type=listing` events and hackathons) |
 | GET | `/public/news/trending` | `{items: NewsItem[]}` (max 6; by recency, source credibility and relevance; at most 2 per publisher or category and 1 event listing) |
 | GET | `/public/news/featured` | `{items: NewsItem[]}` (featured, or the best-ranked story that is not an event listing) |
 | GET | `/public/news/categories` | `{items: [{key, label, count}]}` |
 | GET | `/public/news/tags` | `{items: [{tag, count}]}` |
 | GET | `/public/news/items/{id}` | `NewsItem` plus `also_reported_by: [{source_name, url, title}]` |
 | GET | `/public/news/images/{hash}.{jpg\|png\|webp}` | a stored publisher image (only for sources with images allowed) |
+| GET | `/public/news/items/{id}/related` | `{items: NewsItem[]}` (same category or shared tags, newest first) |
+| GET | `/public/news/items/{id}/reports` | `{items: ReportSummary[]}` (published reports that cite the article) |
+| GET | `/public/news/reports?kind=&category=&q=&archived=&page=&page_size=` | list of `ReportSummary` (published only; `archived=true`: the report archive) |
+| GET | `/public/news/reports/latest` | `{daily, weekly, monthly}`: the latest published `ReportSummary` of each, or null |
+| GET | `/public/news/reports/{slug}` | `Report` (the published version only; `404` for drafts, rejected, unpublished and unknown slugs) |
+| GET | `/public/sitemap.xml`, `/public/robots.txt` | sitemap of public pages and published reports; robots rules (private areas disallowed). Nginx serves them at `/sitemap.xml` and `/robots.txt` |
 | POST | `/public/contact` | body `{name, email, phone?, subject, message, website?}` (`website` is a honeypot, must be empty) → `201 {ok, id}` |
 | POST | `/public/chat` | `{message, history?: [{role, content}]}` → `{answer, sources: [{title, url}], provider, fallback: bool}` |
 | GET | `/media/{file_id}` | public file bytes (authorised server-side) |
@@ -78,7 +84,8 @@ empty state or hides the section. Nothing is invented.
 `/me/profile` GET/PATCH (protected identity fields are read-only), `/me/avatar` GET/PUT,
 `/me/preferences` PATCH, `/me/notifications` GET, `/me/notifications/{id}/read` POST,
 `/me/notifications/read-all` POST, `/student/dashboard` GET, `/student/achievements` GET,
-`/student/gallery` GET, `/student/news` GET, `/community/...` (feed, posts, comments, votes, reports).
+`/student/gallery` GET, `/student/news` GET (also `type=research|listing`), `/student/news/reports` GET, `/student/news/reports/latest` GET,
+`/student/news/reports/{slug}` GET (the public report endpoints for signed-in students; never cached), `/community/...` (feed, posts, comments, votes, reports).
 
 ## Assessments (assessment track)
 Admin: `/admin/question-banks` (CRUD, versions, approve, import preview/commit CSV/XLSX, export),
@@ -126,3 +133,33 @@ the number of articles waiting), POST `{domain, list: allow|block, note?}` (`201
 waiting articles and returns `published`; `400` for anything that is not a domain name, `409` for a domain on the
 reviewed blocklist), `discovery/domains/{domain}` DELETE (`204`, `404` when absent). Machine endpoint: `GET /internal/cron/news/{daily|incremental}` with
 `Authorization: Bearer <NEWS_CRON_SECRET>`; `404` when no secret is configured, `401` when the header is wrong.
+`GET /internal/cron/news/reports` (same header) generates the report drafts that are due, like the worker's `news.reports` job.
+`analytics` GET: database-backed metrics for the Analytics tab (`articles`, `duplicates_prevented`, `collection` history and
+failure rate, per-source failure rates, `categories`, `reports` (states, published by type, runs, last generation and
+publication, schedules) and `scheduler`).
+
+## Technology reports
+Under `/admin/content/news/reports` (`content:news`; see `NEWS_REPORTS.md`):
+
+| Method | Path | Body / response |
+|---|---|---|
+| GET | `?status=&kind=&q=&page=&page_size=` | list of admin `ReportSummary` (with `status`, `origin`, versions, reviewers) |
+| POST | `` | `{kind: daily\|weekly\|monthly\|category\|research, date?, start_date?, end_date?, categories?, sources?, max_articles?, title?, method?: digest\|narrative}` → `201` admin `Report`; `409 REPORT_EXISTS`, `422 NO_ARTICLES`, `422 PERIOD_NOT_COMPLETE`, `422 NO_PROVIDER` |
+| POST | `/preview` | same body → the report as it would be generated, not stored |
+| GET | `/{id}?version=` | admin `Report` with `version` (content and citations), `versions` and `runs` |
+| PATCH | `/{id}` | `{version, title?, note?, editor_note?, executive_summary?, developments?, trends?, education?, takeaways?}` (each text section a list of blocks citing existing sources; `note` labels the version): a new edited version (citations kept; back to draft); `409 VERSION_CHANGED` |
+| POST | `/{id}/regenerate` | `{method, version?}`: a new generated version |
+| POST | `/{id}/{submit\|approve\|reject\|publish\|unpublish\|archive\|restore}` | `{version?, note?}` (`reject` needs a note; `publish` of a narrative version needs approval: `409 APPROVAL_REQUIRED`) |
+| GET | `/schedules` | `{items: Schedule[], provider: {configured, model, daily_call_limit, calls_last_day}}` |
+| PUT | `/schedules/{daily\|weekly\|monthly}` | `{enabled?, run_at?: "HH:MM", method?, auto_publish?, max_articles?}` (`auto_publish` only with `digest`) |
+| GET | `/runs?page=&page_size=` | generation history |
+
+Generation and preview are limited to 6 a minute per administrator and 60 an hour in total (`429`).
+
+```ts
+ReportSummary = {id, slug, kind, title, period: {start, end, label, timezone: "Asia/Kolkata", first_day, last_day},
+  summary, method: "digest" | "narrative" | "edited", narrative: boolean, article_count, categories: string[], published_at, archived}
+Report = ReportSummary & {content: ReportContent, citations: Citation[], version, generated_at, updated_at, related: ReportSummary[]}
+Citation = {ref, content_id | null, title, url, publisher, published_at, category, evidence: "peer-reviewed" | "preprint" |
+  "announcement" | "news" | "editorial" | "event" | "club", summary | null, headline_only: boolean}
+```

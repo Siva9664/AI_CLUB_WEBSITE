@@ -259,3 +259,35 @@ blog (its feed has a DTD, which the parser refuses), and Kaggle's blog on Medium
 **Allowlist additions:** cncf.io, kubernetes.io, cloud.google.com, aws.amazon.com, towardsdatascience.com, github.blog,
 blog.github.com, stackoverflow.blog, lwn.net, martinfowler.com, semiconductor-today.com, electronicsweekly.com and
 eenewseurope.com. huggingface.co, research.google and berkeley.edu were already listed.
+
+## Topic map and evidence types for technology reports (2026-12-09, migration `0016_news_reports`)
+
+The twenty technology topics map onto the existing categories, tags and content types. Only two categories are new,
+and no category or keyword set by an administrator is changed:
+
+| Topic | Where it lives |
+|---|---|
+| Artificial Intelligence, Machine Learning, Deep Learning, Generative AI, Large Language Models | AI News (keyword rules) |
+| Data Science | Data Science |
+| Cybersecurity | Cybersecurity |
+| Cloud Computing, DevOps and MLOps | Cloud and DevOps |
+| Software Development | Software Development |
+| Robotics, Internet of Things, Embedded Systems | Robotics and IoT |
+| PCB and VLSI, Semiconductors | Semiconductors and VLSI |
+| AR, VR and XR | AR and VR |
+| Quantum Computing | **Quantum Computing** (new, keyword rules) |
+| Technology Startups | **Technology Startups** (new, keyword rules: funding rounds, venture capital, acquisitions) |
+| Research and Innovation | content type `research` (arXiv metadata and research blogs), across categories |
+| Events and Opportunities | Events and Opportunities, Hackathons, Workshops (content types `event`, `hackathon`) |
+
+Reports label each cited source with its evidence type. Every catalogue entry may set `evidenceType`. Without one,
+research metadata counts as `preprint`, official metadata feeds as `announcement` and everything else as `news`.
+
+- `announcement`: NASA and NIST feeds, and the official engineering and research blogs (CNCF, Kubernetes, Google
+  Cloud, AWS, Hugging Face, Google Research, BAIR, GitHub).
+- `editorial`: Towards Data Science, the Stack Overflow blog and Martin Fowler.
+
+No catalogue source is marked `peer-reviewed`. arXiv items are preprints.
+
+Real-network check on 2026-12-09: 35 reviewed sources enabled, 34 returned articles, and GDELT answered HTTP 429
+(rate limited; recorded, not bypassed). Counts per source are in `NEWS_REPORTS_ACCEPTANCE.md`.

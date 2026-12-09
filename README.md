@@ -5,7 +5,8 @@ student portal, an administrator portal and an online assessment system for time
 
 ## What it does
 
-- **Public website**: club news (collected automatically every day), events, projects, gallery, team.
+- **Public website**: club news (collected automatically every day), daily, weekly and monthly technology reports
+  with numbered sources ([docs/NEWS_REPORTS.md](docs/NEWS_REPORTS.md)), events, projects, gallery, team.
 - **Student portal**: sign in, take assessments, see results that administrators have released.
 - **Administrator portal**: students, question banks, assessments, live monitoring, results, exports,
   website content, news, backups.
@@ -87,7 +88,7 @@ on every push to `main` (it never deploys anything).
 | `docs/` | all guides ([docs/README.md](docs/README.md)) |
 
 How it fits together: **browser → Nginx → FastAPI → PostgreSQL**, plus a background worker for email, the daily
-news and clean-up.
+news, technology report drafts and clean-up.
 
 ## Safety rules
 

@@ -1,5 +1,9 @@
 # News aggregation: architecture, operations and handoff
 
+> **Technology reports — 2026-12-09:** published news now feeds daily, weekly, monthly, category and research
+> reports with numbered sources, an editorial workflow and schedules (migration `0016_news_reports`). Article pages
+> (`/news/article/:id`) show related articles and the reports that cite them. See [NEWS_REPORTS.md](NEWS_REPORTS.md).
+
 > **Current state — 2026-12-07:** the automated architecture (06:00 IST daily run plus a 30-minute incremental run,
 > per-source intervals, retries and back-off, source health, keyword categories and tags, permission-gated publisher
 > images, cross-publisher coverage, 90-day archiving without deletion, administrator categories and per-source

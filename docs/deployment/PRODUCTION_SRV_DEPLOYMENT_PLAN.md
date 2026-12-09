@@ -88,7 +88,11 @@ This installs missing packages (never PostgreSQL), the `aiclub` user and `/srv/a
 least-privilege `aiclub_restore` role (LOGIN, CREATEDB only), sizes the API to the free PostgreSQL connections,
 installs `ai-club-api`, `ai-club-worker` and `ai-club.target` (not enabled), stages the Nginx site (not enabled)
 and deploys `${SHA}` to `/srv/ai-club/releases/…` with its own pre-deploy backup and isolated restore check.
-`alembic upgrade head` has nothing to do (the database is already at `0015_news_topics`). No service starts.
+`alembic upgrade head` applies **`0016_news_reports`** (code from 2026-12-09 onwards): five new, empty report tables and
+the Quantum Computing and Technology Startups categories (skipped if a category with that key or name exists). It
+changes no existing row, takes well under a second, and runs after the deploy's own verified backup. No service
+starts. **This is a schema change to the live database and needs its own approval**. If it is not approved, deploy
+`231c94f` (the last commit at `0015_news_topics`, before the reports work).
 
 ## 5. Storage migration (**CHANGES THE SERVER**: copies files into `/srv/ai-club/storage`)
 
@@ -150,6 +154,8 @@ journalctl -u ai-club-worker --since "-10 min" | grep scheduler_leader
 | Admin › Content › News overview | scheduler "running", leader true, no failing sources, next daily run 06:00 IST |
 | Scheduler | exactly one row in `pg_locks` for the leader key; a `news.incremental` row in `job_runs` within 30 minutes; `news.collect` at 06:00 IST the next morning |
 | Archiving | `archive_days` 90 in the overview; nothing archived until articles are 90 days old |
+| Technology reports | `/news/reports` loads (empty until a report is published); Admin › News › Scheduling lists daily, weekly and monthly at 07:00 IST and the narrative option marked "falls back to the digest: no provider" unless `NEWS_REPORT_PROVIDER` is set; the next morning a `news.reports` run creates the previous day's draft (Admin › News › Reports), nothing is published automatically |
+| Sitemap and robots | `curl -s http://192.168.76.17/sitemap.xml` lists the public pages and published reports; `/robots.txt` disallows `/admin`, `/student` and `/api/` |
 | Assessments | row counts equal the pre-cutover backup manifest (assessments, banks, questions, attempts, answers, users); a teacher opens the reports of both assessments; a test student (synthetic, suspended again afterwards) opens the dashboard |
 | Media | an existing gallery or profile image loads through the site |
 
@@ -177,7 +183,9 @@ Choose the smallest one that fixes the problem. None of them deletes data.
 | Data damaged (explicit decision by the server owner only) | `sudo scripts/restore.sh --target-primary --i-understand-this-replaces-data <backup-directory>`: takes a safety backup first and stops the services; everything written after the backup is lost |
 | Media | the development copy in `server/data/local-storage` is never modified by this plan; production writes go to `/srv/ai-club/storage` only |
 
-Migration `0015_news_topics` only adds news categories; it does not need to be reversed for a code rollback.
+Migrations `0015_news_topics` and `0016_news_reports` only add categories and new tables; they do not need to be
+reversed for a code rollback (older code ignores the report tables). The Nginx locations for `/sitemap.xml` and
+`/robots.txt` are part of `deploy/nginx/ai-club-common.conf` and roll back with the Nginx snapshot.
 
 ## 10. What this plan does not change
 

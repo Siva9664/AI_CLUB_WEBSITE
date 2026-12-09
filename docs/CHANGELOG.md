@@ -2,6 +2,31 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Technology reports (2026-12-09; migration `0016_news_reports`; see `NEWS_REPORTS.md`):
+
+- Daily, weekly and monthly reports of the previous completed period (India time), plus category and research reports
+  for any range. Each report has an executive summary, developments, category highlights, research and industry
+  sections, educational relevance, takeaways and numbered sources. Each citation records whether the source is
+  headline-only and what kind of evidence it is (preprint, announcement, news, editorial, event).
+- Headline digests are built by code and need no external service. Optional AI-assisted narratives
+  (`NEWS_REPORT_PROVIDER`: OpenAI, Anthropic, Gemini or a local model) receive only the permitted summaries, as
+  untrusted data. Every statement must cite the sources it was given, and numbers or quotations not found in them
+  are refused. A timeout, error or cost ceiling falls back to the digest. A narrative is never published without
+  approval.
+- Editorial workflow: draft, review, approve or reject with a note, publish, unpublish, archive and restore. Edits and
+  regeneration create versions, and the public always sees the published version. Generation runs are recorded
+  and every action is audit-logged.
+- The `news.reports` job in the existing worker drafts reports at 07:00 IST (weekly on Mondays, monthly on the 1st).
+  It waits for collection and for examinations in progress, recovers missed runs, and never creates two reports for
+  one period. Auto-publication is optional and limited to digests.
+- Public `/news/reports` and `/news/reports/:slug` (with canonical URL, Open Graph and `Article` data, listed in
+  `/sitemap.xml`), article pages `/news/article/:id` with related articles and citing reports, and the student
+  equivalents under `/student/news/…`. `/robots.txt` keeps private areas out of search engines.
+- Admin › News gains Reports, Analytics (database counts only) and Scheduling tabs, each at its own address.
+- Quantum Computing and Technology Startups categories; research and listing filters on the news API.
+- `scripts/dev/news-acceptance.sh`: an end-to-end check with real feeds on a disposable database
+  (`NEWS_REPORTS_ACCEPTANCE.md`).
+
 Technology news coverage (2026-12-09; migration `0015_news_topics`):
 
 - Ten reputable publisher feeds (Ars Technica, IEEE Spectrum, MIT Technology Review, BleepingComputer, Dark

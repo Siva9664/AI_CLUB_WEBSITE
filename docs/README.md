@@ -14,6 +14,7 @@ Current, maintained documents:
 - [ASSESSMENT_BACKUP_ACCEPTANCE.md](ASSESSMENT_BACKUP_ACCEPTANCE.md) — assessment, backup and Google Sheets evidence
 - [BACKUP_SYSTEM.md](BACKUP_SYSTEM.md), [GOOGLE_SHEETS_SYNC.md](GOOGLE_SHEETS_SYNC.md) — backup, restore and Sheets design
 - [CONTENT_AND_NEWS.md](CONTENT_AND_NEWS.md), [NEWS_SOURCES.md](NEWS_SOURCES.md) — website content and news collection
+- [NEWS_REPORTS.md](NEWS_REPORTS.md), [NEWS_REPORTS_ACCEPTANCE.md](NEWS_REPORTS_ACCEPTANCE.md) — technology reports (digest and narrative, review, scheduling) and their real-source acceptance record
 - [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) — load tests up to 500 concurrent students
 - [CHANGELOG.md](CHANGELOG.md)
 

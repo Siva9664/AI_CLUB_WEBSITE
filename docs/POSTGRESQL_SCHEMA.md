@@ -28,6 +28,11 @@ The database contains 24 application tables and 1 version tracking table:
 │   ├── assessment_questions
 │   ├── assessment_attempts
 │   └── assessment_answers
+├── News and Technology Reports
+│   ├── news_details, news_sources, news_categories, news_coverage
+│   ├── news_ingestion_runs, news_ingestion_leases
+│   └── news_reports, news_report_versions, news_report_citations,
+│       news_report_schedules, news_report_runs
 └── Community & Moderation
     ├── community_posts
     ├── community_comments
@@ -176,3 +181,42 @@ User moderation reports.
 #### `community_media`, `community_media_variants`, `community_post_attachments`
 Private image uploads for posts.
 * Trigger: `community_attachment_owner_guard` ensures media attached to a post belongs to the author of the post.
+
+### 2.5 News and Technology Reports
+
+News articles are `content_entries` rows (`page_key = 'news'`) with a `news_details` row: source, canonical URL
+(unique per article), category, content type, approval, archive state and publication date. Sources, categories,
+coverage by other publishers, collection runs and the collection lease are described in `NEWS_AGGREGATION.md`.
+Reports (migration `0016_news_reports`; see `NEWS_REPORTS.md`):
+
+#### `news_report_schedules`
+One row per periodic type (`kind` primary key: `daily`, `weekly`, `monthly`), with `enabled`, `run_at` (time in
+India time, default 07:00), `method` (`digest` or `narrative`), `auto_publish` and `max_articles`.
+* Check constraint: `auto_publish` only with the `digest` method (narrative reports always need approval).
+
+#### `news_reports`
+One report: `id`, unique `slug`, `kind`, `title`, `period_start` and `period_end` (timestamptz, IST boundaries), `scope`
+(JSONB: categories, publishers, maximum), `origin` (`schedule` or `admin`), `status` (`draft`, `in_review`,
+`approved`, `rejected`, `published`, `unpublished`, `archived`), `current_version`, `published_version` (what the
+public sees), review note, `created_by`, `reviewed_by`, `published_by`, `published_at` and `archived_at`.
+* Partial unique index `news_reports_period_uq (kind, period_start, period_end) WHERE kind IN ('daily','weekly','monthly')`:
+  at most one report per scheduled period, even when the scheduler and an administrator race.
+
+#### `news_report_versions`
+Primary key `(report_id, version)`: `title`, `content` (JSONB: sections whose blocks cite numbered sources), `method`
+(`digest`, `narrative`, `edited`), `narrative` (true when the version contains AI-written text, including edits of such a version;
+it needs approval before publication), `provider`, `model`, `article_count`, `note`, `created_by`, `created_at`.
+
+#### `news_report_citations`
+Primary key `(report_id, version, ref)`: `content_id` (foreign key to the article, `ON DELETE SET NULL`) and a
+snapshot of `title`, `url`, `publisher`, `published_at` and `category`, plus `evidence` (type of source), `summary`
+(only where the source permits one) and `headline_only`. Reports stay readable after their articles are archived
+or deleted.
+
+#### `news_report_runs`
+Every generation attempt: `kind`, period, `trigger_type` (`scheduler`, `admin`), `requested_method`, `method`,
+`status` (`running`, `succeeded`, `fallback`, `failed`, `skipped`), provider, model, input articles, tokens,
+duration, `error`, `detail`, `actor_id`, `started_at`, `finished_at`. The scheduler stops retrying a period after
+three failed runs.
+
+All five report tables have the backup change-tracking trigger (migration `0008`).

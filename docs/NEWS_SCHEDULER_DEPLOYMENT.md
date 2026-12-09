@@ -8,6 +8,7 @@ The active scheduler lives in `backend/app/workers/run.py` and imports `backend/
 |---|---|---|
 | `news.collect` | `@daily_ist("news.collect", 6, 0)` | `mode="daily"`: every enabled source whose polling interval is at most 24 hours is fetched even if its interval has not elapsed; sources with longer intervals keep them. If an incremental run holds the lease at 06:00, the daily run waits for it (up to 5 minutes). |
 | `news.incremental` | `@every("news.incremental", seconds=1800)` | `mode="incremental"`: only sources whose own polling interval (`intervalHours`, 1–168 h) has elapsed are fetched. |
+| `news.reports` | `@every("news.reports", seconds=600)` (in `services/news/reports/jobs.py`) | Generates the technology report drafts that are due: daily 07:00 IST (previous day), weekly Monday 07:00 (previous week), monthly on the 1st at 07:00 (previous month), as configured in `news_report_schedules`. Waits while a collection runs or an examination is in progress (up to 6 h), holds the `reports` lease, and never creates a second report for a period. See [NEWS_REPORTS.md](NEWS_REPORTS.md#scheduling). |
 
 Both runs archive published articles older than `NEWS_ARCHIVE_DAYS` (default 90; nothing is deleted). The worker is
 started with `uv --directory backend run python -m app.workers.run` and `JOBS_OWNER=fastapi`: on Ubuntu by
@@ -21,7 +22,7 @@ Supavisor, Neon `-pooler` hosts) does not keep. Point the worker at the direct (
 collection lease is an ordinary row and works through any pooler.
 
 **Hosts without a worker (Vercel):** see [deployment/VERCEL.md](deployment/VERCEL.md#scheduled-news-collection-on-vercel):
-`GET /api/v1/internal/cron/news/daily` and `/incremental`, protected by `NEWS_CRON_SECRET` (`CRON_SECRET`).
+`GET /api/v1/internal/cron/news/daily`, `/incremental` and `/reports`, protected by `NEWS_CRON_SECRET` (`CRON_SECRET`).
 
 This document **supersedes** the legacy Express/Railway instructions that
 used `server/scripts/collect-news.js` and the optional
