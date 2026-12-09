@@ -1,5 +1,8 @@
 """Public and administrator news reads."""
 
+import base64
+import binascii
+from datetime import datetime
 from typing import Any
 
 from app.core.config import settings
@@ -8,7 +11,10 @@ from app.services.content.common import envelope, iso, like, page_params
 from app.services.news import catalog, ranking
 from app.services.news.categories import KEY_TO_LABEL, category_key
 
-JOINED = "FROM content_entries c LEFT JOIN news_details n ON n.content_id = c.id LEFT JOIN news_sources s ON s.id = n.source_id"
+JOINED = (
+    "FROM content_entries c LEFT JOIN news_details n ON n.content_id = c.id LEFT JOIN news_sources s ON s.id = n.source_id"
+    " LEFT JOIN news_illustrations ni ON ni.content_id = c.id AND ni.status = 'ready'"
+)
 CATEGORY_SQL = """COALESCE(n.category, CASE
   WHEN lower(COALESCE(c.payload->>'category', c.type)) = 'ai news' THEN 'AI News'
   WHEN lower(COALESCE(c.payload->>'category', c.type)) = 'technology news' THEN 'Technology News'
@@ -41,9 +47,16 @@ COLUMNS = f"""c.id, c.title, c.excerpt, c.body, c.status, c.payload, c.published
   n.opportunity, n.content_type, n.collected_at, n.published_at AS source_published_at,
   COALESCE(n.tags, '{{}}') AS tags, n.image_file, n.image_url, COALESCE(n.coverage, 1) AS coverage, n.archived_at,
   COALESCE(s.show_images, FALSE) AS show_images, n.publisher, COALESCE(n.confirmed_by, '{{}}') AS confirmed_by,
+  ni.file AS illustration_file, ni.alt AS illustration_alt,
   ({ARCHIVED_SQL}) AS is_archived,
   {CATEGORY_SQL} AS category_label, {SCORE_SQL} AS trending_score"""
 IMAGE_PATH = "/api/v1/public/news/images/"
+ILLUSTRATION_PATH = "/api/v1/public/news/illustrations/"
+ILLUSTRATION_LABEL = "AI-generated illustration"
+# Feed summaries the club may show: a publisher's own feed summary (feed, metadata or research-metadata sources), a
+# custom source's, or the club's own text. Headline-only sources store boilerplate ("Reported by ...") instead.
+BOILERPLATE = ("Update published by ", "Research preprint published on ", "Event listing discovered on ", "Reported by ")
+SUMMARY_MODES = {"metadata", "feed", "research-metadata"}
 LISTING_TYPES = ", ".join(f"'{kind}'" for kind in sorted(ranking.LISTINGS))
 RANKING_POOL = 400
 # Latest order: newest first, except that event and hackathon listings are spread out, at most one in every
@@ -62,6 +75,44 @@ LATEST_SLOT = (
 
 def _featured(row: dict) -> bool:
     return bool(row["featured"] if row.get("featured") is not None else (from_json(row.get("payload"), {}) or {}).get("featured"))
+
+
+def permitted_summary(row: dict) -> str:
+    """The summary that may be shown and reused: the publisher's own feed summary or the club's text, never boilerplate."""
+    text = (row.get("excerpt") or "").strip()
+    if not text or text.startswith(BOILERPLATE):
+        return ""
+    if row.get("publisher"):  # found through a search API: headline only
+        return ""
+    if row.get("source_id"):
+        source = catalog.source(row["source_id"])
+        if source is None:
+            return text if row.get("source_custom") else ""
+        if source.get("summaryMode") not in SUMMARY_MODES:
+            return ""
+    return text
+
+
+def _media(row: dict, source_name: str, label: str) -> dict:
+    """The story's picture: the publisher's image where its source permits showing it (credited and linked), else the
+    article's stored AI illustration (labelled), else a designed cover for its category."""
+    if row.get("image_file") and row.get("show_images"):
+        return {
+            "kind": "publisher",
+            "src": IMAGE_PATH + row["image_file"],
+            "alt": f"Image from {source_name} accompanying the story \u201c{row['title']}\u201d.",
+            "credit": f"Image: {source_name}",
+            "credit_url": row.get("canonical_url"),
+        }
+    if row.get("illustration_file") and row.get("illustration_alt"):
+        return {
+            "kind": "illustration",
+            "src": ILLUSTRATION_PATH + row["illustration_file"],
+            "alt": row["illustration_alt"],
+            "credit": ILLUSTRATION_LABEL,
+            "credit_url": None,
+        }
+    return {"kind": "cover", "src": None, "alt": "", "credit": None, "credit_url": None, "category": category_key(label), "label": label}
 
 
 def public_item(row: dict) -> dict:
@@ -95,6 +146,11 @@ def public_item(row: dict) -> dict:
         "trending_score": float(row.get("trending_score") or 0),
         "tags": list(row.get("tags") or []),
         "image": IMAGE_PATH + row["image_file"] if row.get("image_file") and row.get("show_images") else None,
+        "media": _media(row, source["name"] if source else catalog.MANUAL_ATTRIBUTION, label),
+        # What the article page may show: the club's own article in full, else the publisher's permitted summary,
+        # else only the headline and the link.
+        "rights": "club" if not row.get("source_id") else ("summary" if permitted_summary(row) else "headline"),
+        "body": (row.get("body") or "") if not row.get("source_id") else "",
         "coverage": int(row.get("coverage") or 1),
         "featured": _featured(row),
         "archived": bool(row.get("is_archived")),
@@ -200,6 +256,71 @@ async def public_list(
     return envelope([public_item(row) for row in found], total, page, page_size)
 
 
+# The reader's feed: newest first by the story's own date (the publisher's publication time; for the club's own
+# articles, or when a feed gives no date, the time the article was published on this site, then created), with the
+# article id breaking ties, so the order is total and a cursor never skips or repeats a story.
+FEED_MAX = 30
+
+
+def _encode_cursor(when: Any, entry_id: str) -> str:
+    raw = f"{iso(when)}|{entry_id}".encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, str] | None:
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
+        when, entry_id = raw.split("|", 1)
+        moment = datetime.fromisoformat(when)
+    except (ValueError, UnicodeDecodeError, binascii.Error):
+        return None
+    if moment.tzinfo is None or not entry_id or len(entry_id) > 100:
+        return None
+    return moment, entry_id
+
+
+async def feed(
+    db: Executor,
+    *,
+    category: str | None = None,
+    q: str | None = None,
+    tag: str | None = None,
+    kind: str | None = None,
+    before: str | None = None,
+    limit: int = 12,
+) -> dict:
+    """``{items, next_cursor}``: current public stories strictly newest first. Without ``before`` the first item is
+    the newest story (the lead); ``next_cursor`` continues after the last item (None at the end)."""
+    limit = max(1, min(FEED_MAX, limit))
+    where, params = await _public_filters(db, category, q, None, tag=tag, kind=kind)
+    if before:
+        position = _decode_cursor(before)
+        if position is None:
+            raise ValueError("Invalid cursor.")
+        where += f" AND ({_DATE}, c.id) < (:before_at, :before_id)"
+        params.update({"before_at": position[0], "before_id": position[1]})
+    found = await rows(
+        db,
+        f"SELECT {COLUMNS}, {_DATE} AS feed_at {JOINED} WHERE {where} ORDER BY {_DATE} DESC, c.id DESC LIMIT :limit",
+        {**params, "limit": limit + 1},
+    )
+    more = len(found) > limit
+    found = found[:limit]
+    return {
+        "items": [public_item(row) for row in found],
+        "next_cursor": _encode_cursor(found[-1]["feed_at"], found[-1]["id"]) if more and found else None,
+    }
+
+
+async def feed_head(db: Executor, *, category: str | None = None, q: str | None = None, tag: str | None = None, kind: str | None = None) -> dict:
+    """The newest story's id and date, for a reader's "new stories available" check (cheap: one row, no item build)."""
+    where, params = await _public_filters(db, category, q, None, tag=tag, kind=kind)
+    found = await rows(db, f"SELECT c.id, {_DATE} AS feed_at {JOINED} WHERE {where} ORDER BY {_DATE} DESC, c.id DESC LIMIT 1", params)
+    if not found:
+        return {"id": None, "published_at": None}
+    return {"id": found[0]["id"], "published_at": iso(found[0]["feed_at"])}
+
+
 async def _ranked(db: Executor) -> list[dict]:
     """Public items from the last 60 days (and older ones an administrator marked), scored by ``ranking``."""
     where, params = await _public_filters(db, None, None, None)
@@ -294,6 +415,13 @@ async def image_visible(db: Executor, name: str) -> bool:
             db, f"SELECT 1 {JOINED} WHERE {where} AND n.image_file = :name AND COALESCE(s.show_images, FALSE) LIMIT 1", {**params, "name": name}
         )
     )
+
+
+async def illustration_visible(db: Executor, name: str) -> bool:
+    """An illustration is served only while a visible (current or archived) article uses it."""
+    where, params = await _public_filters(db, None, None, None)
+    where = where.replace(f"AND NOT ({ARCHIVED_SQL})", "")
+    return bool(await scalar(db, f"SELECT 1 {JOINED} WHERE {where} AND ni.file = :name LIMIT 1", {**params, "name": name}))
 
 
 async def categories(db: Executor) -> list[dict]:

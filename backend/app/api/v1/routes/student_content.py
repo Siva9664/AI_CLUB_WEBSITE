@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import NO_STORE, require_student
@@ -84,3 +84,36 @@ async def student_news(
 ) -> dict:
     response.headers.update(NO_STORE)
     return await news.public_list(db, category=category, q=q, source=source, tag=tag, archived=archived, kind=type, page=page, page_size=page_size)
+
+
+@router.get("/news/feed")
+async def student_news_feed(
+    response: Response,
+    category: str | None = Query(None, max_length=60),
+    q: str | None = Query(None, max_length=200),
+    tag: str | None = Query(None, max_length=40),
+    type: Literal["research", "listing"] | None = None,
+    before: str | None = Query(None, max_length=200),
+    limit: int = Query(12, ge=1, le=news.FEED_MAX),
+    user: dict = Depends(require_student),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
+    response.headers.update(NO_STORE)
+    try:
+        return await news.feed(db, category=category, q=q, tag=tag, kind=type, before=before, limit=limit)
+    except ValueError:
+        raise HTTPException(status_code=422, detail={"error": "Invalid cursor.", "code": "VALIDATION_ERROR", "issues": []}) from None
+
+
+@router.get("/news/feed/head")
+async def student_news_feed_head(
+    response: Response,
+    category: str | None = Query(None, max_length=60),
+    q: str | None = Query(None, max_length=200),
+    tag: str | None = Query(None, max_length=40),
+    type: Literal["research", "listing"] | None = None,
+    user: dict = Depends(require_student),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
+    response.headers.update(NO_STORE)
+    return await news.feed_head(db, category=category, q=q, tag=tag, kind=type)

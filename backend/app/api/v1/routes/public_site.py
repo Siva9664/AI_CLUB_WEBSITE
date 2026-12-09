@@ -4,7 +4,7 @@ from typing import Literal
 from urllib.parse import quote
 from xml.sax.saxutils import escape
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,7 @@ from app.core.config import settings
 from app.core.database import get_session
 from app.services.content import public, site
 from app.services.content.common import not_found
+from app.services.news import illustrations as news_illustrations
 from app.services.news import images as news_images
 from app.services.news import queries as news
 from app.services.news.reports import store as reports
@@ -128,6 +129,57 @@ async def news_image(name: str = Path(max_length=60), db: AsyncSession = Depends
             "Cache-Control": "public, max-age=86400",
         },
     )
+
+
+@router.get("/news/illustrations/{name}")
+async def news_illustration(name: str = Path(max_length=60), db: AsyncSession = Depends(get_session)) -> FileResponse:
+    """A stored AI-generated illustration, served while a visible article uses it."""
+    path = news_illustrations.path_for(name)
+    if path is None or not await news.illustration_visible(db, name):
+        raise not_found("Image")
+    return FileResponse(
+        path,
+        media_type=news_illustrations.media_type(name),
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
+
+
+@router.get("/news/feed")
+async def news_feed(
+    response: Response,
+    category: str | None = Query(None, max_length=60),
+    q: str | None = Query(None, max_length=200),
+    tag: str | None = Query(None, max_length=40),
+    type: Literal["research", "listing"] | None = None,
+    before: str | None = Query(None, max_length=200),
+    limit: int = Query(12, ge=1, le=news.FEED_MAX),
+    db: AsyncSession = Depends(get_session),
+) -> dict:
+    """Current stories newest first (the first item of the first page is the lead); ``before`` continues the feed."""
+    _cache(response)
+    try:
+        return await news.feed(db, category=category, q=q, tag=tag, kind=type, before=before, limit=limit)
+    except ValueError:
+        raise HTTPException(status_code=422, detail={"error": "Invalid cursor.", "code": "VALIDATION_ERROR", "issues": []}) from None
+
+
+@router.get("/news/feed/head")
+async def news_feed_head(
+    response: Response,
+    category: str | None = Query(None, max_length=60),
+    q: str | None = Query(None, max_length=200),
+    tag: str | None = Query(None, max_length=40),
+    type: Literal["research", "listing"] | None = None,
+    db: AsyncSession = Depends(get_session),
+) -> dict:
+    """The newest story's id and date, polled by readers to offer "New stories available"."""
+    response.headers["Cache-Control"] = "public, max-age=30"
+    return await news.feed_head(db, category=category, q=q, tag=tag, kind=type)
 
 
 @router.get("/news/items/{entry_id}")

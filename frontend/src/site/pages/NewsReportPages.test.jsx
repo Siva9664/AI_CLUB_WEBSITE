@@ -75,7 +75,7 @@ describe('technology report pages', () => {
     expect(screen.getByRole('link', { name: /Read the full article at Synthetic Wire/ })).toHaveAttribute('href', ARTICLE.original_url);
     expect(await screen.findByRole('link', { name: REPORT.title })).toHaveAttribute('href', '/news/reports/daily-2026-12-08');
     expect(await screen.findByText('Another breach story')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Details: Another breach story' })).toHaveAttribute('href', '/news/article/n9');
+    expect(screen.getByRole('link', { name: 'Another breach story' })).toHaveAttribute('href', '/news/article/n9');
     expect(document.head.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
   });
 });

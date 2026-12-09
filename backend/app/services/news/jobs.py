@@ -10,7 +10,7 @@ import asyncio
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.news import service
+from app.services.news import illustrations, service
 from app.workers.scheduler import daily_ist, every
 
 
@@ -40,3 +40,17 @@ async def collect_news(db: AsyncSession, wait_seconds: float = 15, tries: int = 
 @every("news.incremental", seconds=service.INCREMENTAL_SECONDS)
 async def collect_news_incrementally(db: AsyncSession) -> dict:
     return _summary(await service.collect(db, trigger="scheduler", mode="incremental"))
+
+
+@every("news.illustrations", seconds=300)
+async def illustrate_news(db: AsyncSession) -> dict:
+    """AI illustrations for new articles without a publisher image (off unless a provider and model are configured).
+    Separate from collection, so a slow image provider never delays an article's publication."""
+    result = await illustrations.run(db)
+    removed = await illustrations.remove_unused_files(db)
+    return {
+        "status": result["status"],
+        "ready": sum(1 for item in result["results"] if item["status"] == "ready"),
+        "failed": sum(1 for item in result["results"] if item["status"] == "failed"),
+        "files_removed": removed,
+    }

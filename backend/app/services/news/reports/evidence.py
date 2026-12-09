@@ -19,11 +19,9 @@ from typing import Any
 from app.core.config import settings
 from app.core.database import Executor, rows
 from app.services.news import catalog, ranking
-from app.services.news.queries import CATEGORY_SQL, COLUMNS, JOINED, VISIBLE_SQL, _featured, public_item
+from app.services.news.queries import CATEGORY_SQL, COLUMNS, JOINED, VISIBLE_SQL, _featured, permitted_summary, public_item
 
 POOL_LIMIT = 2000
-BOILERPLATE = ("Update published by ", "Research preprint published on ", "Event listing discovered on ", "Reported by ")
-SUMMARY_MODES = {"metadata", "feed", "research-metadata"}
 EVIDENCE_TYPES = ("peer-reviewed", "preprint", "announcement", "news", "editorial", "event", "club")
 DATE_SQL = "COALESCE(n.published_at, c.published_at, c.created_at)"
 
@@ -41,22 +39,6 @@ def evidence_type(row: dict) -> str:
     if source.get("summaryMode") == "metadata":
         return "announcement"
     return "news"
-
-
-def permitted_summary(row: dict) -> str:
-    """The summary a report may use: the publisher's own feed summary or the club's text, never boilerplate."""
-    text = (row.get("excerpt") or "").strip()
-    if not text or text.startswith(BOILERPLATE):
-        return ""
-    if row.get("publisher"):  # found through a search API: headline only
-        return ""
-    if row.get("source_id"):
-        source = catalog.source(row["source_id"])
-        if source is None:
-            return text if row.get("source_custom") else ""
-        if source.get("summaryMode") not in SUMMARY_MODES:
-            return ""
-    return text
 
 
 def citation(row: dict, ref: int) -> dict:

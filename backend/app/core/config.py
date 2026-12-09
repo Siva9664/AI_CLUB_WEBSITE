@@ -166,6 +166,22 @@ class Settings(BaseSettings):
     news_report_daily_llm_calls: Annotated[int, Field(ge=0, le=500)] = Field(default=20, validation_alias=AliasChoices("NEWS_REPORT_DAILY_LLM_CALLS"))
     news_report_retries: Annotated[int, Field(ge=0, le=3)] = Field(default=1, validation_alias=AliasChoices("NEWS_REPORT_RETRIES"))
 
+    # News illustrations. Off unless NEWS_IMAGE_PROVIDER names a provider whose key is set AND NEWS_IMAGE_MODEL is
+    # chosen explicitly (no default model: the model decides the price). Articles without artwork show a designed
+    # category cover. Only new articles are illustrated; older ones only with NEWS_IMAGE_BACKFILL=true, which should be
+    # set after the cost of a small sample has been checked (scripts: `python -m app.services.news.illustrations sample`).
+    news_image_provider: str = Field(default="none", validation_alias=AliasChoices("NEWS_IMAGE_PROVIDER"))
+    news_image_model: str | None = Field(default=None, validation_alias=AliasChoices("NEWS_IMAGE_MODEL"))
+    news_image_quality: str = Field(default="low", validation_alias=AliasChoices("NEWS_IMAGE_QUALITY"))
+    news_image_size: str = Field(default="1536x1024", validation_alias=AliasChoices("NEWS_IMAGE_SIZE"))
+    news_image_timeout_seconds: Annotated[int, Field(ge=10, le=300)] = Field(default=120, validation_alias=AliasChoices("NEWS_IMAGE_TIMEOUT_SECONDS"))
+    # Cost ceiling: generation attempts allowed in any 24 hours, and per background run.
+    news_image_daily_limit: Annotated[int, Field(ge=0, le=1000)] = Field(default=20, validation_alias=AliasChoices("NEWS_IMAGE_DAILY_LIMIT"))
+    news_image_batch: Annotated[int, Field(ge=1, le=20)] = Field(default=3, validation_alias=AliasChoices("NEWS_IMAGE_BATCH"))
+    news_image_backfill: bool = Field(default=False, validation_alias=AliasChoices("NEWS_IMAGE_BACKFILL"))
+    # "New" articles: published within this many days (older ones wait for the backfill).
+    news_image_new_days: Annotated[int, Field(ge=1, le=30)] = Field(default=2, validation_alias=AliasChoices("NEWS_IMAGE_NEW_DAYS"))
+
     @field_validator("database_url", "online_database_url")
     @classmethod
     def require_postgresql(cls, value: str | None) -> str | None:

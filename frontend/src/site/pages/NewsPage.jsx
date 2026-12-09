@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Archive, CalendarDays, Clock3, FileText, Flame, FlaskConical, Hash, Newspaper, Star, X } from 'lucide-react';
 import { CLUB_NAME } from '../../config/brand';
-import { safeUrl } from '../../lib/apiV1';
 import { useResource } from '../../lib/useResource';
-import { Badge, Button, EmptyState, ErrorState, Modal, Pagination, SearchInput, Select, Skeleton, Tabs } from '../../ui';
+import { EmptyState, ErrorState, Pagination, SearchInput, Select, Skeleton, Tabs } from '../../ui';
 import { NewsCard } from '../cards';
-import { OutboundLink } from '../ExternalLink';
 import { formatDate } from '../format';
+import NewsFeed from '../news/NewsFeed';
 import { PageHeader } from '../Section';
 import PortalHeading from '../../portal/PortalHeading';
 import { articlePath, REPORT_KINDS, reportPath } from '../news/report-format';
@@ -26,57 +25,7 @@ function newsQuery({ category, q, tag, archive, page }) {
   return text ? `?${text}` : '';
 }
 
-function FeaturedStory({ item, lead, onPreview, detailPath }) {
-  return <article className={`ui-glass grid min-w-0 content-start gap-3 overflow-hidden p-5 ${lead ? 'md:row-span-2' : ''}`}>
-    {item.image && <img src={item.image} alt="" loading="lazy" decoding="async" width="960" height="540"
-      className="-mx-5 -mt-5 mb-1 aspect-[16/9] w-[calc(100%+2.5rem)] max-w-none object-cover" />}
-    <div className="flex flex-wrap items-center gap-2">
-      <Badge tone="violet" icon={Star}>{item.featured ? 'Featured' : 'Top story'}</Badge>
-      {item.category_label && <Badge tone="cyan">{item.category_label}</Badge>}
-    </div>
-    <h3 className={`m-0 leading-snug ${lead ? 'text-xl md:text-2xl' : 'text-base md:text-lg'}`}>
-      <OutboundLink href={item.original_url} icon={false} className="hover:text-link">{item.title}</OutboundLink>
-      {!safeUrl(item.original_url) && item.title}
-    </h3>
-    {item.summary && <p className={`m-0 text-sm text-muted ${lead ? 'line-clamp-4' : 'line-clamp-2'}`}>{item.summary}</p>}
-    <p className="m-0 text-xs text-subtle">{item.source_name}{item.published_at ? ` · ${formatDate(item.published_at)}` : ''}</p>
-    <div className="flex flex-wrap gap-x-4 gap-y-2"><button type="button" className="text-sm font-semibold text-link underline-offset-2 hover:underline" onClick={() => onPreview(item)}>Preview<span className="sr-only">: {item.title}</span></button>
-      <Link to={detailPath} className="text-sm font-semibold text-link underline-offset-2 hover:underline">Details<span className="sr-only">: {item.title}</span></Link></div>
-  </article>;
-}
-
-function ArticlePreview({ item, onClose, onTag, portal }) {
-  const detail = useResource(`/public/news/items/${encodeURIComponent(item.id)}`);
-  const article = { ...item, ...(detail.data || {}) };
-  const others = Array.isArray(detail.data?.also_reported_by) ? detail.data.also_reported_by : [];
-  return <Modal open onClose={onClose} size="wide" title={article.title}
-    description={`${article.category_label || 'News'}${article.published_at ? ` · ${formatDate(article.published_at)}` : ''} · ${article.source_name}`}
-    footer={<>
-      <Button onClick={onClose}>Close</Button>
-      <Link to={articlePath(article.id, portal)} className="ui-btn">Article page</Link>
-      {safeUrl(article.original_url) && <OutboundLink href={article.original_url} className="ui-btn ui-btn--primary">Read the full article at {article.source_name}</OutboundLink>}
-    </>}>
-    <div className="grid gap-4">
-      {article.image && <img src={article.image} alt="" className="aspect-[16/9] w-full rounded-xl object-cover" width="960" height="540" />}
-      {article.summary ? <p className="m-0 text-base text-ink">{article.summary}</p> : <p className="m-0 text-sm text-muted">The publisher's feed has no summary for this article.</p>}
-      {Array.isArray(article.tags) && article.tags.length > 0 && <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="Tags">
-        {article.tags.map((tag) => <li key={tag}><button type="button" className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-muted hover:text-link" onClick={() => { onTag(tag); onClose(); }}>#{tag}</button></li>)}
-      </ul>}
-      {others.length > 0 && <div>
-        <h3 className="m-0 mb-2 text-sm">Also reported by</h3>
-        <ul className="m-0 grid list-none gap-1 p-0 text-sm">{others.map((other) => <li key={other.url}>
-          <OutboundLink href={other.url} className="text-link">{other.source_name}: {other.title}</OutboundLink>
-        </li>)}</ul>
-      </div>}
-      <p className="m-0 rounded-lg bg-surface-2 p-3 text-xs text-muted">
-        {article.attribution || `Source: ${article.source_name}`}. This is a short summary from the publisher's own feed; the full article
-        belongs to {article.source_name} and is only available on their website.
-      </p>
-    </div>
-  </Modal>;
-}
-
-function SideList({ title, icon: Icon, resource, onPreview, empty, note }) {
+function SideList({ title, icon: Icon, resource, portal, empty, note }) {
   const items = Array.isArray(resource.data?.items) ? resource.data.items.slice(0, 4) : [];
   return <section aria-label={title} className="ui-glass p-5">
     <h2 className="m-0 mb-3 inline-flex items-center gap-2 text-lg"><Icon size={18} aria-hidden="true" className="text-violet-ink" />{title}</h2>
@@ -85,7 +34,7 @@ function SideList({ title, icon: Icon, resource, onPreview, empty, note }) {
     {!resource.loading && !resource.error && items.length === 0 && <p className="m-0 text-sm text-muted">{empty}</p>}
     {items.length > 0 && <ul className="m-0 grid list-none gap-3 p-0">
       {items.map((item) => <li key={item.id}>
-        <button type="button" className="text-left text-sm font-semibold leading-snug text-ink hover:text-link" onClick={() => onPreview(item)}>{item.title}</button>
+        <Link to={articlePath(item.id, portal)} className="text-sm font-semibold leading-snug text-ink hover:text-link">{item.title}</Link>
         <p className="m-0 mt-1 text-xs text-subtle">{item.source_name}{item.published_at ? ` · ${formatDate(item.published_at)}` : ''}</p>
       </li>)}
     </ul>}
@@ -104,7 +53,6 @@ export default function NewsPage({ portal = false }) {
   const view = params.get('view') === 'archive' ? 'archive' : '';
   const page = Math.max(1, Number(params.get('page')) || 1);
   const [search, setSearch] = useState(q);
-  const [preview, setPreview] = useState(null);
 
   useEffect(() => { document.title = `News — ${CLUB_NAME}`; }, []);
   useEffect(() => {
@@ -129,15 +77,12 @@ export default function NewsPage({ portal = false }) {
   const listings = useResource('/public/news?type=listing&page_size=4');
   const reportItems = ['daily', 'weekly', 'monthly'].map((kind) => latestReports.data?.[kind]).filter(Boolean);
   const reportsPath = portal ? '/student/news/reports' : '/news/reports';
-  const news = useResource(`${portal ? '/student/news' : '/public/news'}${newsQuery({ category, q, tag, archive, page })}`);
+  // The current stories come from the feed (newest first, endless); the archive keeps numbered pages.
+  const news = useResource(archive ? `${portal ? '/student/news' : '/public/news'}${newsQuery({ category, q, tag, archive, page })}` : null);
   const categoryItems = Array.isArray(categories.data?.items) ? categories.data.items : [];
   const trendingItems = Array.isArray(trending.data?.items) ? trending.data.items.slice(0, 6) : [];
-  const featuredItems = Array.isArray(featured.data?.items) ? featured.data.items.slice(0, 3) : [];
   const tagItems = Array.isArray(popularTags.data?.items) ? popularTags.data.items.slice(0, 12) : [];
   const items = Array.isArray(news.data?.items) ? news.data.items : [];
-  const showFeatured = !archive && !filtered && page === 1 && featuredItems.length > 0;
-  const featuredIds = new Set(showFeatured ? featuredItems.map((item) => item.id) : []);
-  const latest = items.filter((item) => !featuredIds.has(item.id));
   const tabItems = [{ value: '', label: 'All' }, ...categoryItems.map((item) => ({ value: item.key, label: item.label, count: item.count }))];
 
   function update(changes) {
@@ -187,22 +132,19 @@ export default function NewsPage({ portal = false }) {
             </li>)}
           </ul>}
         </section>}
-        {showFeatured && <section aria-label="Featured">
-          <h2 id="featured-title" className="m-0 mb-4 text-lg">Featured</h2>
-          <div className="grid gap-4 md:grid-cols-2">{featuredItems.map((item, index) => <FeaturedStory key={item.id} item={item} lead={index === 0 && featuredItems.length > 1} onPreview={setPreview} detailPath={articlePath(item.id, portal)} />)}</div>
-        </section>}
-        <section aria-label={archive ? 'Archived articles' : 'Latest articles'} aria-busy={news.loading}>
-          <h2 id="latest-title" className={showFeatured ? 'm-0 mb-4 text-lg' : 'sr-only'}>{archive ? 'Archived articles' : 'Latest articles'}</h2>
+        {!archive && <NewsFeed portal={portal} filters={{ category, q, tag }} onTag={setTag} />}
+        {archive && <section aria-label="Archived articles" aria-busy={news.loading}>
+          <h2 className="sr-only">Archived articles</h2>
           {news.loading && <div className="grid gap-4 md:grid-cols-2">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-44" />)}</div>}
           {news.error && <ErrorState title="News could not be loaded" error={news.error.status === 404 ? 'The news service is not available yet.' : news.error} onRetry={news.retry} />}
-          {!news.loading && !news.error && items.length === 0 && <EmptyState icon={archive ? Archive : Newspaper} title={filtered ? 'No articles match your search' : archive ? 'The archive is empty' : 'No news articles yet'}>
-            {filtered ? 'Try another keyword, tag or category.' : archive ? 'Articles appear here 90 days after publication.' : 'Articles appear here after the next collection run.'}
+          {!news.loading && !news.error && items.length === 0 && <EmptyState icon={filtered ? Newspaper : Archive} title={filtered ? 'No articles match your search' : 'The archive is empty'}>
+            {filtered ? 'Try another keyword, tag or category.' : 'Articles appear here 90 days after publication.'}
           </EmptyState>}
           {!news.loading && items.length > 0 && <>
-            {latest.length > 0 && <div className="grid gap-4 md:grid-cols-2">{latest.map((item) => <NewsCard key={item.id} item={item} onPreview={setPreview} onTag={setTag} detailPath={articlePath(item.id, portal)} />)}</div>}
+            <div className="grid gap-4 md:grid-cols-2">{items.map((item) => <NewsCard key={item.id} item={item} onTag={setTag} detailPath={articlePath(item.id, portal)} />)}</div>
             <Pagination className="mt-8" page={news.data?.page || page} pageSize={news.data?.page_size || items.length} total={news.data?.total || items.length} label="News pages" onChange={(value) => { const next = new URLSearchParams(params); if (value > 1) next.set('page', String(value)); else next.delete('page'); setParams(next); window.scrollTo({ top: 0 }); }} />
           </>}
-        </section>
+        </section>}
       </div>
       <aside aria-label="Trending and topics" className="min-w-0">
         <div className="grid gap-6 lg:sticky lg:top-24">
@@ -215,7 +157,7 @@ export default function NewsPage({ portal = false }) {
               {trendingItems.map((item, index) => <li key={item.id} className="flex gap-3">
                 <span className="font-display text-lg font-bold text-subtle" aria-hidden="true">{index + 1}</span>
                 <div className="min-w-0">
-                  <button type="button" className="text-left text-sm font-semibold leading-snug text-ink hover:text-link" onClick={() => setPreview(item)}>{item.title}</button>
+                  <Link to={articlePath(item.id, portal)} className="text-sm font-semibold leading-snug text-ink hover:text-link">{item.title}</Link>
                   <p className="m-0 mt-1 text-xs text-subtle">{item.source_name}{item.published_at ? ` · ${formatDate(item.published_at)}` : ''}</p>
                 </div>
               </li>)}
@@ -230,13 +172,14 @@ export default function NewsPage({ portal = false }) {
               </button>
             </li>)}</ul>
           </section>}
-          <SideList title="Research and innovation" icon={FlaskConical} resource={research} onPreview={setPreview}
+          <SideList title="Editors' picks" icon={Star} resource={featured} portal={portal}
+            empty="No articles are featured right now." />
+          <SideList title="Research and innovation" icon={FlaskConical} resource={research} portal={portal}
             empty="No research preprints yet." note="Preprints are not peer reviewed." />
-          <SideList title="Events and opportunities" icon={CalendarDays} resource={listings} onPreview={setPreview}
+          <SideList title="Events and opportunities" icon={CalendarDays} resource={listings} portal={portal}
             empty="No event listings right now." note="Check dates and eligibility on the organiser's page." />
         </div>
       </aside>
     </div>
-    {preview && <ArticlePreview item={preview} onClose={() => setPreview(null)} onTag={setTag} portal={portal} />}
   </>;
 }

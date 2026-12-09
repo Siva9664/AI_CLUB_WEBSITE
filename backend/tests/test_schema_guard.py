@@ -55,7 +55,7 @@ def _cli(url: str) -> subprocess.CompletedProcess:
 
 async def test_states_from_empty_to_current_and_unknown(scratch_db):  # noqa: F811
     head = alembic_head()
-    assert head and head.startswith("0016")
+    assert head and head.startswith("0017")
     assert (await _status(scratch_db))["state"] == "empty"
 
     _alembic(scratch_db, "upgrade", "0013_news_automation")
