@@ -130,3 +130,62 @@ public HTTPS address, the domain is on the reviewed blocklist (social networks, 
 including Hacker News itself, link shorteners) or an administrator's blocklist, or the title has no AI subject.
 Duplicates are detected exactly as for feeds (canonical URL, external id, near-identical title → extra coverage).
 
+
+## Technology coverage: publisher headline feeds and technology discovery (2026-12-09)
+
+The site now covers technology beyond AI: cybersecurity, cloud and DevOps, software development, data science,
+robotics and IoT, semiconductors and VLSI (including PCB design), and AR and VR. Migration `0015_news_topics` adds
+those categories with keyword rules (and gives AI News its keyword rule), without overwriting a category or keywords
+an administrator already set.
+
+**Rights decision.** Commercial publishers' feeds are used in the same restricted way as discovered articles
+(section above): **headline metadata only**. The new `summaryMode: "headline"` keeps the title, link, date and the
+feed's own category labels. The feed description is never stored, shown or used for categorisation, images are never
+taken, and the summary is a fixed attribution line ("Reported by <publisher> on <date>. Read the full article on the
+publisher's site."). Every article links to the publisher. This is the use publishers offer RSS for (linking to
+their articles), and it reproduces none of their writing. Like every catalogue source these are **disabled until an
+administrator enables them**, and each feed's links are limited to its publisher's own host (`articleHosts`): a
+sponsored link to another site in the feed is rejected.
+
+**Relevance.** General publishers cover other subjects too, so Ars Technica, IEEE Spectrum and MIT Technology Review
+carry `subject: "technology"`: a headline with no technology subject (for example a health, court or celebrity story,
+or an IEEE organisational note) is rejected with the reason "Not about technology." and counted in the run history.
+Specialist publishers (security, software, robotics, embedded) carry no subject filter: their scope already is
+technology, and the live run showed the filter rejecting their on-topic headlines ("Patch Tuesday", "CircuitPython").
+
+| Source ID | Feed (exact HTTPS address, no redirect) | Default category | Live check 2026-12-09 (through the project parser) |
+|---|---|---|---|
+| `ars-technica` | `https://feeds.arstechnica.com/arstechnica/index` | Technology News | 200; 20 items, all from the last 7 days |
+| `ieee-spectrum` | `https://spectrum.ieee.org/feeds/feed.rss` | Technology News | 200; 30 items; 4 sponsored links to other hosts (rejected by `articleHosts`) |
+| `mit-technology-review` | `https://www.technologyreview.com/feed/` | Technology News | 200; 10 items |
+| `bleepingcomputer` | `https://www.bleepingcomputer.com/feed/` | Cybersecurity | 200; 15 items |
+| `dark-reading` | `https://www.darkreading.com/rss.xml` | Cybersecurity | 200; 50 items, 26 from the last 7 days |
+| `infoq` | `https://feed.infoq.com/` | Software Development | 200; 15 items |
+| `the-robot-report` | `https://www.therobotreport.com/feed/` | Robotics and IoT | 200; 15 items |
+| `hackster-news` | `https://www.hackster.io/news.atom` | Robotics and IoT | 200; 25 items |
+| `nist-semiconductors` | `https://www.nist.gov/news-events/semiconductors/rss.xml` | Semiconductors and VLSI | 200; 40 items; same NIST review as above (public information, metadata summaries) |
+
+Considered and **not added**: EE Times, KDnuggets and Road to VR (their feeds answer curl but return **403 to this
+project's collector**, which identifies itself as `SIETAIClubNews/1.0`; the refusal is respected, not worked around),
+CISA advisories (the feed answers 403 to automated clients), the NIST cybersecurity and
+AI topic feeds (empty), The Register and GitHub's blog (their feed addresses redirect, which the fetcher does not
+follow), SemiEngineering (no answer within 15 s), UploadVR (about 0.9 MiB, too close to the 1 MiB cap), and the AWS
+and Google Cloud vendor blogs (product announcements rather than news). NSF stays out of the catalogue: its row from
+an earlier SQL migration remains disabled, and it has no current review.
+
+**Technology discovery.** `hn-tech-discovery` searches Hacker News for stories of the last 26 hours with at least 50
+points (no query text), keeps those with a technology subject, and verifies them with the same rule as AI discovery:
+an allowlisted publisher is published, anything else waits in Needs review. On 2026-12-09 the live search returned 39
+stories; 9 had a technology subject, none from an allowlisted publisher, so all 9 would have waited for review. This
+is why the headline feeds above, not discovery, are the main source of automatically published technology news.
+
+**Allowlist additions** (`discovery_domains.json`, reviewed 2026-12-09): bleepingcomputer.com, darkreading.com,
+securityweek.com, therecord.media, krebsonsecurity.com, theregister.com, infoq.com, thenewstack.io, kdnuggets.com,
+therobotreport.com, hackster.io, eetimes.com, semiengineering.com, tomshardware.com, roadtovr.com and uploadvr.com:
+established trade publications with named editors and corrections practices. Every headline source's publisher is
+on the allowlist, so the same story found through discovery is verified too.
+
+**Audit.** Each run that publishes or holds articles writes one activity-log entry, `news.automatic_decisions`
+(actor: the system, or the administrator who started the run), with the counts and the ids of the articles published
+and held for review. Approving all eligible articles writes `news.approve` for each article and one
+`news.approve_eligible` entry.

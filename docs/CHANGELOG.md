@@ -2,6 +2,26 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Technology news coverage (2026-12-09; migration `0015_news_topics`):
+
+- Eight reputable publisher feeds (Ars Technica, IEEE Spectrum, MIT Technology Review, BleepingComputer, Dark
+  Reading, InfoQ, The Robot Report, Hackster.io), the NIST semiconductors feed and a Hacker News technology search
+  join the catalogue, all disabled until an administrator enables them. Publisher feeds use the new headline mode:
+  title, link, date and attribution only; the publisher's description and images are never stored. Headlines from
+  general publishers without a technology subject are rejected.
+- New categories with keyword rules: Cybersecurity, Cloud and DevOps, Software Development, Data Science, Robotics
+  and IoT, Semiconductors and VLSI, AR and VR; AI News gets its keywords. Existing categories and keywords are kept.
+- `/admin/news`: an overview (published, waiting, rejected and archived counts; last successful research; next runs;
+  scheduler health; failing sources), "Research news now" (the full daily run on demand, rate limited) beside
+  "Refresh all sources", and "Approve all eligible" in Needs review (confirmation of the exact list; refused if the
+  list changed).
+- Automatic publish and review decisions are written to the activity log (`news.automatic_decisions`).
+- The News page is titled "Technology news".
+
+Existing-server installation (2026-12-08): `scripts/preflight.sh`, `scripts/migrate-env.sh`, `scripts/nginx-site.sh`
+and `scripts/cutover.sh`; explicit PostgreSQL target options validated against the live database; see
+`EXISTING_SERVER_DEPLOYMENT_GUIDE.md` and `PRODUCTION_INSTALLER_AUDIT_REPORT.md`.
+
 Production readiness (2026-12-08):
 
 - Operator commands (`create-super-admin`, `reset-super-admin-password`) and `/api/v1/health/ready` check that the

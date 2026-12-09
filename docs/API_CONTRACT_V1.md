@@ -106,8 +106,20 @@ Under `/admin/content/news` (`content:news`): `items` (list with `archived=activ
 `category`, `status`; create, edit, delete, bulk), `items/{id}/{publish|unpublish|feature|unfeature|archive|unarchive}`,
 `categories` GET/POST, `categories/{key}` PATCH/DELETE (`?reassign_to=` when in use; built-in categories cannot be
 renamed or deleted), `sources` (add, edit, test, enable/disable), `sources/{id}/images` PUT `{show_images}`,
-`sources/{id}/collect` POST (refresh one source), `collect` POST (refresh all) and `runs` (history with mode, counts,
-attempts, archived total and, for discovery sources, `queued`). Review queue: `items?approval=pending` lists
+`sources/{id}/collect` POST (refresh one source), `collect` POST with an optional body `{mode: refresh|research}`
+(`refresh`, the default: every source whose polling interval has passed; `research`: the full daily run now, feeds and
+discovery, at most once every 10 minutes and 6 times a day, `429` otherwise; `409 COLLECTION_RUNNING` while another run
+holds the lease) and `runs` (history with mode, counts, attempts, archived total and, for discovery sources, `queued`).
+`overview` GET: `counts` (`published`, `pending`, `rejected`, `archived`, `unpublished`, `total`),
+`last_successful_research_at` (the last run that fetched at least one source), `last_run`, `scheduler` (`state`:
+`running`, `late` when the 30-minute run is overdue, or `stopped` when no worker holds the scheduler lock; `leader`;
+`last_daily`; `last_incremental`; `next_daily_at` (06:00 IST); `next_incremental_at`), `sources` (`enabled`,
+`available` reviewed sources, `failing` with each source's consecutive failures, last error and times) and
+`archive_days`. Approve all eligible: `review/eligible` GET lists the waiting articles that may be published together
+(not archived, inside the archive window, from an enabled reviewed source, not from a blocked publisher);
+`review/approve-eligible` POST `{ids}` publishes exactly that list (each approval audit-logged, plus one
+`news.approve_eligible` entry) or answers `409 ELIGIBLE_CHANGED` and changes nothing when the eligible list is no longer
+the one confirmed. Review queue: `items?approval=pending` lists
 discovered articles waiting for review; `items/{id}/approve` publishes one, `items/{id}/reject` rejects it.
 Discovery domain lists: `discovery/domains` GET (administrator-added domains, the reviewed allow and block lists and
 the number of articles waiting), POST `{domain, list: allow|block, note?}` (`201`; allowing a domain publishes its

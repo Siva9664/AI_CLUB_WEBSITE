@@ -84,6 +84,12 @@ def _create_and_migrate() -> list[str]:
 
 
 SEED_ORDER = _create_and_migrate()
+# Restoring a seeded table that is tracked for incremental backups fires its change trigger, which writes to
+# backup_change_log. That log is therefore restored last, after clearing the rows those triggers just wrote, so every
+# test starts from exactly the migrated state.
+CHANGE_LOG = "backup_change_log"
+if CHANGE_LOG in SEED_ORDER:
+    SEED_ORDER = [table for table in SEED_ORDER if table != CHANGE_LOG] + [CHANGE_LOG]
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -99,7 +105,20 @@ def reset_database() -> None:
         if tables:
             conn.execute("TRUNCATE " + ", ".join(f'public."{t}"' for t in tables) + " RESTART IDENTITY CASCADE")
         for table in SEED_ORDER:
+            if table == CHANGE_LOG:
+                conn.execute(f'TRUNCATE public."{CHANGE_LOG}" RESTART IDENTITY')
             conn.execute(f'INSERT INTO public."{table}" SELECT * FROM pytest_snapshot."{table}"')
+        # Restored rows keep their ids; move each restored table's sequence past them.
+        for table in SEED_ORDER:
+            for (column,) in conn.execute(
+                """SELECT a.attname FROM pg_attribute a WHERE a.attrelid = %s::regclass AND a.attnum > 0 AND NOT a.attisdropped
+                     AND pg_get_serial_sequence(%s, a.attname) IS NOT NULL""",
+                (f'public."{table}"', f'public."{table}"'),
+            ).fetchall():
+                conn.execute(
+                    f"""SELECT setval(pg_get_serial_sequence(%s, %s), COALESCE((SELECT max("{column}") FROM public."{table}"), 0) + 1, false)""",
+                    (f'public."{table}"', column),
+                )
 
 
 @pytest.fixture(scope="session", autouse=True)

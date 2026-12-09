@@ -1,4 +1,4 @@
-"""AI news discovery through free search APIs (GDELT DOC 2.0 and the Hacker News Algolia API).
+"""Technology news discovery through free search APIs (GDELT DOC 2.0 and the Hacker News Algolia API).
 
 The search APIs only *discover* links. Each result is reduced to metadata (title, link, publisher domain, date and,
 when the API supplies one, a snippet trimmed to a short factual summary); article pages are never fetched and no
@@ -15,6 +15,10 @@ automatically only when:
 Anything else goes to the "Discovered — needs review" queue (``approval = 'pending'``, not public). Results from a
 blocked domain, without an AI subject in the title, or not on a public HTTPS address are dropped and the reason is
 recorded in the run history.
+
+Each discovery source names its ``subject``: ``ai`` (the default) keeps AI stories only; ``technology`` also keeps
+cybersecurity, cloud, software, data science, robotics and IoT, electronics (PCB, VLSI, semiconductors), AR/VR,
+quantum and computing research stories.
 """
 
 import asyncio
@@ -41,9 +45,29 @@ AI_SUBJECT = re.compile(
     r"(\bai\b|\ba\.i\.|\bartificial intelligence\b|\bmachine learning\b|\bdeep learning\b|\bneural networks?\b|\bllms?\b|"
     r"\blarge language models?\b|\bgenerative\b|\bgenai\b|\bchatbots?\b|\bchatgpt\b|\bgpt-?\d|\bfoundation models?\b|"
     r"\bcomputer vision\b|\brobot(s|ics)?\b|\breinforcement learning\b|\bdiffusion models?\b|\bagentic\b|\bopenai\b|"
-    r"\banthropic\b|\bdeepmind\b|\bhugging ?face\b|\bmultimodal\b|\bspeech recognition\b|\bself-driving\b)",
+    r"\banthropic\b|\bdeepmind\b|\bhugging ?face\b|\bmultimodal\b|\bspeech recognition\b|\bself-driving\b|"
+    r"\b(image|video|language|reasoning|frontier|ai) models?\b|\bsuperintelligen(ce|t)\b)",
     re.IGNORECASE,
 )
+TECH_SUBJECT = re.compile(
+    r"(\bcyber ?security\b|\bcyber ?attacks?\b|\bvulnerabilit(y|ies)\b|\bzero-day\b|\bransomware\b|\bmalware\b|\bphishing\b|"
+    r"\bdata breach(es)?\b|\bcve-\d|\bencryption\b|\bcryptograph(y|ic)\b|\bpasskeys?\b|"
+    r"\bcloud\b|\bkubernetes\b|\bserverless\b|\bdevops\b|\bdata ?centers?\b|\baws\b|\bazure\b|"
+    r"\bsoftware\b|\bopen[- ]source\b|\bprogramming\b|\bprogrammers?\b|\bdevelopers?\b|\bcompilers?\b|\bapis?\b|"
+    r"\bpython\b|\brust\b|\bjavascript\b|\btypescript\b|\blinux\b|\bgithub\b|\bdatabases?\b|\bpostgres(ql)?\b|"
+    r"\bdata science\b|\bdata scientists?\b|\banalytics\b|\bbig data\b|\bdatasets?\b|"
+    r"\biot\b|\binternet of things\b|\bembedded\b|\bmicrocontrollers?\b|\braspberry pi\b|\barduino\b|\bsensors?\b|\bdrones?\b|"
+    r"\bpcbs?\b|\bprinted circuit boards?\b|\bvlsi\b|\bsemiconductors?\b|\bchips?\b|\bchipmakers?\b|\bfpgas?\b|\basics?\b|"
+    r"\brisc-v\b|\bgpus?\b|\bcpus?\b|\bprocessors?\b|\btransistors?\b|\bfoundr(y|ies)\b|\btsmc\b|\blithography\b|"
+    r"\baugmented reality\b|\bvirtual reality\b|\bmixed reality\b|\bar/vr\b|\bxr\b|\bheadsets?\b|"
+    r"\bquantum\b|\bsupercomputers?\b|\bcomputing\b|\bcomputer scien(ce|tists?)\b|\b5g\b|\b6g\b|\bsatellites?\b|"
+    r"\bhack(ers?|ing|ed)\b|\bbreach(es)?\b|\bexploit(s|ed)?\b|\bflaws?\b|\bbugs?\b|\bzero[- ]days?\b|\bspyware\b|\bbotnets?\b|"
+    r"\bwindows\b|\bmicrosoft\b|\bnvidia\b|\bintel\b|\bamd\b|\bqualcomm\b|\bspacex\b|\brockets?\b|\bspacecraft\b|\borbit(al)?\b|"
+    r"\bengineers?\b|\bengineering\b|\brobotaxis?\b|\bhumanoids?\b|\bjava\b|\bjdk\b|\bbrowsers?\b|\bchrome\b|\bfirefox\b|"
+    r"\bkernel\b|\b3d print(ing|ers?|ed)?\b|\bcnc\b|\belectronics\b|\bbatter(y|ies)\b)",
+    re.IGNORECASE,
+)
+SUBJECTS = {"ai": (AI_SUBJECT,), "technology": (AI_SUBJECT, TECH_SUBJECT)}
 STOPWORDS = frozenset(
     "a an and are as at be by for from has have how in into is it its new of on or over says that the their this to up "
     "use uses using was were what when why will with after before about more than".split()
@@ -82,7 +106,7 @@ def request_url(source: dict, now: datetime) -> str:
     if provider == "hn-algolia":
         since = int((now - timedelta(hours=LOOKBACK_HOURS)).timestamp())
         query = {
-            "query": " ".join(source["terms"]),
+            "query": " ".join(source.get("terms") or []),
             "tags": "story",
             "numericFilters": f"created_at_i>{since},points>={int(source.get('minPoints', 20))}",
             "hitsPerPage": str(source.get("maxResults", 50)),
@@ -155,6 +179,11 @@ def about_ai(title: str) -> bool:
     return bool(AI_SUBJECT.search(title or ""))
 
 
+def on_subject(title: str, subject: str = "ai") -> bool:
+    """The headline is about the source's subject (``ai`` or the wider ``technology``)."""
+    return any(pattern.search(title or "") for pattern in SUBJECTS.get(subject, SUBJECTS["ai"]))
+
+
 def words(title: str) -> frozenset[str]:
     return frozenset(word for word in re.findall(r"[a-z0-9]+", (title or "").lower()) if word not in STOPWORDS and len(word) > 1)
 
@@ -168,7 +197,7 @@ def same_story(first: str, second: str) -> bool:
     return shared >= 3 and shared / len(a | b) >= SAME_STORY
 
 
-def screen(entry: dict, *, blocked) -> str | None:
+def screen(entry: dict, *, blocked, subject: str = "ai") -> str | None:
     """Why a result is dropped before verification, or None to keep it."""
     url = safe_news_url(entry.get("url"))
     if not url:
@@ -176,8 +205,8 @@ def screen(entry: dict, *, blocked) -> str | None:
     domain = entry.get("publisher") or publisher_of(url)
     if listed(domain, BLOCKLIST) or listed(domain, blocked):
         return "Publisher domain is blocked."
-    if not about_ai(entry.get("title") or ""):
-        return "Not about AI."
+    if not on_subject(entry.get("title") or "", subject):
+        return "Not about AI." if subject == "ai" else "Not about technology."
     return None
 
 

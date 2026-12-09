@@ -19,6 +19,7 @@ function setup(routes = {}) {
     [`${NEWS}/runs`]: { items: [], total: 0, page: 1, page_size: 20 },
     [`${NEWS}/items`]: (call) => jsonResponse(call.url.includes('approval=pending') ? { items: [WAITING], total: 1, page: 1, page_size: 20 } : { items: [], total: 0, page: 1, page_size: 20 }),
     [`${NEWS}/discovery/domains`]: DOMAINS,
+    [`${NEWS}/overview`]: { counts: { published: 0, pending: 1, rejected: 0, archived: 0 }, scheduler: { state: 'running' }, sources: { enabled: 1, available: 19, failing: [] } },
     ...routes,
   });
   renderWithProviders(<NewsAdminPage />, { path: '/admin/news', auth });
@@ -31,6 +32,42 @@ async function openQueue() {
 }
 
 describe('news review queue', () => {
+  it('approves all eligible articles only after confirming the exact list', async () => {
+    const { calls } = setup({
+      [`${NEWS}/review/eligible`]: { items: [{ id: 'd1', title: WAITING.title, publisher: 'hype-wire.example.org' }], total: 1 },
+      [`POST ${NEWS}/review/approve-eligible`]: { approved: 1, ids: ['d1'] },
+    });
+    await openQueue();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve all eligible' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Publish 1 waiting article?')).toBeInTheDocument();
+    expect(dialog.getByRole('list', { name: 'Articles to publish' })).toHaveTextContent('hype-wire.example.org');
+    expect(calls.some((call) => call.path.endsWith('/approve-eligible'))).toBe(false);
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish all' }));
+    await waitFor(() => expect(calls.find((call) => call.path === `${NEWS}/review/approve-eligible`)?.body).toEqual({ ids: ['d1'] }));
+    expect(await screen.findByText('1 article published')).toBeInTheDocument();
+  });
+
+  it('keeps the dialog open with the reason when the list changed meanwhile', async () => {
+    setup({
+      [`${NEWS}/review/eligible`]: { items: [{ id: 'd1', title: WAITING.title, publisher: 'hype-wire.example.org' }], total: 1 },
+      [`POST ${NEWS}/review/approve-eligible`]: () => jsonResponse({ error: 'The articles waiting for review changed. Review the list again before approving.', code: 'ELIGIBLE_CHANGED' }, 409),
+    });
+    await openQueue();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve all eligible' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Publish all' }));
+    expect(await dialog.findByText(/changed\. Review the list again/)).toBeInTheDocument();
+  });
+
+  it('says so when nothing waiting is eligible', async () => {
+    setup({ [`${NEWS}/review/eligible`]: { items: [], total: 0 } });
+    await openQueue();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve all eligible' }));
+    expect(await screen.findByText('Nothing to approve')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('shows what is waiting, where it came from and who confirmed it', async () => {
     setup();
     const queue = await openQueue();

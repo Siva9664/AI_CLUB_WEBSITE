@@ -5,7 +5,7 @@ import { expectNoHorizontalOverflow, expectTheme, THEMES, useTheme } from './hel
 const PAGES = [
   { path: '/', heading: /SIET AI Club/i },
   { path: '/gallery', heading: 'Club gallery' },
-  { path: '/news', heading: 'AI news' },
+  { path: '/news', heading: 'Technology news' },
   { path: '/contact', heading: 'Get in touch' },
   { path: '/login', heading: 'Login' },
 ];

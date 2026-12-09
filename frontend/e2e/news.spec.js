@@ -45,7 +45,7 @@ for (const layout of LAYOUTS) {
       const errors = watch(page);
       await page.goto('/news');
       await expectTheme(page, theme);
-      await expect(page.getByRole('heading', { level: 1, name: 'AI news' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Technology news' })).toBeVisible();
       await expect(page.getByText('Updated every 30 minutes, with a full refresh daily at 6:00 AM IST.')).toBeVisible();
       const featured = page.locator('section', { has: page.getByRole('heading', { name: 'Featured', exact: true }) });
       await expect(featured.getByRole('heading', { name: T.star })).toBeVisible();
@@ -159,13 +159,13 @@ test('administrators manage categories, archive and sources', async ({ page }) =
   await expect(allow).toHaveText('Allow images');
   await page.screenshot({ path: `${SHOTS}/admin-sources.png` });
 
-  // Refresh now with every source disabled (nothing is fetched), then the history shows the run. The endpoint allows
+  // Refresh all sources with every source disabled (nothing is fetched), then the history shows the run. The endpoint allows
   // two refreshes a minute per administrator; when this account refreshed recently (another browser project or a
   // repeated run), the 429 must be shown as a lasting error, and the refresh must succeed after Retry-After.
   const refreshNow = async () => {
     const [response] = await Promise.all([
       page.waitForResponse((reply) => reply.url().endsWith('/admin/content/news/collect') && reply.request().method() === 'POST'),
-      page.getByRole('button', { name: 'Refresh now' }).click(),
+      page.getByRole('button', { name: 'Refresh all sources' }).click(),
     ]);
     return response;
   };
@@ -184,7 +184,11 @@ test('administrators manage categories, archive and sources', async ({ page }) =
   await expect(page.getByText('Refresh finished')).toBeVisible();
   await page.getByRole('group', { name: 'News sections' }).getByRole('button', { name: 'Refresh history' }).click();
   // Another browser project may have refreshed too (shared test database): one entry is enough.
-  await expect(page.getByText(/Refresh now by E2E Administrator/).first()).toBeVisible();
+  await expect(page.getByText(/Refresh all sources by E2E Administrator/).first()).toBeVisible();
+  // The overview shows the counts and the scheduler state (no worker runs in this stack, so it is stopped).
+  const overview = page.getByRole('region', { name: 'News overview' });
+  await expect(overview.getByText('Published', { exact: true })).toBeVisible();
+  await expect(overview.getByText('Scheduler stopped')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/admin-history.png` });
   expect(errors, 'no console or page errors').toEqual([]);
 });

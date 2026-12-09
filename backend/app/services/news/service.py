@@ -16,7 +16,7 @@ honoured; after three failed runs in a row the source waits exponentially longer
 attempt. Published articles older than ``NEWS_ARCHIVE_DAYS`` (90) are archived, never deleted.
 
 Discovery sources (search APIs, ``discovery``) run only in the daily, manual and single-source modes. Their results are
-screened (public HTTPS link, not a blocked domain, an AI subject), de-duplicated like feed items and verified: an
+screened (public HTTPS link, not a blocked domain, the source's subject: AI or technology), de-duplicated like feed items and verified: an
 allowlisted publisher, or a story confirmed by two independent allowlisted publishers, is published; anything else is
 stored unpublished with ``approval = 'pending'`` for the review queue.
 """
@@ -33,6 +33,7 @@ from difflib import SequenceMatcher
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import audit
 from app.core.config import settings
 from app.core.database import as_json, execute, one, rows, scalar
 from app.services.news import catalog, discovery, feeds, images
@@ -377,6 +378,7 @@ async def collect(
         started = time.monotonic()
         deadline = started + time_budget
         pending_images: list[tuple[str, str, dict]] = []
+        decided: dict[str, list[str]] = {"inserted": [], "queued": []}
         for item in enabled:
             source_id = item["id"]
             if time.monotonic() > deadline:
@@ -415,8 +417,11 @@ async def collect(
                     witnesses = [(entry["publisher"], entry["title"]) for entry in entries] + await recent_witnesses(db)
                 for entry in entries:
                     try:
-                        if discovering and (dropped := discovery.screen(entry, blocked=blocked)):
+                        if discovering and (dropped := discovery.screen(entry, blocked=blocked, subject=source.get("subject", "ai"))):
                             raise ValueError(dropped)
+                        if not discovering and source.get("subject") and not discovery.on_subject(entry.get("title") or "", source["subject"]):
+                            # General publishers also cover other subjects; only their technology stories are kept.
+                            raise ValueError("Not about technology.")
                         article = normalize_article(entry, source, clock(), rules=rules, archive_days=settings.news_archive_days)
                     except ValueError as error:
                         result["rejected"] += 1
@@ -429,6 +434,8 @@ async def collect(
                     state = await store_article(db, article, source, titles)
                     if state in ("inserted", "duplicate", "queued"):
                         result[state] += 1
+                    if state in decided:
+                        decided[state].append(article["id"])
                     if state == "inserted" and article.get("image_url") and item["show_images"]:
                         pending_images.append((article["id"], article["image_url"], result))
                 if reasons:
@@ -464,6 +471,8 @@ async def collect(
                WHERE id = :id""",
             {"id": run_id, "status": status, "results": as_json(results), "archived": archived},
         )
+        if decided["inserted"] or decided["queued"]:
+            await audit_decisions(db, run_id, mode, trigger, actor_id, results, decided)
         await db.commit()
         return {"id": run_id, "status": status, "mode": mode, "results": results, "archived": archived}
     except Exception:
@@ -480,6 +489,36 @@ async def collect(
     finally:
         await execute(db, "DELETE FROM news_ingestion_leases WHERE id = 'collection' AND owner = :owner", {"owner": run_id})
         await db.commit()
+
+
+AUDITED_IDS = 200
+
+
+async def audit_decisions(
+    db: AsyncSession, run_id: str, mode: str, trigger: str, actor_id: str | None, results: list[dict], decided: dict[str, list[str]]
+) -> None:
+    """One activity-log entry per run for the automatic decisions: which articles were published, which were held for
+    review, and how many were rejected or recognised as duplicates. The actor is the system (or the administrator who
+    started the run); the run history keeps the per-source detail and the rejection reasons."""
+    rejected = sum(int(item.get("rejected", 0)) for item in results)
+    duplicates = sum(int(item.get("duplicate", 0)) for item in results)
+    await audit(
+        db,
+        actor_id,
+        "news.automatic_decisions",
+        "news_run",
+        run_id,
+        {
+            "mode": mode,
+            "trigger": trigger,
+            "published": len(decided["inserted"]),
+            "held_for_review": len(decided["queued"]),
+            "rejected": rejected,
+            "duplicates": duplicates,
+            "published_ids": decided["inserted"][:AUDITED_IDS],
+            "held_ids": decided["queued"][:AUDITED_IDS],
+        },
+    )
 
 
 async def test_feed(url: str, *, fetcher: Fetcher | None = None) -> dict:

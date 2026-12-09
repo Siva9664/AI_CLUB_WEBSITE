@@ -12,7 +12,7 @@ from app.core.audit import audit
 from app.core.database import get_session, scalar
 from app.services.content.common import not_found
 from app.services.content.crud import list_revisions
-from app.services.news import admin, category_admin, discovery_admin, feeds, queries, service
+from app.services.news import admin, category_admin, discovery_admin, feeds, overview, queries, service
 
 router = APIRouter()
 PREFIX = "/admin/content/news"
@@ -36,6 +36,19 @@ class DiscoveryDomain(BaseModel):
     domain: str = Field(min_length=3, max_length=253)
     list: Literal["allow", "block"]
     note: str | None = Field(default=None, max_length=200)
+
+
+class CollectRequest(BaseModel):
+    # refresh: every source whose own polling interval has passed (and administrator-added feeds at once);
+    # research: the full daily run now, every feed plus the discovery searches.
+    mode: Literal["refresh", "research"] = "refresh"
+
+
+class ApproveEligible(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=overview.MAX_ELIGIBLE)
+
+
+RESEARCH_BUDGET_SECONDS = 75  # inside Nginx's 120-second proxy read timeout, images included
 
 
 class NewsBulk(BaseModel):
@@ -172,15 +185,43 @@ async def runs(
     return await admin.runs(db, page, page_size)
 
 
+@router.get("/overview")
+async def news_overview(response: Response, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+    response.headers.update(NO_STORE)
+    return await overview.overview(db)
+
+
+@router.get("/review/eligible")
+async def review_eligible(response: Response, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+    response.headers.update(NO_STORE)
+    items = await overview.eligible(db)
+    return {"items": items, "total": len(items)}
+
+
+@router.post("/review/approve-eligible")
+async def approve_eligible(body: ApproveEligible, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+    await ratelimit.enforce(db, ratelimit.bucket_key("news-approve-eligible", user["id"]), 5, 300, "Too many bulk approvals. Try again shortly.")
+    result = await overview.approve_eligible(db, user, body.ids)
+    await db.commit()
+    return result
+
+
 @router.post("/collect")
-async def collect(user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+async def collect(body: CollectRequest | None = Body(default=None), user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+    research = bool(body and body.mode == "research")
     await ratelimit.enforce(db, ratelimit.bucket_key("news-collect", user["id"]), 2, 60, "Collection was triggered recently. Try again in a minute.")
     await ratelimit.enforce(db, ratelimit.bucket_key("news-collect-hour"), 10, 3600, "Too many manual collections this hour.")
-    result = await service.collect(db, trigger="admin", mode="manual", actor_id=user["id"])
+    if research:
+        # A full research run polls every publisher at once, so it is limited more tightly than a refresh.
+        await ratelimit.enforce(db, ratelimit.bucket_key("news-research"), 1, 600, "News research ran in the last 10 minutes. Try again later.")
+        await ratelimit.enforce(db, ratelimit.bucket_key("news-research-day"), 6, 86400, "News research already ran 6 times today.")
+        result = await service.collect(db, trigger="admin", mode="daily", actor_id=user["id"], time_budget=RESEARCH_BUDGET_SECONDS, image_budget=15)
+    else:
+        result = await service.collect(db, trigger="admin", mode="manual", actor_id=user["id"])
     if result["status"] == "skipped" and result.get("reason"):
         await db.commit()
         raise HTTPException(status_code=409, detail=result["reason"], headers={"X-Error-Code": "COLLECTION_RUNNING"})
-    await audit(db, user["id"], "news.collection", "news_run", result["id"], {"status": result["status"]})
+    await audit(db, user["id"], "news.collection", "news_run", result["id"], {"status": result["status"], "mode": result.get("mode")})
     await db.commit()
     return result
 

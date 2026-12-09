@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Archive, ArchiveRestore, Eye, EyeOff, History, Image as ImageIcon, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Eye, EyeOff, History, Image as ImageIcon, Pencil, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
 import { v1 } from '../../../lib/apiV1';
 import { useResource } from '../../../lib/useResource';
 import { formatDateTime } from '../../../site/format';
@@ -8,6 +8,7 @@ import PortalHeading from '../../PortalHeading';
 import PortalShell from '../../PortalShell';
 import { ConfirmDialog } from '../account-shared';
 import { errorText, query } from '../api';
+import NewsOverview from './NewsOverview';
 import NewsReviewQueue from './NewsReviewQueue';
 import { RevisionsDialog, StatusPill } from './shared';
 
@@ -15,7 +16,7 @@ const NEWS = '/admin/content/news';
 const PAGE_SIZE = 20;
 const tabs = (waiting) => [{ value: 'articles', label: 'Articles' }, { value: 'review', label: waiting ? `Needs review (${waiting})` : 'Needs review' }, { value: 'sources', label: 'Sources' }, { value: 'categories', label: 'Categories' }, { value: 'history', label: 'Refresh history' }];
 const RUN_TONE = { success: 'success', partial: 'warning', failed: 'danger', skipped: 'neutral', running: 'info' };
-const RUN_MODE = { daily: 'Daily 06:00 run and AI news discovery', incremental: 'Every-30-minute run', manual: 'Refresh now', source: 'One source refreshed' };
+const RUN_MODE = { daily: 'Full research (feeds and news discovery)', incremental: 'Every-30-minute run', manual: 'Refresh all sources', source: 'One source refreshed' };
 const splitList = (text) => String(text || '').split(',').map((part) => part.trim()).filter(Boolean);
 const FEED_URL = /^https?:\/\/[^\s/]+\.[^\s/]+\S*$/i;
 
@@ -380,7 +381,7 @@ function Categories({ items, reload }) {
 }
 
 function RunHistory({ runs, total, page, onPage }) {
-  if (!runs.length) return <Card className="p-4 text-sm text-muted">No refreshes yet. Collection runs every 30 minutes and in full every day at 06:00 India time, or on demand with Refresh now.</Card>;
+  if (!runs.length) return <Card className="p-4 text-sm text-muted">No refreshes yet. Collection runs every 30 minutes and in full every day at 06:00 India time, or on demand with Refresh all sources or Research news now.</Card>;
   return <div className="grid gap-3">
     <ul className="m-0 grid list-none gap-3 p-0">
       {runs.map((run) => <li key={run.id}><Card className="grid gap-2 p-4">
@@ -405,7 +406,9 @@ export default function NewsAdminPage() {
   const toast = useToast();
   const [tab, setTab] = useState('articles');
   const [runPage, setRunPage] = useState(1);
-  const [refreshing, setRefreshing] = useState(false);
+  const [running, setRunning] = useState('');
+  const overview = useResource(`${NEWS}/overview`);
+  const { retry: reloadOverview } = overview;
   const categoriesData = useResource(`${NEWS}/categories`);
   const sources = useResource(`${NEWS}/sources`);
   const runs = useResource(`${NEWS}/runs${query({ page: runPage, page_size: PAGE_SIZE })}`);
@@ -419,25 +422,34 @@ export default function NewsAdminPage() {
   const { retry: reloadDomains } = domains;
   const waiting = domains.data?.pending || 0;
 
-  async function refresh() {
-    setRefreshing(true);
+  function changed() { reloadSources(); reloadRuns(); reloadDomains(); reloadOverview(); }
+
+  // refresh: sources whose polling interval has passed; research: the full daily run now, with news discovery.
+  async function collect(mode) {
+    const research = mode === 'research';
+    setRunning(mode);
     try {
-      const result = await v1.post(`${NEWS}/collect`);
+      const result = await v1.post(`${NEWS}/collect`, { mode });
       const inserted = (result.results || []).reduce((sum, item) => sum + (item.inserted || 0), 0);
       const failed = (result.results || []).filter((item) => item.status === 'failed').length;
       const queued = (result.results || []).reduce((sum, item) => sum + (item.queued || 0), 0);
-      toast({ title: failed ? 'Refresh finished with errors' : 'Refresh finished', description: `${inserted} new article${inserted === 1 ? '' : 's'}${queued ? `, ${queued} for review` : ''}${failed ? `, ${failed} source${failed === 1 ? '' : 's'} failed` : ''}.`, tone: failed ? 'warning' : 'success' });
-    } catch (cause) { toast({ title: 'Refresh not started', description: errorText(cause), tone: 'error' }); } finally { setRefreshing(false); reloadSources(); reloadRuns(); reloadDomains(); }
+      const label = research ? 'Research' : 'Refresh';
+      toast({ title: failed ? `${label} finished with errors` : `${label} finished`, description: `${inserted} new article${inserted === 1 ? '' : 's'}${queued ? `, ${queued} for review` : ''}${failed ? `, ${failed} source${failed === 1 ? '' : 's'} failed` : ''}.`, tone: failed ? 'warning' : 'success' });
+    } catch (cause) { toast({ title: research ? 'Research not started' : 'Refresh not started', description: errorText(cause), tone: 'error' }); } finally { setRunning(''); changed(); }
   }
 
   return <PortalShell section="News">
-    <PortalHeading eyebrow="Content" title="News" description="Articles are collected every 30 minutes (each source keeps its own minimum interval) and in full every day at 06:00 India time, then published automatically. Every morning a search also finds AI news worldwide: articles from allowlisted publishers, or confirmed by two of them, are published; the rest wait in Needs review. Articles are archived after 90 days, never deleted automatically. You can edit, unpublish, archive or delete any article."
-      actions={<Button variant="primary" icon={RefreshCw} loading={refreshing} onClick={refresh}>Refresh now</Button>} />
+    <PortalHeading eyebrow="Content" title="News" description="Technology news (AI, cybersecurity, cloud, software, data science, robotics and IoT, semiconductors and VLSI, AR and VR) is collected from reviewed sources every 30 minutes (each source keeps its own minimum interval) and in full every day at 06:00 India time, then published automatically. Each morning a search also finds news worldwide: articles from allowlisted publishers, or confirmed by two of them, are published; the rest wait in Needs review. Articles are archived after 90 days, never deleted automatically. You can edit, unpublish, archive or delete any article."
+      actions={<>
+        <Button icon={RefreshCw} loading={running === 'refresh'} disabled={Boolean(running)} onClick={() => collect('refresh')}>Refresh all sources</Button>
+        <Button variant="primary" icon={Search} loading={running === 'research'} disabled={Boolean(running)} onClick={() => collect('research')}>Research news now</Button>
+      </>} />
+    <NewsOverview overview={overview} />
     <div className="mb-4"><Tabs items={tabs(waiting)} value={tab} onChange={setTab} label="News sections" asFilter /></div>
-    {tab === 'articles' && <Articles categories={categories} sources={sourceItems} onChanged={reloadSources} />}
-    {tab === 'review' && <NewsReviewQueue domains={domains} onChanged={reloadDomains} />}
+    {tab === 'articles' && <Articles categories={categories} sources={sourceItems} onChanged={() => { reloadSources(); reloadOverview(); }} />}
+    {tab === 'review' && <NewsReviewQueue domains={domains} onChanged={() => { reloadDomains(); reloadOverview(); }} />}
     {tab === 'sources' && (sources.loading ? <Skeleton className="h-24" /> : sources.error ? <ErrorState title="Sources could not be loaded" error={sources.error} onRetry={reloadSources} />
-      : <Sources sources={sourceItems} categories={categories} reload={reloadSources} onCollected={reloadRuns} />)}
+      : <Sources sources={sourceItems} categories={categories} reload={() => { reloadSources(); reloadOverview(); }} onCollected={() => { reloadRuns(); reloadOverview(); }} />)}
     {tab === 'categories' && (categoriesData.loading ? <Skeleton className="h-24" /> : categoriesData.error ? <ErrorState title="Categories could not be loaded" error={categoriesData.error} onRetry={reloadCategories} />
       : <Categories items={categoryItems} reload={reloadCategories} />)}
     {tab === 'history' && (runs.loading ? <Skeleton className="h-24" /> : runs.error ? <ErrorState title="History could not be loaded" error={runs.error} onRetry={reloadRuns} />

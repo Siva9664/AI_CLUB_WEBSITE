@@ -219,17 +219,20 @@ def normalize_article(
         category = "Events and Opportunities"
     elif content_type == "hackathon":
         category = "Hackathons"
-    elif source.get("categoryPolicy") == "fixed":
-        category = source["category"]
     else:
-        ruled = keyword_category(" ".join([title, *entry.get("categories", []), str(entry.get("description") or "")[:2000]]), rules or [])
-        category = ruled or (detected if detected in NEWS_CATEGORIES else source["category"])
+        category = source["category"]  # fixed, or replaced by the keyword rules below
     mode = source.get("summaryMode")
-    if mode not in ("research-metadata", "metadata", "feed", "discovery"):
+    if mode not in ("research-metadata", "metadata", "feed", "discovery", "headline"):
         raise ValueError("No reviewed summary adapter for source.")
+    # Headline sources (third-party publishers) lend their title, link, date and feed categories only: the publisher's
+    # description is never stored, shown or used.
+    description = "" if mode == "headline" else str(entry.get("description") or "")
+    if content_type not in ("event", "hackathon") and source.get("categoryPolicy") != "fixed":
+        ruled = keyword_category(" ".join([title, *entry.get("categories", []), description[:2000]]), rules or [])
+        category = ruled or (detected if detected in NEWS_CATEGORIES else source["category"])
     day = published.date().isoformat()
     name = plain_text(source.get("name"), 100)
-    excerpt = feeds.extractive_summary(entry.get("description"))
+    excerpt = feeds.extractive_summary(description) if description else ""
     if excerpt:
         summary = excerpt
     elif mode == "research-metadata":
@@ -252,6 +255,8 @@ def normalize_article(
     elif discovered:
         publisher = plain_text(entry.get("publisher") or host, 100)
         summary = f"Reported by {publisher} on {day}. Read the full article on the publisher's site."
+    elif mode == "headline":
+        summary = f"Reported by {name} on {day}. Read the full article on the publisher's site."
     else:
         summary = f"Update published by {name} on {day}. Read the original publisher's announcement for the full details."
     article = {
@@ -265,7 +270,7 @@ def normalize_article(
         "content_type": content_type,
         "opportunity": {},
         "tags": auto_tags(title, excerpt, entry.get("categories", [])),
-        "image_url": None if discovered else feed_image(entry.get("image")),
+        "image_url": None if discovered or mode == "headline" else feed_image(entry.get("image")),
     }
     if discovered:
         article["publisher"] = (entry.get("publisher") or host or "").lower()

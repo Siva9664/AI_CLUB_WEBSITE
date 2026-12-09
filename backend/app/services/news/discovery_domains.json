@@ -1,5 +1,5 @@
 {
-  "reviewedAt": "2026-12-08",
+  "reviewedAt": "2026-12-09",
   "policy": "allow: publishers with editorial standards and corrections policies, peer-reviewed or preprint research hosts, and primary sources (the organisation announcing its own work). block: user-generated, social, video, link-shortener and paste hosts, which cannot verify a story. Administrators can add allowlisted domains from the review queue; this file is the reviewed base list.",
   "allow": [
     "reuters.com",
@@ -62,7 +62,23 @@
     "mistral.ai",
     "apple.com",
     "amazon.science",
-    "ibm.com"
+    "ibm.com",
+    "bleepingcomputer.com",
+    "darkreading.com",
+    "securityweek.com",
+    "therecord.media",
+    "krebsonsecurity.com",
+    "theregister.com",
+    "infoq.com",
+    "thenewstack.io",
+    "kdnuggets.com",
+    "therobotreport.com",
+    "hackster.io",
+    "eetimes.com",
+    "semiengineering.com",
+    "tomshardware.com",
+    "roadtovr.com",
+    "uploadvr.com"
   ],
   "block": [
     "news.ycombinator.com",

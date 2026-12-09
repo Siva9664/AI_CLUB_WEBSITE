@@ -27,13 +27,59 @@ const RUNS = { items: [{ id: 'r1', trigger_type: 'scheduler', mode: 'incremental
   { source_id: 'nasa-technology', status: 'success', fetched: 10, inserted: 4, duplicate: 6, rejected: 0 },
 ] }], total: 1, page: 1, page_size: 20 };
 
+const OVERVIEW = {
+  counts: { published: 12, pending: 3, rejected: 1, archived: 40, unpublished: 2, total: 58 },
+  last_successful_research_at: '2026-12-09T00:30:00Z',
+  last_run: { id: 'r1', mode: 'incremental', trigger_type: 'scheduler', status: 'partial', started_at: '2026-12-09T03:00:00Z', finished_at: '2026-12-09T03:00:05Z' },
+  scheduler: { state: 'running', leader: true, last_daily: null, last_incremental: null, next_daily_at: '2026-12-10T00:30:00Z', next_incremental_at: '2026-12-09T03:30:00Z' },
+  sources: { enabled: 2, available: 19, failing: [{ id: 'custom-1', name: 'Synthetic Wire', consecutive_failures: 2, last_error: 'Source HTTP 500.', last_failure_at: '2026-12-09T03:00:00Z', last_success_at: null }] },
+  archive_days: 90,
+};
+
 function setup(routes = {}) {
-  const handle = mockFetch({ ...ROUTES, [`${NEWS}/items`]: { items: [ARTICLE, DRAFT], total: 2, page: 1, page_size: 20 }, [`${NEWS}/sources`]: SOURCES, [`${NEWS}/runs`]: RUNS, ...routes });
+  const handle = mockFetch({ ...ROUTES, [`${NEWS}/overview`]: OVERVIEW, [`${NEWS}/items`]: { items: [ARTICLE, DRAFT], total: 2, page: 1, page_size: 20 }, [`${NEWS}/sources`]: SOURCES, [`${NEWS}/runs`]: RUNS, ...routes });
   renderWithProviders(<NewsAdminPage />, { path: '/admin/news', auth });
   return handle;
 }
 
 describe('news administration', () => {
+  it('shows counts, research times, scheduler health and failing sources', async () => {
+    setup();
+    const overview = await screen.findByRole('region', { name: 'News overview' });
+    const view = within(overview);
+    expect(await view.findByText('Published')).toBeInTheDocument();
+    expect(view.getByText('12')).toBeInTheDocument();
+    expect(view.getByText('Waiting for review').nextSibling).toHaveTextContent('3');
+    expect(view.getByText('Rejected').nextSibling).toHaveTextContent('1');
+    expect(view.getByText('Archived').nextSibling).toHaveTextContent('40');
+    expect(view.getByText('Scheduler running')).toBeInTheDocument();
+    expect(view.getByText('Last successful research').nextSibling).not.toHaveTextContent('Never');
+    expect(view.getByText('Sources enabled').nextSibling).toHaveTextContent('2 of 19 reviewed');
+    expect(view.getByText('1 source is failing')).toBeInTheDocument();
+    expect(view.getByText(/Source HTTP 500\. \(2 in a row/)).toBeInTheDocument();
+  });
+
+  it('warns when no worker runs the scheduler', async () => {
+    setup({ [`${NEWS}/overview`]: { ...OVERVIEW, scheduler: { ...OVERVIEW.scheduler, state: 'stopped', leader: false, next_incremental_at: null }, sources: { enabled: 0, available: 19, failing: [] } } });
+    const view = within(await screen.findByRole('region', { name: 'News overview' }));
+    expect(await view.findByText('Scheduler stopped')).toBeInTheDocument();
+    expect(view.getByText(/Start the ai-club-worker service/)).toBeInTheDocument();
+    expect(view.getByText(/No source is enabled yet/)).toBeInTheDocument();
+  });
+
+  it('refreshes all sources or researches now, with the mode in the request', async () => {
+    const result = { id: 'r9', status: 'success', mode: 'daily', archived: 0, results: [{ source_id: 'hn-tech-discovery', status: 'success', fetched: 5, inserted: 2, queued: 1, duplicate: 0, rejected: 2 }] };
+    const { calls } = setup({ [`POST ${NEWS}/collect`]: result });
+    fireEvent.click(await screen.findByRole('button', { name: 'Research news now' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.path === `${NEWS}/collect` && call.body?.mode === 'research')).toBe(true));
+    expect(await screen.findByText('Research finished')).toBeInTheDocument();
+    expect(screen.getByText('2 new articles, 1 for review.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh all sources' }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST' && call.body?.mode === 'refresh')).toBe(true));
+    // the overview is reloaded after each run
+    await waitFor(() => expect(calls.filter((call) => call.method === 'GET' && call.path === `${NEWS}/overview`).length).toBeGreaterThanOrEqual(3));
+  });
+
   it('lists articles with filters and talks only to /api/v1', async () => {
     const { calls } = setup();
     expect((await screen.findAllByText('Robots learn to stack')).length).toBeGreaterThan(0);
@@ -84,10 +130,10 @@ describe('news administration', () => {
       return attempt === 1 ? new Response(JSON.stringify({ id: 'r2', status: 'success', results: [{ source_id: 'nasa-technology', status: 'success', inserted: 3 }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
         : new Response(JSON.stringify({ error: 'Another collection is running.', code: 'COLLECTION_RUNNING' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
     } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh all sources' }));
     expect(await screen.findByText('Refresh finished')).toBeInTheDocument();
     expect(screen.getByText('3 new articles.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh all sources' }));
     expect(await screen.findByText('Refresh not started')).toBeInTheDocument();
     expect(screen.getByText('Another collection is running.')).toBeInTheDocument();
     expect(calls.filter((call) => call.method === 'POST' && call.path === `${NEWS}/collect`)).toHaveLength(2);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ExternalLink, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Check, CheckCheck, ExternalLink, ShieldCheck, Trash2, X } from 'lucide-react';
 import { v1 } from '../../../lib/apiV1';
 import { useResource } from '../../../lib/useResource';
 import { formatDateTime } from '../../../site/format';
@@ -13,11 +13,13 @@ const PAGE_SIZE = 20;
 /**
  * "Discovered — needs review": articles that the GDELT and Hacker News searches found on publishers that are not on
  * the allowlist and that were not confirmed by two allowlisted publishers. Nothing here is public until approved.
+ * "Approve all eligible" publishes, after confirmation, exactly the eligible articles the administrator was shown.
  */
 export default function NewsReviewQueue({ domains, onChanged }) {
   const toast = useToast();
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState(null);
+  const [checking, setChecking] = useState(false);
   const list = useResource(`${NEWS}/items${query({ approval: 'pending', page, page_size: PAGE_SIZE })}`);
   const { retry } = list;
   const items = list.data?.items || [];
@@ -31,9 +33,21 @@ export default function NewsReviewQueue({ domains, onChanged }) {
     changed();
   }
 
+  async function reviewEligible() {
+    setChecking(true);
+    try {
+      const eligible = await v1.get(`${NEWS}/review/eligible`);
+      if (!eligible.total) toast({ title: 'Nothing to approve', description: 'No waiting article is eligible: each is archived, too old, from a disabled source or a blocked publisher.', tone: 'info' });
+      else setPending({ kind: 'eligible', eligible });
+    } catch (cause) { toast({ title: 'Eligible articles could not be loaded', description: errorText(cause), tone: 'error' }); } finally { setChecking(false); }
+  }
+
   async function confirm() {
     const { kind, item, domain } = pending;
-    if (kind === 'allow') {
+    if (kind === 'eligible') {
+      const result = await v1.post(`${NEWS}/review/approve-eligible`, { ids: pending.eligible.items.map((entry) => entry.id) });
+      toast({ title: `${result.approved} article${result.approved === 1 ? '' : 's'} published`, tone: 'success' });
+    } else if (kind === 'allow') {
       const result = await v1.post(`${NEWS}/discovery/domains`, { domain: item.publisher, list: 'allow' });
       toast({ title: `${result.domain} added to the allowlist`, description: `${result.published} waiting article${result.published === 1 ? '' : 's'} published.`, tone: 'success' });
     } else if (kind === 'block') {
@@ -49,7 +63,10 @@ export default function NewsReviewQueue({ domains, onChanged }) {
   }
 
   return <div className="grid gap-4">
-    <p className="m-0 max-w-3xl text-sm text-muted">The daily search finds AI news worldwide. An article is published automatically only when its publisher is on the reviewed allowlist, or when two allowlisted publishers report the same story. Everything else waits here and is not public until you approve it.</p>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <p className="m-0 max-w-3xl text-sm text-muted">The daily search finds technology news worldwide. An article is published automatically only when its publisher is on the reviewed allowlist, or when two allowlisted publishers report the same story. Everything else waits here and is not public until you approve it.</p>
+      {items.length > 0 && <Button icon={CheckCheck} loading={checking} onClick={reviewEligible}>Approve all eligible</Button>}
+    </div>
     {list.loading ? <Skeleton className="h-24" /> : list.error ? <ErrorState title="The review queue could not be loaded" error={list.error} onRetry={retry} />
       : !items.length ? <EmptyState icon={ShieldCheck} title="Nothing waiting for review">Discovered articles from publishers that are not on the allowlist appear here after the daily 06:00 run.</EmptyState>
         : <ul className="m-0 grid list-none gap-3 p-0" aria-label="Articles waiting for review">
@@ -84,6 +101,12 @@ export default function NewsReviewQueue({ domains, onChanged }) {
       </ul>
     </section>}
 
+    {pending?.kind === 'eligible' && <ConfirmDialog title={`Publish ${pending.eligible.total} waiting article${pending.eligible.total === 1 ? '' : 's'}?`} confirmLabel="Publish all" danger={false} onClose={() => setPending(null)} onConfirm={confirm}>
+      <p className="m-0">These articles become public on the News page and in the student portal. Articles that are archived, older than the archive window, from a disabled source or from a blocked publisher are left waiting.</p>
+      <ul className="m-0 grid max-h-56 list-disc gap-1 overflow-y-auto pl-5" aria-label="Articles to publish">
+        {pending.eligible.items.map((entry) => <li key={entry.id} className="[overflow-wrap:anywhere]">{entry.title} <span className="text-subtle">({entry.publisher})</span></li>)}
+      </ul>
+    </ConfirmDialog>}
     {pending?.kind === 'allow' && <ConfirmDialog title="Add this publisher to the allowlist?" confirmLabel="Add to allowlist" danger={false} onClose={() => setPending(null)} onConfirm={confirm}>
       <p className="m-0">Articles from <strong>{pending.item.publisher}</strong> that are waiting for review are published now, and its future articles are published automatically. Only allowlist publishers with editorial standards and a corrections policy.</p>
     </ConfirmDialog>}

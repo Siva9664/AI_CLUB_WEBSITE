@@ -124,10 +124,10 @@ export default function NewsPage({ portal = false }) {
   const setCategory = (value) => update({ category: value });
   const setTag = (value) => update({ tag: value });
 
-  const description = 'Curated artificial intelligence and technology news from external publishers, with a link to every original article.';
+  const description = 'AI and technology news (cybersecurity, cloud, software, data science, robotics and IoT, semiconductors and VLSI, AR and VR) from reviewed publishers, with a link to every original article.';
   return <>
-    {portal ? <PortalHeading eyebrow="News" title="AI news" description={`${description} ${SCHEDULE_TEXT}`} />
-      : <PageHeader eyebrow="News" title="AI news" description={description}>
+    {portal ? <PortalHeading eyebrow="News" title="Technology news" description={`${description} ${SCHEDULE_TEXT}`} />
+      : <PageHeader eyebrow="News" title="Technology news" description={description}>
       <p className="mb-0 mt-4 inline-flex items-center gap-2 text-sm text-subtle"><Clock3 size={15} aria-hidden="true" />{SCHEDULE_TEXT} Articles belong to their original publishers.</p>
     </PageHeader>}
     <div className={portal ? 'grid min-w-0 gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]' : 'site-container grid gap-10 py-10 lg:grid-cols-[minmax(0,1fr)_20rem]'}>

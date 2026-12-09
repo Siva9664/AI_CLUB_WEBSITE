@@ -351,12 +351,12 @@ async def test_category_management_and_keyword_categorisation(client, editor, of
     source = await add_source(client)
     FEEDS[source["url"]] = rss(
         item("Synthetic satellite constellation reaches orbit", "http://wire.example.org/s1"),
-        item("Synthetic compiler release improves builds", "http://wire.example.org/s2"),
+        item("Synthetic quarterly roundup from the wire", "http://wire.example.org/s2"),
     )
     await collect("incremental")
     public = {entry["title"]: entry for entry in (await client.get(PUBLIC)).json()["items"]}
     assert public["Synthetic satellite constellation reaches orbit"]["category"] == "space-tech"
-    assert public["Synthetic compiler release improves builds"]["category_label"] == "Technology News"
+    assert public["Synthetic quarterly roundup from the wire"]["category_label"] == "Technology News"  # no rule matches: the source's category
     filtered = (await client.get(f"{PUBLIC}?category=space-tech")).json()
     assert filtered["total"] == 1
     assert "space-tech" in {entry["key"] for entry in (await client.get(f"{PUBLIC}/categories")).json()["items"]}
