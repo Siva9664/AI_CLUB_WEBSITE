@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { apiSession, expectNoHorizontalOverflow, expectTheme, signIn, credentials, THEMES, useTheme } from './helpers';
+import { apiSession, expectNoHorizontalOverflow, expectTheme, settleAnimations, signIn, credentials, THEMES, useTheme } from './helpers';
 
 // News: public page (featured, latest, trending, topics, tag filter, preview, archive), the student portal page and
 // the administrator controls (categories, archive, sources, history). All articles are synthetic and created through
@@ -94,6 +94,7 @@ for (const theme of THEMES) {
     await useTheme(page, theme);
     await page.goto('/news');
     await expect(page.getByRole('heading', { name: 'Featured', exact: true })).toBeVisible();
+    await settleAnimations(page);
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
   });

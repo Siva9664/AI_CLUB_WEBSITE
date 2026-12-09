@@ -26,6 +26,15 @@ export async function signIn(page, { identifier, password }) {
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
+/** Waits for the page's finite, time-based animations (such as the 0.32 s route fade-in) to finish, so that an
+ *  accessibility scan measures the settled page rather than half-transparent text. Infinite animations (shimmer,
+ *  aurora) and scroll-driven ones never finish and are ignored. */
+export async function settleAnimations(page) {
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((animation) => animation.timeline instanceof DocumentTimeline && animation.effect?.getComputedTiming().iterations !== Infinity)
+    .map((animation) => animation.finished.catch(() => null))));
+}
+
 /** No horizontal scrolling at the current viewport. */
 export async function expectNoHorizontalOverflow(page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
