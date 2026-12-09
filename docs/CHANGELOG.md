@@ -4,8 +4,8 @@
 
 Technology news coverage (2026-12-09; migration `0015_news_topics`):
 
-- Eight reputable publisher feeds (Ars Technica, IEEE Spectrum, MIT Technology Review, BleepingComputer, Dark
-  Reading, InfoQ, The Robot Report, Hackster.io), the NIST semiconductors feed and a Hacker News technology search
+- Ten reputable publisher feeds (Ars Technica, IEEE Spectrum, MIT Technology Review, BleepingComputer, Dark
+  Reading, InfoQ, The Robot Report, Hackster.io, MIXED, UploadVR), the NIST semiconductors feed and a Hacker News technology search
   join the catalogue, all disabled until an administrator enables them. Publisher feeds use the new headline mode:
   title, link, date and attribution only; the publisher's description and images are never stored. Headlines from
   general publishers without a technology subject are rejected.

@@ -163,10 +163,13 @@ technology, and the live run showed the filter rejecting their on-topic headline
 | `infoq` | `https://feed.infoq.com/` | Software Development | 200; 15 items |
 | `the-robot-report` | `https://www.therobotreport.com/feed/` | Robotics and IoT | 200; 15 items |
 | `hackster-news` | `https://www.hackster.io/news.atom` | Robotics and IoT | 200; 25 items |
+| `mixed-news` | `https://mixed-news.com/en/feed/` | AR and VR | 200 through the collector; 20 items, all from the last 14 days |
+| `uploadvr` | `https://www.uploadvr.com/rss/` | AR and VR | 200 through the collector; 64 items; about 902 KiB, close to the 1 MiB cap (a larger feed is recorded as a failure, never truncated) |
 | `nist-semiconductors` | `https://www.nist.gov/news-events/semiconductors/rss.xml` | Semiconductors and VLSI | 200; 40 items; same NIST review as above (public information, metadata summaries) |
 
 Considered and **not added**: EE Times, KDnuggets and Road to VR (their feeds answer curl but return **403 to this
-project's collector**, which identifies itself as `SIETAIClubNews/1.0`; the refusal is respected, not worked around),
+project's collector**; AR and VR is covered by MIXED and UploadVR instead, and Next Reality also refuses the collector,
+XR Today redirects and VRScout's feed is gone, which identifies itself as `SIETAIClubNews/1.0`; the refusal is respected, not worked around),
 CISA advisories (the feed answers 403 to automated clients), the NIST cybersecurity and
 AI topic feeds (empty), The Register and GitHub's blog (their feed addresses redirect, which the fetcher does not
 follow), SemiEngineering (no answer within 15 s), UploadVR (about 0.9 MiB, too close to the 1 MiB cap), and the AWS
@@ -181,7 +184,8 @@ is why the headline feeds above, not discovery, are the main source of automatic
 
 **Allowlist additions** (`discovery_domains.json`, reviewed 2026-12-09): bleepingcomputer.com, darkreading.com,
 securityweek.com, therecord.media, krebsonsecurity.com, theregister.com, infoq.com, thenewstack.io, kdnuggets.com,
-therobotreport.com, hackster.io, eetimes.com, semiengineering.com, tomshardware.com, roadtovr.com and uploadvr.com:
+therobotreport.com, hackster.io, eetimes.com, semiengineering.com, tomshardware.com, roadtovr.com, uploadvr.com and
+mixed-news.com:
 established trade publications with named editors and corrections practices. Every headline source's publisher is
 on the allowlist, so the same story found through discovery is verified too.
 

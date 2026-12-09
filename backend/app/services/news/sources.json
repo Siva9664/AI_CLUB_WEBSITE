@@ -320,6 +320,48 @@
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
   },
   {
+    "id": "mixed-news",
+    "name": "MIXED",
+    "url": "https://mixed-news.com/en/feed/",
+    "access": "rss",
+    "verified": true,
+    "verifiedAt": "2026-12-09",
+    "termsUrl": "https://mixed-news.com/en/",
+    "license": "Headline metadata only (title, link, date, feed categories); the article and its description belong to the publisher",
+    "attribution": "Reported by MIXED. The full article belongs to the publisher.",
+    "articleHosts": [
+      "mixed-news.com"
+    ],
+    "category": "AR and VR",
+    "contentType": "article",
+    "intervalHours": 6,
+    "requestGapMs": 1500,
+    "summaryMode": "headline",
+    "homepage": "https://mixed-news.com/en/",
+    "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
+  },
+  {
+    "id": "uploadvr",
+    "name": "UploadVR",
+    "url": "https://www.uploadvr.com/rss/",
+    "access": "rss",
+    "verified": true,
+    "verifiedAt": "2026-12-09",
+    "termsUrl": "https://www.uploadvr.com",
+    "license": "Headline metadata only (title, link, date, feed categories); the article and its description belong to the publisher",
+    "attribution": "Reported by UploadVR. The full article belongs to the publisher.",
+    "articleHosts": [
+      "www.uploadvr.com"
+    ],
+    "category": "AR and VR",
+    "contentType": "article",
+    "intervalHours": 6,
+    "requestGapMs": 1500,
+    "summaryMode": "headline",
+    "homepage": "https://www.uploadvr.com",
+    "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
+  },
+  {
     "id": "gdelt-ai-discovery",
     "name": "GDELT worldwide news search",
     "url": "https://api.gdeltproject.org/api/v2/doc/doc",

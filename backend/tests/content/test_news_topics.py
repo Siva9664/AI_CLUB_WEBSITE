@@ -52,7 +52,7 @@ def hn(*hits: tuple[str, str]) -> str:
 def test_headline_sources_are_reviewed_https_feeds_limited_to_their_publisher():
     assert len(HEADLINE_SOURCES) >= 8
     labels = {entry["category"] for entry in HEADLINE_SOURCES}
-    assert {"Technology News", "Cybersecurity", "Software Development", "Robotics and IoT"} <= labels
+    assert {"Technology News", "Cybersecurity", "Software Development", "Robotics and IoT", "AR and VR"} <= labels
     for entry in HEADLINE_SOURCES:
         assert entry["verified"] and entry["url"].startswith("https://") and entry["articleHosts"], entry["id"]
         assert entry["intervalHours"] >= 6 and entry["attribution"].startswith("Reported by ")
