@@ -7,6 +7,7 @@ bodies are never stored, and article pages are never fetched. RSS 2.0, RSS 1.0 (
 (https://jsonfeed.org, the format of many publisher APIs) are understood.
 """
 
+import html
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -186,7 +187,9 @@ def normalize_article(
     would be archived at once.
     """
     now = clock or datetime.now(UTC)
-    title = plain_text(entry.get("title"), 220)
+    # Some publishers escape titles twice (&amp;amp; in the XML), which leaves a literal "&amp;" once parsed:
+    # decode like the description does, before markup is stripped. React escapes the result when rendering.
+    title = plain_text(html.unescape(html.unescape(str(entry.get("title") or ""))), 220)
     if title and (len(title) < MIN_TITLE_LENGTH or PROMOTIONAL.search(title)):
         raise ValueError("Promotional or too-short title.")
     raw_url = str(entry.get("url") or "")

@@ -102,6 +102,16 @@ def test_a_headline_never_stores_the_publishers_description_or_image():
         normalize_article({**entry, "url": "https://evil.example.org/copy"}, BLEEPING, NOW)
 
 
+def test_a_title_escaped_twice_by_the_publisher_is_decoded():
+    entry = {
+        "title": "Insurers see a divide: AI defence &amp;amp; the &#039;have nots&#039; &lt;b&gt;now&lt;/b&gt;",
+        "url": "https://www.bleepingcomputer.com/news/security/insurers-divide/",
+        "published_at": (NOW - timedelta(hours=1)).isoformat(),
+    }
+    article = normalize_article(entry, BLEEPING, NOW)
+    assert article["title"] == "Insurers see a divide: AI defence & the 'have nots' now"
+
+
 # --- collection --------------------------------------------------------------------------------------------------
 
 

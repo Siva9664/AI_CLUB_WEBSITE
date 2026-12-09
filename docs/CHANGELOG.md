@@ -9,6 +9,8 @@ Technology news coverage (2026-12-09; migration `0015_news_topics`):
   join the catalogue, all disabled until an administrator enables them. Publisher feeds use the new headline mode:
   title, link, date and attribution only; the publisher's description and images are never stored. Headlines from
   general publishers without a technology subject are rejected.
+- Titles are decoded the way descriptions already were, so a publisher that escapes a title twice no longer
+  shows a literal "&amp;" on the news pages.
 - New categories with keyword rules: Cybersecurity, Cloud and DevOps, Software Development, Data Science, Robotics
   and IoT, Semiconductors and VLSI, AR and VR; AI News gets its keywords. Existing categories and keywords are kept.
 - `/admin/news`: an overview (published, waiting, rejected and archived counts; last successful research; next runs;
