@@ -56,7 +56,7 @@ function friendlyMessage(status, data) {
  * Perform a request against /api/v1. `path` is relative to the v1 base
  * ("/public/site") or an absolute "/api/..." path.
  */
-export async function apiV1(path, { method = 'GET', body, headers, signal, retryCsrf = true } = {}) {
+export async function apiV1(path, { method = 'GET', body, headers, signal, cache, retryCsrf = true } = {}) {
   const verb = method.toUpperCase();
   const url = path.startsWith('/api/') ? path : `${API_BASE}${path}`;
   const finalHeaders = { Accept: 'application/json', ...headers };
@@ -71,6 +71,7 @@ export async function apiV1(path, { method = 'GET', body, headers, signal, retry
       headers: finalHeaders,
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
       signal,
+      ...(cache ? { cache } : {}),
     });
   } catch (cause) {
     if (cause?.name === 'AbortError') throw cause;

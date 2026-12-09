@@ -34,6 +34,9 @@ retired Express route to its replacement is in [API_PARITY_MATRIX.md](API_PARITY
 | GET | `/public/gallery/albums/{slug}` | `{album: Album, items: GalleryItem[]}` |
 | GET | `/public/gallery/items?kind=&media=photo\|video&album=&year=&q=&page=` | list of `GalleryItem` |
 | GET | `/public/news?category=&q=&source=&tag=&archived=&type=&page=` | list of `NewsItem` (`archived=true`: the archive; `type=research` research items, `type=listing` events and hackathons) |
+| GET | `/public/news/feed?limit=&before=&category=&q=&tag=&type=` | `{items: NewsItem[], next_cursor}`: current stories newest first (publisher time, else site publication time; id breaks ties); the first item of the first page is the lead (see `NEWSROOM.md`) |
+| GET | `/public/news/feed/head?category=&q=&tag=&type=` | `{id, published_at}` of the newest story (for "New stories available") |
+| GET | `/public/news/illustrations/{hash}.{webp\|png\|jpg}` | a stored AI-generated illustration, served while a visible article uses it |
 | GET | `/public/news/trending` | `{items: NewsItem[]}` (max 6; by recency, source credibility and relevance; at most 2 per publisher or category and 1 event listing) |
 | GET | `/public/news/featured` | `{items: NewsItem[]}` (featured, or the best-ranked story that is not an event listing) |
 | GET | `/public/news/categories` | `{items: [{key, label, count}]}` |
@@ -75,7 +78,9 @@ Album = {id, slug, title, description, kind: "event"|"achievement"|"general", ev
 GalleryItem = {id, album_slug: string|null, title, caption: string|null, alt_text: string, media_type: "photo"|"video"|"external_video",
   url: string, thumbnail_url: string|null, external_url: string|null, event_date: string|null, credit: string|null}
 NewsItem = {id, title, summary, category, category_label, source_name, source_url, original_url, published_at, attribution: string, trending_score: number,
-  tags: string[], image: string|null, coverage: number, featured: boolean, archived: boolean}
+  tags: string[], image: string|null, coverage: number, featured: boolean, archived: boolean,
+  media: {kind: "publisher"|"illustration"|"cover", src, alt, credit, credit_url, category?, label?},
+  rights: "club"|"summary"|"headline", body: string (club articles only), figure: Figure|null (club articles only; see NEWSROOM.md)}
 ```
 Sections, lists and stats with no published content are returned empty; the frontend shows an
 empty state or hides the section. Nothing is invented.
@@ -84,7 +89,7 @@ empty state or hides the section. Nothing is invented.
 `/me/profile` GET/PATCH (protected identity fields are read-only), `/me/avatar` GET/PUT,
 `/me/preferences` PATCH, `/me/notifications` GET, `/me/notifications/{id}/read` POST,
 `/me/notifications/read-all` POST, `/student/dashboard` GET, `/student/achievements` GET,
-`/student/gallery` GET, `/student/news` GET (also `type=research|listing`), `/student/news/reports` GET, `/student/news/reports/latest` GET,
+`/student/gallery` GET, `/student/news` GET (also `type=research|listing`), `/student/news/feed` and `/student/news/feed/head` GET, `/student/news/reports` GET, `/student/news/reports/latest` GET,
 `/student/news/reports/{slug}` GET (the public report endpoints for signed-in students; never cached), `/community/...` (feed, posts, comments, votes, reports).
 
 ## Assessments (assessment track)

@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { apiSession, expectNoHorizontalOverflow, expectTheme, settleAnimations, signIn, credentials, THEMES, useTheme } from './helpers';
 
-// News: public page (featured, latest, trending, topics, tag filter, preview, archive), the student portal page and
+// News: public page (lead story, older stories, editors' picks, topics, tag filter, archive), the student portal page and
 // the administrator controls (categories, archive, sources, history). All articles are synthetic and created through
 // the API in the disposable e2e database; no news source is enabled, so nothing is fetched from the Internet.
 const RUN = Date.now().toString(36);
@@ -47,33 +47,21 @@ for (const layout of LAYOUTS) {
       await expectTheme(page, theme);
       await expect(page.getByRole('heading', { level: 1, name: 'Technology news' })).toBeVisible();
       await expect(page.getByText('Updated every 30 minutes, with a full refresh daily at 6:00 AM IST.')).toBeVisible();
-      const featured = page.locator('section', { has: page.getByRole('heading', { name: 'Featured', exact: true }) });
-      await expect(featured.getByRole('heading', { name: T.star })).toBeVisible();
-      const latest = page.locator('section', { has: page.getByRole('heading', { name: 'Latest articles' }) });
-      await expect(latest.getByRole('heading', { name: T.plain })).toBeVisible();
-      await expect(latest.getByRole('heading', { name: T.star })).toHaveCount(0);
+      // The newest story leads; older ones follow (the full newsroom is covered by newsroom.spec.js).
+      const lead = page.getByRole('article', { name: 'Lead story' });
+      await expect(lead.getByRole('heading', { name: T.plain })).toBeVisible();
+      const list = page.getByRole('list', { name: 'More stories, newest first' });
+      await expect(list.getByRole('heading', { name: T.star })).toBeVisible();
+      await expect(list.getByRole('heading', { name: T.plain })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: T.old })).toHaveCount(0);
+      await expect(page.getByRole('region', { name: "Editors' picks" }).getByRole('link', { name: T.star })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Topics' })).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await page.screenshot({ path: `${SHOTS}/news-${layout.name}-${theme}.png`, fullPage: true });
 
-      // Preview: opens, shows the publisher note and the original link, closes with Escape and returns focus.
-      const preview = featured.getByRole('button', { name: new RegExp(`^Preview.*${T.star}$`) });
-      await preview.click();
-      const dialog = page.getByRole('dialog');
-      await expect(dialog.getByRole('heading', { name: T.star })).toBeVisible();
-      await expect(dialog.getByRole('link', { name: /Read the full article at SIET AI Club/ })).toHaveAttribute('href', `https://example.org/e2e-star-${RUN}`);
-      await expect(dialog.getByText(/is only available on their website/)).toBeVisible();
-      if (layout.name === 'desktop') await page.screenshot({ path: `${SHOTS}/news-preview-${theme}.png` });
-      await page.keyboard.press('Escape');
-      await expect(dialog).toHaveCount(0);
-      await expect(preview).toBeFocused();
-
-      // Tag filter from a card, then clear it.
-      // Scoped to this run's article: another browser project may have left one with the same tag.
-      await latest.locator('article', { has: page.getByRole('heading', { name: T.plain }) }).getByRole('button', { name: 'Show articles tagged Open Source' }).click();
+      // Tag filter from the topics, then clear it.
+      await page.getByRole('region', { name: 'Topics' }).getByRole('button', { name: /^#Open Source/ }).click();
       await expect(page).toHaveURL(/tag=Open\+Source/);
-      await expect(page.getByRole('heading', { name: 'Featured', exact: true })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: T.plain })).toBeVisible();
       await expect(page.getByRole('heading', { name: T.star })).toHaveCount(0);
       await page.getByRole('button', { name: 'Remove the tag filter Open Source' }).click();
@@ -93,7 +81,7 @@ for (const theme of THEMES) {
   test(`public news page passes axe (WCAG 2.1 AA) in the ${theme} theme`, async ({ page }) => {
     await useTheme(page, theme);
     await page.goto('/news');
-    await expect(page.getByRole('heading', { name: 'Featured', exact: true })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Lead story' })).toBeVisible();
     await settleAnimations(page);
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);

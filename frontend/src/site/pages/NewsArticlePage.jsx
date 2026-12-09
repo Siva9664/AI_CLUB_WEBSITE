@@ -8,6 +8,7 @@ import { Badge, Breadcrumbs, Button, ErrorState, Skeleton } from '../../ui';
 import { OutboundLink } from '../ExternalLink';
 import { formatDateTime } from '../format';
 import ArticleHero from '../news/ArticleHero';
+import DataFigure from '../news/DataFigure';
 import { StoryRow } from '../news/NewsFeed';
 import { reportPath } from '../news/report-format';
 import { MediaCredit } from '../news/StoryMedia';
@@ -51,8 +52,9 @@ function ArticleText({ data }) {
  * article in full, else the publisher's permitted summary, attributed), with the link to the original. Related stories
  * and the club's reports that cite it follow. Syndicated articles are not offered to search engines as the club's own.
  *
- * Interactive 3D figures are reserved for sources that supply verified structured data; no collected source does
- * today, so every article uses its picture and typography.
+ * An interactive 3D figure appears only on the club's own articles whose editor entered a verified two-way data table
+ * with its source (`figure`); its 3D code loads on demand, and it always comes with a static view, the full table and
+ * the source. Collected articles carry no structured data, so they use their picture and typography.
  */
 export default function NewsArticlePage({ portal = false }) {
   const { id = '' } = useParams();
@@ -100,10 +102,11 @@ export default function NewsArticlePage({ portal = false }) {
     </figure>
     <div className="news-reading grid max-w-3xl gap-5 rounded-2xl border border-[var(--line)] p-5 md:p-8">
       <ArticleText data={data} />
+      {data.figure && <DataFigure figure={data.figure} />}
       {data.tags?.length > 0 && <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0" aria-label="Tags">
         {data.tags.map((tag) => <li key={tag}><Link to={`${newsPath}?tag=${encodeURIComponent(tag)}`} className="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs font-medium text-muted hover:text-link">#{tag}</Link></li>)}
       </ul>}
-      {original && data.rights !== 'club' && <div><OutboundLink href={data.original_url} className="ui-btn ui-btn--primary">Read the full article at {data.source_name}</OutboundLink></div>}
+      {original && data.rights !== 'club' && <div><OutboundLink href={data.original_url} className="ui-btn ui-btn--primary max-w-full whitespace-normal py-2.5 text-left leading-snug">Read the full article at {data.source_name}</OutboundLink></div>}
       {data.rights !== 'club' && <p className="m-0 rounded-lg bg-surface-2 p-3 text-xs text-muted">{data.attribution || `Source: ${data.source_name}`}. This page shows only what the publisher's own feed permits; the article belongs to {data.source_name} and is available on their website.</p>}
       {others.length > 0 && <section aria-label="Also reported by">
         <h2 className="m-0 mb-2 text-lg">Also reported by</h2>

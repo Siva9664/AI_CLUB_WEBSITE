@@ -77,7 +77,7 @@ test('the news page links to the reports and to article pages', async ({ page })
   await page.goto('/news');
   const strip = page.getByRole('region', { name: 'Technology reports' });
   await expect(strip.getByRole('link', { name: 'All reports and archive' })).toHaveAttribute('href', '/news/reports');
-  await page.getByRole('link', { name: new RegExp(`^Details\\s*:\\s*${T.second}$`) }).first().click();
+  await page.getByRole('region', { name: 'Latest stories' }).getByRole('link', { name: T.second, exact: true }).first().click();
   await expect(page.getByRole('heading', { level: 1, name: T.second })).toBeVisible();
 });
 

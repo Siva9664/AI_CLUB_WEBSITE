@@ -2,6 +2,18 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Newsroom (2026-12-09; migration `0017_news_illustrations`; see `NEWSROOM.md`):
+
+- `/news` and `/student/news` share one image-led feed: the newest published story as a wide lead, older stories
+  newest first (publisher time, then site publication time; the id breaks ties), loaded on scroll or with Load more.
+  New stories are offered with a floating button instead of moving the page, and Back restores the position.
+- Every story has a picture: the publisher's image where its source permits it (credited and linked), else a stored
+  AI-generated illustration (labelled, generated once in the background within a daily limit), else a designed
+  category cover. A resumable backfill is available after a cost sample.
+- Article pages show the credited picture with subtle depth, the text the rights allow and the original link. Club
+  articles may carry a verified data figure: interactive 3D bars loaded on demand, with a static view, the full
+  table, units and the source.
+
 Technology reports (2026-12-09; migration `0016_news_reports`; see `NEWS_REPORTS.md`):
 
 - Daily, weekly and monthly reports of the previous completed period (India time), plus category and research reports

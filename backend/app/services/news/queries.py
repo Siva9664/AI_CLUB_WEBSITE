@@ -10,6 +10,7 @@ from app.core.database import Executor, from_json, rows, scalar
 from app.services.content.common import envelope, iso, like, page_params
 from app.services.news import catalog, ranking
 from app.services.news.categories import KEY_TO_LABEL, category_key
+from app.services.news.figures import public_figure
 
 JOINED = (
     "FROM content_entries c LEFT JOIN news_details n ON n.content_id = c.id LEFT JOIN news_sources s ON s.id = n.source_id"
@@ -151,6 +152,8 @@ def public_item(row: dict) -> dict:
         # else only the headline and the link.
         "rights": "club" if not row.get("source_id") else ("summary" if permitted_summary(row) else "headline"),
         "body": (row.get("body") or "") if not row.get("source_id") else "",
+        # A verified data figure, entered by a club editor with its source, on the club's own articles only.
+        "figure": public_figure((from_json(row.get("payload"), {}) or {}).get("figure")) if not row.get("source_id") else None,
         "coverage": int(row.get("coverage") or 1),
         "featured": _featured(row),
         "archived": bool(row.get("is_archived")),

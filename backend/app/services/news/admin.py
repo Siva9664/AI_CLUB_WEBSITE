@@ -12,6 +12,7 @@ from app.services.content.crud import get_revision, record_revision, validate_mo
 from app.services.content.schemas import Strict
 from app.services.news import catalog, category_admin, feeds, images, queries
 from app.services.news.categories import safe_news_url, title_key
+from app.services.news.figures import FigureIn
 from app.services.news.tags import MAX_TAG_LENGTH, normalise_tags
 
 MAX_ARTICLE_TAGS = 8
@@ -37,6 +38,8 @@ class NewsIn(Strict):
     auto_archive: bool = True
     archived: bool = False
     tags: list[str] = Field(default_factory=list, max_length=20)
+    # A verified two-way data table drawn as an interactive 3D figure (club articles only; see figures.py).
+    figure: FigureIn | None = None
 
     _category = field_validator("category")(_category_text)
 
@@ -66,7 +69,7 @@ class NewsIn(Strict):
 
 
 EDITABLE = tuple(NewsIn.model_fields)
-AGGREGATED_FIXED = {"body", "source_url"}
+AGGREGATED_FIXED = {"body", "source_url", "figure"}
 
 
 def _values(item: dict) -> dict:
@@ -83,6 +86,7 @@ def _values(item: dict) -> dict:
         "auto_archive": item["auto_archive"],
         "archived": item["archived"],
         "tags": item.get("tags") or [],
+        "figure": item.get("figure"),
     }
 
 
@@ -103,7 +107,11 @@ def _content_type(category: str) -> str:
 
 
 async def _write(db: Executor, entry_id: str, data: NewsIn, actor_id: str, *, aggregated: bool, existing: dict | None) -> None:
-    payload = {"category": data.category, "featured": data.featured}
+    payload = {
+        "category": data.category,
+        "featured": data.featured,
+        "figure": None if aggregated or data.figure is None else data.figure.model_dump(),
+    }
     await execute(
         db,
         """UPDATE content_entries SET title = :title, excerpt = :summary, body = :body,

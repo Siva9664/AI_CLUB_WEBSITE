@@ -43,6 +43,7 @@ function ArticleForm({ item, categories, onClose, onSaved }) {
   const [form, setForm] = useState({
     title: item?.title || '', summary: item?.summary || '', body: item?.body || '', category: item?.category || 'ai-news', source_url: item?.original_url || '',
     featured: Boolean(item?.featured), trending: Boolean(item?.trending), tags: (item?.tags || []).join(', '),
+    figure: item?.figure ? JSON.stringify(item.figure, null, 2) : '',
   });
   const options = categories.some((option) => option.value === form.category) || !item ? categories
     : [...categories, { value: item.category, label: `${item.category_label} (switched off)` }];
@@ -60,7 +61,10 @@ function ArticleForm({ item, categories, onClose, onSaved }) {
     const tags = splitList(form.tags);
     if (tags.some((tag) => tag.length > 40)) { setErrors({ tags: 'Each tag has at most 40 characters.' }); return; }
     const body = { title: form.title.trim(), summary: form.summary.trim(), category: form.category, featured: form.featured, trending: form.trending, tags };
-    if (manual) { body.body = form.body; body.source_url = form.source_url.trim() || null; }
+    if (manual) {
+      body.body = form.body; body.source_url = form.source_url.trim() || null;
+      try { body.figure = form.figure.trim() ? JSON.parse(form.figure) : null; } catch { setErrors({ figure: 'The figure is not valid JSON.' }); return; }
+    }
     setSaving(true); setFormError('');
     try {
       if (creating) await v1.post(`${NEWS}/items`, body); else await v1.patch(`${NEWS}/items/${encodeURIComponent(item.id)}`, body);
@@ -76,6 +80,8 @@ function ArticleForm({ item, categories, onClose, onSaved }) {
       {manual && <Textarea label="Text" rows={5} maxLength={10000} value={form.body} onChange={set('body')} />}
       <Select label="Category" value={form.category} options={options} onChange={set('category')} />
       <Input label="Tags" maxLength={400} value={form.tags} error={errors.tags} onChange={set('tags')} hint="Separate tags with commas, for example: Robotics, Research. At most 8." />
+      {manual && <Textarea label="Verified data figure (optional, JSON)" rows={6} maxLength={8000} value={form.figure} error={errors.figure} onChange={set('figure')}
+        hint={'Shown as an interactive 3D bar chart with its table. Enter only numbers copied from a published source: {"title", "description", "source": {"name", "url"}, "x": {"label", "categories"}, "z": {"label", "categories"}, "value": {"label", "unit"}, "values": [[one row per z category]]}. Needs 2+ categories on both axes.'} />}
       {manual && <Input label="Original link" type="url" maxLength={2000} value={form.source_url} error={errors.source_url} onChange={set('source_url')} hint="Must start with https://" />}
       <div className="grid gap-3 sm:grid-cols-2">
         <Toggle label="Featured" checked={form.featured} onChange={(value) => setForm((current) => ({ ...current, featured: value }))} />

@@ -31,7 +31,7 @@ export function StoryMedia({ media, variant = 'thumb', eager = false, className 
   const showsImage = (kind === 'publisher' || kind === 'illustration') && media.src;
   return <div className={`news-media ${ratio} ${className}`}>
     {showsImage
-      ? <img src={media.src} alt={media.alt || ''} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchpriority={eager ? 'high' : undefined}
+      ? <img src={media.src} alt={media.alt || ''} loading={eager ? 'eager' : 'lazy'} decoding="async" fetchPriority={eager ? 'high' : undefined}
         width={variant === 'thumb' ? 480 : 1536} height={variant === 'hero' ? 864 : variant === 'thumb' ? 320 : 1024} sizes={sizes} />
       : <CategoryCover category={media?.category} label={media?.label} iconSize={variant === 'thumb' ? 28 : 64} />}
     {kind === 'illustration' && variant !== 'thumb' && <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-[var(--scrim)] px-2.5 py-1 text-[0.7rem] font-semibold text-white">

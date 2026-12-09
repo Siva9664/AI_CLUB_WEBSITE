@@ -42,6 +42,16 @@ function writeSnapshot(key, value) {
   try { window.sessionStorage.setItem(SNAPSHOT + key, JSON.stringify(value)); } catch { /* storage full or disabled: no restoration */ }
 }
 
+/** The first story whose top edge is on screen (or that covers the top of the screen), and its offset from the top. */
+function topStory() {
+  const nodes = document.querySelectorAll('[data-story-id]');
+  for (const node of nodes) {
+    const box = node.getBoundingClientRect();
+    if (box.bottom > 0) return { id: node.getAttribute('data-story-id'), offset: Math.round(box.top) };
+  }
+  return null;
+}
+
 function Byline({ item }) {
   return <p className="m-0 text-xs text-subtle">
     <span className="font-semibold text-muted">{item.source_name}</span>
@@ -62,9 +72,10 @@ function Tags({ item, onTag }) {
 export function LeadStory({ item, portal, headingRef }) {
   const href = articlePath(item.id, portal);
   return <article className="news-lead ui-glass grid overflow-hidden md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" aria-label="Lead story">
-    <Link to={href} tabIndex={-1} aria-hidden="true" className="block">
+    <div className="relative">
       <StoryMedia media={item.media} variant="lead" eager sizes="(min-width: 768px) 60vw, 100vw" />
-    </Link>
+      <Link to={href} tabIndex={-1} aria-hidden="true" className="absolute inset-0" />
+    </div>
     <div className="grid content-center gap-3 p-5 md:p-7">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="violet">Latest</Badge>
@@ -84,9 +95,10 @@ export function LeadStory({ item, portal, headingRef }) {
 export function StoryRow({ item, portal, onTag }) {
   const href = articlePath(item.id, portal);
   return <article className="news-row grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-5">
-    <Link to={href} tabIndex={-1} aria-hidden="true" className="block overflow-hidden rounded-lg">
+    <div className="relative overflow-hidden rounded-lg">
       <StoryMedia media={item.media} variant="thumb" sizes="(min-width: 640px) 12rem, 6.5rem" />
-    </Link>
+      <Link to={href} tabIndex={-1} aria-hidden="true" className="absolute inset-0" />
+    </div>
     <div className="grid min-w-0 content-start gap-1.5">
       {item.category_label && <span className="text-xs font-semibold uppercase tracking-wide text-violet-ink">{item.category_label}</span>}
       <h3 className="m-0 text-base leading-snug md:text-lg"><Link to={href} className="news-headline-link">{item.title}</Link></h3>
@@ -123,11 +135,12 @@ export default function NewsFeed({ portal = false, filters, onTag }) {
   if (shownKey !== key) {
     setShownKey(key);
     const saved = navigation === 'POP' ? readSnapshot(key) : null;
-    if (saved) setState({ key, items: saved.items, cursor: saved.cursor || null, error: null, restore: { y: saved.y || 0 } });
+    if (saved) setState({ key, items: saved.items, cursor: saved.cursor || null, error: null, restore: { y: saved.y || 0, anchor: saved.anchor || null } });
   }
   const ready = state.key === key;
 
-  const loadFirst = useCallback((signal) => apiV1(feedUrl(key, { limit: FIRST_PAGE }), { signal })
+  // `fresh`: revalidate with the server (the reader asked for the newest stories; a cached first page may predate them).
+  const loadFirst = useCallback((signal, fresh = false) => apiV1(feedUrl(key, { limit: FIRST_PAGE }), { signal, cache: fresh ? 'no-cache' : undefined })
     .then((data) => ({ key, items: Array.isArray(data?.items) ? data.items : [], cursor: data?.next_cursor || null, error: null, restore: null }))
     .catch((error) => { if (error?.name === 'AbortError') throw error; return { key, items: [], cursor: null, error, restore: null }; }), [key]);
 
@@ -138,27 +151,42 @@ export default function NewsFeed({ portal = false, filters, onTag }) {
     return () => controller.abort();
   }, [ready, loadFirst]);
 
-  // Restore the scroll position after the layout's own scroll-to-top on route change has run (a parent effect),
-  // retrying for a few frames while images and fonts settle.
+  // Restore the position after the layout's own scroll-to-top on route change has run (a parent effect). The story
+  // that was at the top of the screen is put back at the same offset, and kept there for about a second and a half
+  // while content above it (the reports strip, fonts, images) settles, unless the reader scrolls first.
   useLayoutEffect(() => {
     if (!state.restore) return undefined;
-    const { y } = state.restore;
+    const { y, anchor } = state.restore;
     let frames = 0;
     let id = 0;
-    const apply = () => {
-      window.scrollTo({ top: y, behavior: 'auto' });
-      frames += 1;
-      if (Math.abs(window.scrollY - y) > 2 && frames < 20) id = window.requestAnimationFrame(apply);
+    let stopped = false;
+    const stop = () => { stopped = true; };
+    const target = () => {
+      const node = anchor ? document.querySelector(`[data-story-id="${CSS.escape(anchor.id)}"]`) : null;
+      return node ? Math.round(node.getBoundingClientRect().top + window.scrollY - anchor.offset) : y;
     };
+    const apply = () => {
+      if (stopped) return;
+      const top = target();
+      if (Math.abs(window.scrollY - top) > 1) window.scrollTo({ top, behavior: 'auto' });
+      frames += 1;
+      if (frames < 90) id = window.requestAnimationFrame(apply);
+    };
+    const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
+    events.forEach((name) => window.addEventListener(name, stop, { passive: true, once: true }));
     id = window.requestAnimationFrame(apply);
-    return () => window.cancelAnimationFrame(id);
+    return () => { window.cancelAnimationFrame(id); events.forEach((name) => window.removeEventListener(name, stop)); };
   }, [state.restore]);
 
   // Keep the snapshot current: stories loaded, the cursor, and where the reader is.
   useEffect(() => {
     if (!ready || state.error || !state.items.length) return undefined;
     let frame = 0;
-    const save = () => { frame = 0; writeSnapshot(key, { items: state.items, cursor: state.cursor, y: Math.round(window.scrollY), at: Date.now() }); };
+    const path = window.location.pathname;
+    // Saved only while this feed is on screen: while the next page loads, the feed may stay mounted but hidden, and the
+    // layout's scroll to the top must not overwrite the reader's position.
+    const showing = () => window.location.pathname === path && Boolean(top.current?.getClientRects().length);
+    const save = () => { frame = 0; if (!showing()) return; writeSnapshot(key, { items: state.items, cursor: state.cursor, y: Math.round(window.scrollY), anchor: topStory(), at: Date.now() }); };
     const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(save); };
     if (!state.restore) save();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -208,7 +236,7 @@ export default function NewsFeed({ portal = false, filters, onTag }) {
       if (document.hidden) return;
       controller?.abort();
       controller = new AbortController();
-      apiV1(feedUrl(key, {}, '/head'), { signal: controller.signal })
+      apiV1(feedUrl(key, {}, '/head'), { signal: controller.signal, cache: 'no-cache' })
         .then((head) => {
           if (!head?.id || head.id === newestId) return;
           if (head.published_at && newestAt && new Date(head.published_at) < new Date(newestAt)) return;
@@ -225,7 +253,7 @@ export default function NewsFeed({ portal = false, filters, onTag }) {
   }, [newestId, newestAt, fresh, restored, key]);
 
   async function showNew() {
-    const next = await loadFirst().catch((error) => ({ key, items: state.items, cursor: state.cursor, error, restore: null }));
+    const next = await loadFirst(undefined, true).catch((error) => ({ key, items: state.items, cursor: state.cursor, error, restore: null }));
     if (next.error) { setMore({ key, loading: false, error: next.error }); return; }
     setState(next);
     setFreshFor(null);
@@ -246,8 +274,9 @@ export default function NewsFeed({ portal = false, filters, onTag }) {
   return <section aria-label="Latest stories" aria-busy={loading} className="grid min-w-0 gap-6" ref={top}>
     <h2 className="sr-only">Latest stories</h2>
     <p className="sr-only" role="status" aria-live="polite">{announce}</p>
-    {fresh && <div className="sticky top-20 z-20 flex justify-center">
-      <Button variant="primary" icon={ArrowUp} onClick={showNew} className="shadow-lg">New stories available</Button>
+    {/* Out of the page flow: the offer floats below the header instead of pushing the stories under the reader. */}
+    {fresh && <div className="pointer-events-none fixed inset-x-0 top-20 z-30 flex justify-center px-4">
+      <Button variant="primary" icon={ArrowUp} onClick={showNew} className="pointer-events-auto shadow-lg">New stories available</Button>
     </div>}
     {loading && <div className="grid gap-6" aria-hidden="true">
       <Skeleton className="aspect-[3/2] md:aspect-[21/8]" />
@@ -258,11 +287,11 @@ export default function NewsFeed({ portal = false, filters, onTag }) {
     {!loading && !state.error && !lead && <EmptyState icon={Newspaper} title={filtered ? 'No articles match your search' : 'No news articles yet'}>
       {filtered ? 'Try another keyword, tag or category.' : 'Articles appear here after the next collection run.'}
     </EmptyState>}
-    {lead && <LeadStory item={lead} portal={portal} headingRef={leadHeading} />}
+    {lead && <div data-story-id={lead.id}><LeadStory item={lead} portal={portal} headingRef={leadHeading} /></div>}
     {rest.length > 0 && <div className="ui-glass p-4 md:p-6">
       <h2 className="m-0 mb-4 text-lg">More stories</h2>
       <ol className="news-list m-0 grid list-none gap-0 p-0" aria-label="More stories, newest first">
-        {rest.map((item) => <li key={item.id}><StoryRow item={item} portal={portal} onTag={onTag} /></li>)}
+        {rest.map((item) => <li key={item.id} data-story-id={item.id}><StoryRow item={item} portal={portal} onTag={onTag} /></li>)}
       </ol>
       <div ref={sentinel} aria-hidden="true" />
       <div className="mt-5 flex flex-col items-center gap-2">

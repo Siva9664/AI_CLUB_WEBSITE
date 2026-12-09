@@ -117,21 +117,6 @@ export default function NewsPage({ portal = false }) {
           </div>}
           {archive && <p className="m-0 inline-flex items-center gap-2 text-sm text-subtle"><Archive size={15} aria-hidden="true" />Articles move to the archive 90 days after publication. Nothing is deleted.</p>}
         </div>
-        {!archive && !filtered && page === 1 && <section aria-label="Technology reports" className="ui-glass grid gap-3 p-4 md:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="m-0 inline-flex items-center gap-2 text-lg"><FileText size={18} aria-hidden="true" className="text-violet-ink" />Technology reports</h2>
-            <Link to={reportsPath} className="text-sm font-semibold text-link">All reports and archive</Link>
-          </div>
-          {latestReports.loading && <Skeleton className="h-16" />}
-          {!latestReports.loading && reportItems.length === 0 && <p className="m-0 text-sm text-muted">Daily, weekly and monthly reports appear here once a club editor publishes them.</p>}
-          {reportItems.length > 0 && <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-3">
-            {reportItems.map((report) => <li key={report.id} className="grid content-start gap-1">
-              <span className="text-xs font-semibold uppercase tracking-wide text-subtle">{REPORT_KINDS[report.kind]}</span>
-              <Link to={reportPath(report.slug, portal)} className="text-sm font-semibold leading-snug text-ink hover:text-link">{report.title}</Link>
-              <span className="text-xs text-subtle">{report.period?.label}</span>
-            </li>)}
-          </ul>}
-        </section>}
         {!archive && <NewsFeed portal={portal} filters={{ category, q, tag }} onTag={setTag} />}
         {archive && <section aria-label="Archived articles" aria-busy={news.loading}>
           <h2 className="sr-only">Archived articles</h2>
@@ -148,6 +133,21 @@ export default function NewsPage({ portal = false }) {
       </div>
       <aside aria-label="Trending and topics" className="min-w-0">
         <div className="grid gap-6 lg:sticky lg:top-24">
+          {!archive && !filtered && page === 1 && <section aria-label="Technology reports" className="ui-glass grid gap-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="m-0 inline-flex items-center gap-2 text-lg"><FileText size={18} aria-hidden="true" className="text-violet-ink" />Technology reports</h2>
+              <Link to={reportsPath} className="text-sm font-semibold text-link">All reports and archive</Link>
+            </div>
+            {latestReports.loading && <Skeleton className="h-16" />}
+            {!latestReports.loading && reportItems.length === 0 && <p className="m-0 text-sm text-muted">Daily, weekly and monthly reports appear here once a club editor publishes them.</p>}
+            {reportItems.length > 0 && <ul className="m-0 grid list-none gap-3 p-0">
+              {reportItems.map((report) => <li key={report.id} className="grid content-start gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wide text-subtle">{REPORT_KINDS[report.kind]}</span>
+                <Link to={reportPath(report.slug, portal)} className="text-sm font-semibold leading-snug text-ink hover:text-link">{report.title}</Link>
+                <span className="text-xs text-subtle">{report.period?.label}</span>
+              </li>)}
+            </ul>}
+          </section>}
           <section aria-label="Trending" className="ui-glass p-5">
             <h2 id="trending-title" className="m-0 mb-4 inline-flex items-center gap-2 text-lg"><Flame size={18} aria-hidden="true" className="text-violet-ink" />Trending</h2>
             {trending.loading && <div className="grid gap-3">{[0, 1, 2].map((key) => <Skeleton key={key} className="h-14" />)}</div>}
