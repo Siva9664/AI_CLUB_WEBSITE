@@ -150,6 +150,22 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     local_llm_url: str | None = None
 
+    # News reports. The headline digest needs no external service; a narrative report is written by an LLM only when
+    # NEWS_REPORT_PROVIDER names a provider whose key/URL above is set ("none" by default). Narrative reports are never
+    # published without an administrator's approval; on any provider failure the digest is used instead.
+    news_report_provider: str = Field(default="none", validation_alias=AliasChoices("NEWS_REPORT_PROVIDER"))
+    news_report_model: str | None = Field(default=None, validation_alias=AliasChoices("NEWS_REPORT_MODEL"))
+    news_report_timeout_seconds: Annotated[int, Field(ge=5, le=300)] = Field(default=60, validation_alias=AliasChoices("NEWS_REPORT_TIMEOUT_SECONDS"))
+    news_report_max_output_tokens: Annotated[int, Field(ge=256, le=8000)] = Field(
+        default=2500, validation_alias=AliasChoices("NEWS_REPORT_MAX_OUTPUT_TOKENS")
+    )
+    news_report_max_input_articles: Annotated[int, Field(ge=5, le=120)] = Field(
+        default=40, validation_alias=AliasChoices("NEWS_REPORT_MAX_INPUT_ARTICLES")
+    )
+    # Cost ceiling: provider calls allowed in any 24 hours (each attempt counts); beyond it the digest is used.
+    news_report_daily_llm_calls: Annotated[int, Field(ge=0, le=500)] = Field(default=20, validation_alias=AliasChoices("NEWS_REPORT_DAILY_LLM_CALLS"))
+    news_report_retries: Annotated[int, Field(ge=0, le=3)] = Field(default=1, validation_alias=AliasChoices("NEWS_REPORT_RETRIES"))
+
     @field_validator("database_url", "online_database_url")
     @classmethod
     def require_postgresql(cls, value: str | None) -> str | None:

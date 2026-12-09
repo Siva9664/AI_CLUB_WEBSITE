@@ -136,11 +136,24 @@ async def category_label(db: Executor, key: str) -> str:
     return KEY_TO_LABEL.get(key) or await scalar(db, "SELECT label FROM news_categories WHERE key = :key", {"key": key}) or key
 
 
+# Content-type groups for the public list: research items and event or hackathon listings.
+TYPE_GROUPS = {"research": "n.content_type = 'research'", "listing": f"COALESCE(n.content_type IN ({LISTING_TYPES}), FALSE)"}
+
+
 async def _public_filters(
-    db: Executor, category: str | None, q: str | None, source: str | None, *, tag: str | None = None, archived: bool = False
+    db: Executor,
+    category: str | None,
+    q: str | None,
+    source: str | None,
+    *,
+    tag: str | None = None,
+    archived: bool = False,
+    kind: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     clauses = [f"{VISIBLE_SQL} AND {'' if archived else 'NOT '}({ARCHIVED_SQL})"]
     params: dict[str, Any] = {"approved": catalog.APPROVED_IDS, "archive_days": settings.news_archive_days}
+    if kind in TYPE_GROUPS:
+        clauses.append(TYPE_GROUPS[kind])
     if category:
         params["category"] = await category_label(db, category)
         clauses.append(f"{CATEGORY_SQL} = :category")
@@ -169,9 +182,10 @@ async def public_list(
     archived: bool = False,
     page: int = 1,
     page_size: int = 12,
+    kind: str | None = None,
 ) -> dict:
     page, page_size, offset = page_params(page, page_size)
-    where, params = await _public_filters(db, category, q, source, tag=tag, archived=archived)
+    where, params = await _public_filters(db, category, q, source, tag=tag, archived=archived, kind=kind)
     total = await scalar(db, f"SELECT count(*) {JOINED} WHERE {where}", params)
     order = (
         "COALESCE(n.published_at, c.published_at, c.created_at) DESC"
@@ -246,6 +260,25 @@ async def public_get(db: Executor, entry_id: str) -> dict | None:
         for row in coverage
     ]
     return item
+
+
+async def related(db: Executor, entry_id: str, limit: int = 4) -> list[dict]:
+    """Current public articles like this one: sharing tags first, then the same category, newest first."""
+    where, params = await _public_filters(db, None, None, None)
+    base = await rows(
+        db, f"SELECT {CATEGORY_SQL} AS label, COALESCE(n.tags, '{{}}') AS tags {JOINED} WHERE c.id = :id AND c.page_key = 'news'", {"id": entry_id}
+    )
+    if not base:
+        return []
+    found = await rows(
+        db,
+        f"""SELECT {COLUMNS} {JOINED} WHERE {where} AND c.id <> :id
+              AND ({CATEGORY_SQL} = :label OR COALESCE(n.tags, '{{}}') && CAST(:tags AS text[]))
+            ORDER BY cardinality(ARRAY(SELECT unnest(COALESCE(n.tags, '{{}}')) INTERSECT SELECT unnest(CAST(:tags AS text[])))) DESC,
+              {_DATE} DESC, c.id LIMIT :limit""",
+        {**params, "id": entry_id, "label": base[0]["label"], "tags": list(base[0]["tags"] or []), "limit": limit},
+    )
+    return [public_item(row) for row in found]
 
 
 async def _source_name(db: Executor, source_id: str) -> str:

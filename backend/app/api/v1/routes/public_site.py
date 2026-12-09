@@ -1,16 +1,20 @@
 """Public website reads (docs/API_CONTRACT_V1.md, "Public site"). Only published content is returned."""
 
 from typing import Literal
+from urllib.parse import quote
+from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Depends, Path, Query, Response
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_session
 from app.services.content import public, site
 from app.services.content.common import not_found
 from app.services.news import images as news_images
 from app.services.news import queries as news
+from app.services.news.reports import store as reports
 
 router = APIRouter()
 PREFIX = "/public"
@@ -82,12 +86,13 @@ async def list_news(
     source: str | None = Query(None, max_length=60),
     tag: str | None = Query(None, max_length=40),
     archived: bool = False,
+    type: Literal["research", "listing"] | None = None,
     page: int = Query(1, ge=1, le=10000),
     page_size: int = Query(12, ge=1, le=50),
     db: AsyncSession = Depends(get_session),
 ) -> dict:
     _cache(response)
-    return await news.public_list(db, category=category, q=q, source=source, tag=tag, archived=archived, page=page, page_size=page_size)
+    return await news.public_list(db, category=category, q=q, source=source, tag=tag, archived=archived, kind=type, page=page, page_size=page_size)
 
 
 @router.get("/news/trending")
@@ -132,6 +137,43 @@ async def news_item(response: Response, entry_id: str = Path(max_length=100), db
         raise not_found("News article")
     _cache(response)
     return item
+
+
+@router.get("/news/items/{entry_id}/related")
+async def related_news(response: Response, entry_id: str = Path(max_length=100), db: AsyncSession = Depends(get_session)) -> dict:
+    _cache(response)
+    return {"items": await news.related(db, entry_id, 4)}
+
+
+@router.get("/news/items/{entry_id}/reports")
+async def news_item_reports(response: Response, entry_id: str = Path(max_length=100), db: AsyncSession = Depends(get_session)) -> dict:
+    """Published technology reports that cite this article."""
+    _cache(response)
+    return {"items": await reports.citing(db, entry_id)}
+
+
+@router.get("/sitemap.xml", include_in_schema=False)
+async def sitemap(db: AsyncSession = Depends(get_session)) -> Response:
+    """Public pages and published reports (served at /sitemap.xml by Nginx). Portal and admin pages are never listed."""
+    base = settings.public_site_url.rstrip("/")
+    entries = [(f"{base}{path}", None) for path in ("/", "/news", "/news/reports", "/gallery", "/contact")]
+    entries += [(f"{base}/news/reports/{quote(row['slug'])}", row["updated"]) for row in await reports.sitemap_entries(db)]
+    body = "".join(
+        f"<url><loc>{escape(loc)}</loc>{f'<lastmod>{updated.date().isoformat()}</lastmod>' if updated else ''}</url>" for loc, updated in entries
+    )
+    xml = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>'
+    return Response(xml, media_type="application/xml", headers={"Cache-Control": "public, max-age=3600"})
+
+
+@router.get("/robots.txt", include_in_schema=False)
+async def robots() -> Response:
+    """Served at /robots.txt by Nginx: the portal, the administration and the API are not for search engines."""
+    base = settings.public_site_url.rstrip("/")
+    text = (
+        "User-agent: *\nDisallow: /admin\nDisallow: /student\nDisallow: /api/\nDisallow: /login\nDisallow: /forgot-password\n"
+        f"Disallow: /reset-password\n\nSitemap: {base}/sitemap.xml\n"
+    )
+    return Response(text, media_type="text/plain", headers={"Cache-Control": "public, max-age=3600"})
 
 
 @router.get("/news/categories")

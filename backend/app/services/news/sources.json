@@ -40,6 +40,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "metadata",
+    "evidenceType": "announcement",
     "homepage": "https://www.nasa.gov/technology/"
   },
   {
@@ -62,6 +63,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "metadata",
+    "evidenceType": "announcement",
     "homepage": "https://www.nist.gov"
   },
   {
@@ -146,6 +148,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "metadata",
+    "evidenceType": "announcement",
     "homepage": "https://www.nist.gov"
   },
   {
@@ -482,6 +485,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "announcement",
     "homepage": "https://www.cncf.io/blog/",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
   },
@@ -503,6 +507,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "announcement",
     "homepage": "https://kubernetes.io/blog/",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
   },
@@ -524,6 +529,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "announcement",
     "homepage": "https://cloud.google.com/blog",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored.",
     "credibility": 0.85
@@ -546,6 +552,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "announcement",
     "homepage": "https://aws.amazon.com/blogs/aws/",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored.",
     "credibility": 0.85
@@ -568,6 +575,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "announcement",
     "homepage": "https://huggingface.co/blog",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
   },
@@ -589,6 +597,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "announcement",
     "homepage": "https://research.google/blog/",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
   },
@@ -610,6 +619,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "editorial",
     "homepage": "https://towardsdatascience.com",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored.",
     "credibility": 0.85
@@ -632,6 +642,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "announcement",
     "homepage": "https://bair.berkeley.edu/blog/",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
   },
@@ -654,6 +665,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "announcement",
     "homepage": "https://github.blog",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored.",
     "credibility": 0.85
@@ -676,6 +688,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "editorial",
     "homepage": "https://stackoverflow.blog",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
   },
@@ -718,6 +731,7 @@
     "intervalHours": 6,
     "requestGapMs": 1500,
     "summaryMode": "headline",
+    "evidenceType": "editorial",
     "homepage": "https://martinfowler.com",
     "reason": "Reputable publisher feed used for headlines only: the title, date and link are shown with a one-line attribution, and readers go to the publisher for the article. The feed description and images are never stored."
   },

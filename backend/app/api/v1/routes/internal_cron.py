@@ -18,6 +18,7 @@ from app.core import ratelimit
 from app.core.config import settings
 from app.core.database import get_session
 from app.services.news import service
+from app.services.news.reports import jobs as report_jobs
 
 router = APIRouter()
 PREFIX = "/internal/cron"
@@ -31,6 +32,16 @@ def _authorised(header: str | None) -> None:
     expected = f"Bearer {secret}".encode()
     if not header or not hmac.compare_digest(header.encode(), expected):
         raise HTTPException(status_code=401, detail="Missing or invalid scheduler credentials.", headers={"WWW-Authenticate": "Bearer"})
+
+
+@router.get("/news/reports", include_in_schema=False)
+async def cron_reports(response: Response, authorization: str | None = Header(None), db: AsyncSession = Depends(get_session)) -> dict:
+    """Generate the report drafts that are due (the same work as the worker's ``news.reports`` job)."""
+    _authorised(authorization)
+    response.headers.update(NO_STORE)
+    await ratelimit.enforce(db, ratelimit.bucket_key("news-cron-reports"), 12, 3600, "Too many scheduler calls this hour.")
+    await db.commit()
+    return await report_jobs.run_due(db, trigger="scheduler")
 
 
 @router.get("/news/{mode}", include_in_schema=False)

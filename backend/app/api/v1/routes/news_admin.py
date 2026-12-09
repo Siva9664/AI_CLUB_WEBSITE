@@ -13,6 +13,7 @@ from app.core.database import get_session, scalar
 from app.services.content.common import not_found
 from app.services.content.crud import list_revisions
 from app.services.news import admin, category_admin, discovery_admin, feeds, overview, queries, service
+from app.services.news.reports import analytics
 
 router = APIRouter()
 PREFIX = "/admin/content/news"
@@ -189,6 +190,13 @@ async def runs(
 async def news_overview(response: Response, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
     response.headers.update(NO_STORE)
     return await overview.overview(db)
+
+
+@router.get("/analytics")
+async def news_analytics(response: Response, user: dict = Depends(editor), db: AsyncSession = Depends(get_session)) -> dict:
+    """Database-backed news and report metrics for the Analytics tab."""
+    response.headers.update(NO_STORE)
+    return await analytics.news_analytics(db)
 
 
 @router.get("/review/eligible")
