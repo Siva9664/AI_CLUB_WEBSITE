@@ -43,14 +43,20 @@ def cite(text: str, *refs: int) -> dict:
 
 
 def choose(ranked: list[dict], limit: int) -> list[dict]:
-    """The cited articles: the best news (diversified), then research and event listings not already chosen."""
+    """The cited articles, at most ``limit``: the best news (diversified), then research and event listings not chosen.
+
+    Room for research and listings is reserved inside the limit; whatever they do not use goes back to the news.
+    """
     news = [row for row in ranked if row.get("content_type") not in ranking.LISTINGS]
-    main = select(news, limit)
-    taken = {row["id"] for row in main}
-    research = [row for row in ranked if row.get("content_type") == "research" and row["id"] not in taken][:EXTRA_RESEARCH]
-    taken |= {row["id"] for row in research}
-    listings = [row for row in ranked if row.get("content_type") in ranking.LISTINGS and row["id"] not in taken][: max(2, limit // 5)]
-    return main + research + listings
+    listings = [row for row in ranked if row.get("content_type") in ranking.LISTINGS][: min(max(2, limit // 5), limit // 3)]
+    research_room = min(EXTRA_RESEARCH, limit // 5)
+    main = select(news, limit - len(listings) - research_room)
+    taken = {item["id"] for item in main}
+    research = [row for row in ranked if row.get("content_type") == "research" and row["id"] not in taken][:research_room]
+    taken |= {item["id"] for item in research}
+    # Room research did not use goes back to the news, in ranked order.
+    spare = [row for row in news if row["id"] not in taken][: limit - len(main) - len(research) - len(listings)]
+    return main + spare + research + listings
 
 
 def build(

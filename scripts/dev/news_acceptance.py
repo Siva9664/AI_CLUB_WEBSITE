@@ -21,6 +21,7 @@ STATE = os.environ["ACC_STATE"]
 OUT = os.environ["ACC_OUT"]
 DB = os.environ["DATABASE_URL"]
 IST = ZoneInfo("Asia/Kolkata")
+MAX_ARTICLES = {"daily": 25, "weekly": 40, "monthly": 60, "category": 30, "research": 30}  # the defaults and the seeded schedules
 ASSESSMENT_TABLES = (
     "assessment_banks", "assessment_questions", "assessment_question_versions", "assessment_bank_questions", "assessments",
     "assessment_source_banks", "assessment_assigned_students", "assessment_attempts", "assessment_attempt_questions",
@@ -156,6 +157,10 @@ def generate(api: Session, body: dict) -> dict:
         raise SystemExit(f"ACCEPTANCE FAILED: generate {body} -> {response.status_code} {response.text[:300]}")
     report = response.json()
     report_check = validate_citations(report)
+    check(
+        report_check["citations"] <= MAX_ARTICLES[report["kind"]],
+        f"{report['kind']} report keeps to its maximum of {MAX_ARTICLES[report['kind']]} articles",
+    )
     check(
         not report_check["missing_refs"] and not report_check["problems"], f"{report['kind']} report {report['slug']}: citations valid {report_check}"
     )
@@ -318,6 +323,7 @@ def after() -> None:
     admin = Session("ACC-ADMIN", os.environ["ACC_ADMIN_PASSWORD"])
     daily = admin.call("GET", f"/admin/content/news/reports/{daily_id}")
     daily_check = validate_citations(daily)
+    check(daily_check["citations"] <= MAX_ARTICLES["daily"], f"the scheduled daily report keeps to its maximum ({daily_check['citations']} articles)")
     check(daily["status"] == "draft" and daily["origin"] == "schedule", "the scheduled daily report is a draft awaiting review")
     check(not daily_check["missing_refs"] and not daily_check["problems"], f"scheduled daily report {daily['slug']}: citations valid {daily_check}")
     again = post_report(admin, {"kind": "daily"})
