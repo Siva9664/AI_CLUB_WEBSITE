@@ -153,7 +153,16 @@ jobs:
         working-directory: backend
       # Nginx is only used unprivileged on a high port by the tests (location precedence, headers, server names).
       - run: sudo apt-get install -y -q nginx shellcheck postgresql-client
-      - run: tests/deploy/run.sh
+      - run: tests/deploy/run.sh --keep
+      # On failure: the commands' own output and the stub call logs (throw-away test databases only).
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-regression-output
+          path: |
+            /tmp/aiclub-deploytest.*/*/out/
+            /tmp/aiclub-deploytest.*/*/calls.log
+          retention-days: 3
 
   scripts:
     name: Shell scripts (shellcheck, dry runs)
