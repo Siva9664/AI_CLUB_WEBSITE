@@ -118,7 +118,9 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - name: Build, serve frontend/dist with Nginx, run Playwright (home page with motion, exam, data-backed overflow)
-        run: scripts/dev/e2e.sh --dist --browsers chromium -- e2e/public.spec.js e2e/student-exam.spec.js e2e/portal-data-overflow.spec.js e2e/news.spec.js e2e/news-reports.spec.js
+        run: scripts/dev/e2e.sh --dist --browsers chromium -- e2e/public.spec.js e2e/student-exam.spec.js e2e/portal-data-overflow.spec.js e2e/news.spec.js e2e/news-reports.spec.js e2e/newsroom.spec.js
+      - name: Assessment regression (admin wizard, single- and multi-bank publishing, student attempt, review, results report)
+        run: scripts/dev/e2e.sh --dist --browsers chromium -- e2e/admin-assessment.spec.js e2e/multi-bank-assessment.spec.js
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
