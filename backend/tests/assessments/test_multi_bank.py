@@ -7,6 +7,8 @@ from datetime import timedelta
 import pytest
 from assessment_helpers import code_of, create_assessment, create_bank, import_approved, mcq_rows, publish, start
 
+from app.services.assessments.wizard import SHARED_SHORTAGE
+
 
 async def _bank(manager, title, easy=0, medium=0, hard=0, prefix=None):
     bank = await create_bank(manager, title)
@@ -190,7 +192,9 @@ async def test_duplicate_questions_across_banks_are_served_once(manager, signed_
     assessment_id = await _per_bank(manager, frozen.now, [_alloc(first, easy=5), _alloc(second, easy=3)])
     report = (await manager.post(f"/api/v1/admin/assessments/{assessment_id}/pool-check")).json()
     assert report["ok"], report
-    assert report["duplicates_excluded"] == 5 and report["banks"][1]["available"]["easy"] == 3
+    # Shared questions stay available to both banks; the allocation decides which bank serves each one.
+    assert report["shared_questions"] == 5 and report["duplicates_excluded"] == 0
+    assert report["banks"][1]["available"]["easy"] == 8
     await publish(manager, assessment_id)
     served = _served_banks(sql, (await _begin(manager, student_api, assessment_id))["attempt_id"])
     prompts = sql(
@@ -200,10 +204,38 @@ async def test_duplicate_questions_across_banks_are_served_once(manager, signed_
     )
     assert len(served) == 8 and len({row[0] for row in prompts}) == 8
 
-    # Asking the copy for more than its unique questions is a shortage, not a repeat.
+    # Nine questions are requested but the two banks hold only eight different ones: a shortage, never a repeat.
     short = await _per_bank(manager, frozen.now, [_alloc(first, easy=5), _alloc(second, easy=4)])
     report = (await manager.post(f"/api/v1/admin/assessments/{short}/pool-check")).json()
-    assert report["issues"] == ["Copy: Not enough approved easy questions: requested 4, available 3."]
+    assert report["issues"] == [SHARED_SHORTAGE]
+    blocked = await manager.post(f"/api/v1/admin/assessments/{short}/publish")
+    assert blocked.status_code == 422 and SHARED_SHORTAGE in blocked.json()["issues"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_overlapping_banks_find_the_valid_allocation_in_either_order(manager, signed_in, frozen, sql, reverse):
+    """Bank 1 holds A, B and C; bank 2 holds A and B. One question from bank 1 and two from bank 2 is only possible
+    as C from bank 1 and A and B from bank 2, whichever bank is listed first."""
+    students = [await signed_in("student") for _ in range(4)]
+    bank_one = await _bank(manager, "Bank one", easy=2, prefix="Shared")
+    await import_approved(manager, bank_one, mcq_rows(1, "easy", "Only in one"))
+    bank_two = await _bank(manager, "Bank two", easy=2, prefix="Shared")
+    plan = [_alloc(bank_one, easy=1), _alloc(bank_two, easy=2)]
+    assessment_id = await _per_bank(manager, frozen.now, plan[::-1] if reverse else plan, randomize_questions=True)
+    report = (await manager.post(f"/api/v1/admin/assessments/{assessment_id}/pool-check")).json()
+    assert report["ok"], report
+    assert report["shared_questions"] == 2
+    await publish(manager, assessment_id)
+    for student_api, _ in students:
+        attempt = await _begin(manager, student_api, assessment_id)
+        served = sql(
+            "SELECT snapshot_json->>'bank_id', snapshot_json->>'prompt' FROM assessment_attempt_questions WHERE attempt_id = %s",
+            (attempt["attempt_id"],),
+        )
+        assert len(served) == 3 and len({prompt for _, prompt in served}) == 3
+        from_one = [prompt for bank, prompt in served if bank == bank_one]
+        assert len(from_one) == 1 and "Only in one" in from_one[0]
+        assert Counter(bank for bank, _ in served) == {bank_one: 1, bank_two: 2}
 
 
 async def test_marks_rules_for_mixed_allocations(manager, frozen, signed_in):

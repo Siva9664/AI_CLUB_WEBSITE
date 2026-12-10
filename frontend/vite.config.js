@@ -41,6 +41,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
+      // BUILD_OUT_DIR builds somewhere other than frontend/dist (which the LAN preview serves): browser tests and
+      // staged deployments build into their own directory so a test run never replaces the live files.
+      ...(process.env.BUILD_OUT_DIR ? { outDir: path.resolve(process.env.BUILD_OUT_DIR), emptyOutDir: true } : {}),
       chunkSizeWarningLimit: CHUNK_LIMIT_KB,
       rolldownOptions: {
         output: {

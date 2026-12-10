@@ -1,5 +1,6 @@
 """Students are created, edited and imported without a Member ID; the register number is the visible identifier."""
 
+import asyncio
 import csv
 import io
 
@@ -132,3 +133,19 @@ async def test_new_students_can_be_assigned_to_assessments(signed_in):
     exported = await admin.get("/api/v1/admin/students/export", params={"format": "csv"})
     header = next(csv.reader(io.StringIO(exported.content.decode("utf-8-sig"))))
     assert "Member ID" not in header and header[0] == "Register Number"
+
+
+async def test_concurrent_creates_with_one_register_number_make_one_student(signed_in, sql):
+    """Two administrators adding the same register number at once: the unique indexes let exactly one through."""
+    admin, _, _ = await signed_in("administrator")
+    other, _, _ = await signed_in("administrator")
+    first, second = await asyncio.gather(
+        admin.post("/api/v1/admin/students", json={**NEW, "academic_roll_number": "24AM0300", "email": "one@example.test"}),
+        other.post("/api/v1/admin/students", json={**NEW, "academic_roll_number": "24am0300", "email": "two@example.test"}),
+    )
+    assert sorted([first.status_code, second.status_code]) == [201, 409], (first.text, second.text)
+    count = sql(
+        "SELECT count(*) FROM users u JOIN student_profiles p ON p.user_id = u.id WHERE lower(p.academic_roll_number) = '24am0300'",
+        fetch="one",
+    )[0]
+    assert count == 1

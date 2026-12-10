@@ -33,6 +33,7 @@ function PreviewStep({ state, form }) {
         })}</tbody>
       </table></div>}
       {check.duplicates_excluded > 0 && <p className="m-0 text-sm text-muted">{check.duplicates_excluded} question{check.duplicates_excluded === 1 ? ' is' : 's are'} identical to a question in an earlier bank and will not be served twice.</p>}
+      {check.shared_questions > 0 && <p className="m-0 text-sm text-muted">{check.shared_questions} question{check.shared_questions === 1 ? ' appears' : 's appear'} in more than one selected bank. Each student receives every question at most once; the banks share them so every bank still gets its full count.</p>}
       <div className="ui-table-scroll" role="region" aria-label="Requested and available questions" tabIndex={0}><table className="ui-table text-sm"><caption className="sr-only">Requested and available questions</caption>
         <thead><tr><th scope="col">Pool</th><th scope="col">Requested</th><th scope="col">Available (approved)</th></tr></thead>
         <tbody>{requested.map(([level, wanted]) => <tr key={level}><th scope="row">{level === 'total' ? 'All difficulties' : level}</th><td>{wanted}</td><td className={(check.available?.[level] ?? 0) < wanted ? 'font-bold text-[var(--danger,#b42318)]' : ''}>{check.available?.[level] ?? 0}</td></tr>)}</tbody>

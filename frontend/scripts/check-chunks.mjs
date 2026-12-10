@@ -6,7 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LIMIT = 300 * 1000;
-const assets = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'assets');
+const dist = process.env.BUILD_OUT_DIR ? path.resolve(process.env.BUILD_OUT_DIR) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+const assets = path.join(dist, 'assets');
 const offenders = readdirSync(assets)
   .filter((file) => file.endsWith('.js') && !file.startsWith('vendor-three-'))
   .map((file) => ({ file, size: statSync(path.join(assets, file)).size }))

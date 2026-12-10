@@ -107,10 +107,19 @@ The schema changes are in `backend/alembic/versions/0004_assessment_engine.py`. 
 - **Pool check and publish:** each bank is checked against its own approved, non-archived questions (and the question
   type filter). Shortages are reported per bank (`Databases: Not enough approved hard questions: requested 2,
   available 1.`) and block publication; questions from another bank never make up a shortfall. The report adds
-  `bank_allocation`, `banks` (per bank: `title`, `requested`, `available`) and `duplicates_excluded`.
-- **Duplicates across banks:** a question whose type, prompt and options (normalised for case and spacing) already
-  appear in an earlier selected bank is excluded from the later bank, so no attempt can contain the same question
-  twice. The exclusion is counted in the report and may cause a shortage, never a silent repeat.
+  `bank_allocation`, `banks` (per bank: `title`, `requested`, `available`) and `shared_questions` (questions that
+  appear in more than one selected bank; pooled selections report `duplicates_excluded` instead).
+- **Questions shared between banks:** two bank questions with the same type, prompt and options (normalised for case
+  and spacing) are the same question, and no attempt contains it twice. A shared question stays available to every
+  bank that holds it; which bank serves it is decided per attempt by a matching, not by bank order. Each quota (a
+  bank, or a bank and difficulty) is filled with distinct questions using augmenting paths (bipartite b-matching), so
+  an allocation is found whenever one exists: with bank 1 = {A, B, C} needing 1 and bank 2 = {A, B} needing 2, bank 1
+  serves C and bank 2 serves A and B, whichever bank is listed first. If no allocation exists (more questions
+  requested than the banks hold distinct questions), the pool check reports "The selected banks share questions, so
+  there are not enough different questions…" and publication is blocked; counts are never reduced. Candidates are
+  tried in random order (system randomness), so students receive different valid allocations. A fixed selection that
+  lists the same question twice through two banks is rejected. Pooled (single-pool) selections keep the first copy of
+  a shared question, as before.
 - **Attempt start:** the student's questions are drawn from the frozen pool bank by bank, exactly as the frozen plan
   says, with the advisory lock that already makes start single-shot. The served questions, their order, marks and
   snapshots are stored with the attempt; refreshing or resuming returns the same attempt, never a new draw.
@@ -255,6 +264,10 @@ cd backend
 uv run pytest -q tests/assessments -m 'not slow'               # uses the isolated test cluster on 127.0.0.1:5434
 RUN_SLOW=1 uv run pytest -q tests/assessments -m slow          # real-time code rotation (about 75 s)
 ```
+
+The one test skipped by a plain `pytest` run is `test_access_codes.py::test_real_time_rotation_across_a_60_second_boundary`:
+it waits in real time across a 60-second code rotation (no frozen clock), so it runs only with `RUN_SLOW=1`.
+`test_allocation.py` checks the per-bank matching against exhaustive search on 300 random overlapping bank sets.
 
 `test_reports.py` covers the report endpoints, `test_admin_lifecycle.py` duplicate, cancel, open-now and eligibility preview/import.
 

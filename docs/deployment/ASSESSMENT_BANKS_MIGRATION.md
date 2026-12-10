@@ -35,7 +35,16 @@ ENV_FILE=../.env.development uv run alembic upgrade head
 ENV_FILE=../.env.development uv run alembic current   # 0018_assessment_bank_allocations (head)
 ```
 
-Then rebuild the frontend (`cd frontend && npm run build`) and restart the backend, worker and frontend preview.
+Then rebuild the frontend and restart the backend, worker and frontend preview. On the LAN preview deployment use
+`scripts/lan-redeploy.sh` (a dry run that checks for running attempts and lists the processes it will restart), then
+`scripts/lan-redeploy.sh --yes`: it builds into `frontend/.dist-next` while the live site keeps serving
+`frontend/dist`, backs up and migrates only if migrations are pending, stops only the AI Club backend, worker and
+preview, swaps the builds (the previous one is kept as `frontend/.dist-prev`), restarts with the same commands and
+checks readiness, the API proxy and the new build. If the new frontend does not come up it puts the previous build
+back. Browser tests (`scripts/dev/e2e.sh --dist`) build into their own directory and never touch `frontend/dist`.
+
+Applied to the LAN deployment on 2026-12-10 (0015 → 0018) after a backup and a rehearsal on a restored copy; all
+counts and the sum of obtained marks were unchanged and the three existing assessments became `pooled`.
 
 ## Roll back
 
@@ -45,6 +54,7 @@ Then rebuild the frontend (`cd frontend && npm run build`) and restart the backe
 - **Schema**: `uv run alembic downgrade 0017_news_illustrations` removes only what 0018 added. It refuses to run
   while any `per_bank` assessment exists, because downgrading would silently change those assessments' question
   counts. In that case restore the pre-migration backup instead.
+- **Frontend only**: stop the preview, move `frontend/.dist-prev` back to `frontend/dist`, start the preview.
 - **Full restore** (last resort, replaces data written since the backup): stop the services, then
   `scripts/restore.sh --target-primary --i-understand-this-replaces-data server/data/backups/<pre-0018 backup>`
   (it takes a safety backup first), and restart.

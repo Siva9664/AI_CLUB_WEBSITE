@@ -29,7 +29,10 @@ from app.services.assessments.common import (
 from app.services.assessments.questions import LEGACY_TYPE, content_from_row, head_version_id
 from app.services.assessments.selection import (
     InsufficientPool,
+    Slot,
+    allocate,
     available_counts,
+    content_identity,
     draw,
     ordered,
     requested_counts,
@@ -576,13 +579,15 @@ async def update_draft(db: AsyncSession, row: dict, config: AssessmentConfig) ->
 
 def content_key(row: dict) -> tuple:
     """Normalised question content, used to keep the same question from being served twice via two banks."""
-    options = [" ".join(str(option).split()).casefold() for option in (from_json(row.get("options_json"), []) or [])]
-    return (row["qtype"], " ".join(str(row["prompt"]).split()).casefold(), tuple(options))
+    return content_identity(content_from_row(row))
 
 
 async def _pool(db: AsyncSession, config: AssessmentConfig, lock: bool = False) -> tuple[list[dict], int]:
-    """Approved questions of the selected banks, in bank order. A question whose content already appears in an
-    earlier selected bank is excluded (and counted) so no attempt can contain the same question twice."""
+    """Approved questions of the selected banks, in bank order, and how many questions appear in more than one bank.
+
+    Pooled selection keeps only the first copy of a shared question, so a pooled draw cannot serve it twice. Per-bank
+    selection keeps every copy: each bank may use a shared question, and the allocation (`draw_per_bank`) decides
+    which bank serves it so that no attempt contains it twice."""
     if not config.bank_ids:
         return [], 0
     found = await rows(
@@ -597,15 +602,16 @@ async def _pool(db: AsyncSession, config: AssessmentConfig, lock: bool = False) 
     if len(config.bank_ids) < 2:
         return found, 0
     owner: dict[tuple, str] = {}
-    pool, excluded = [], 0
+    pool, shared = [], 0
     for row in found:
         key = content_key(row)
         first = owner.setdefault(key, row["bank_id"])
         if first != row["bank_id"]:
-            excluded += 1
-            continue
+            shared += 1
+            if not config.per_bank:
+                continue
         pool.append(row)
-    return pool, excluded
+    return pool, shared
 
 
 def _bank_pool(pool: list[dict], bank: BankAllocation) -> list[dict]:
@@ -613,12 +619,34 @@ def _bank_pool(pool: list[dict], bank: BankAllocation) -> list[dict]:
     return [row for row in pool if row["bank_id"] == bank.bank_id and row["difficulty"].lower() in levels]
 
 
-def draw_per_bank(pool: list[dict], banks: list[BankAllocation], key: str = "id") -> list[dict]:
-    """Exactly each bank's requested questions, drawn only from that bank."""
-    chosen: list[dict] = []
+def bank_slots(pool: list[dict], banks: list[BankAllocation]) -> list[Slot]:
+    """One quota per bank (any difficulty) or per bank and difficulty (exact counts)."""
+    slots = []
     for bank in banks:
-        chosen.extend(draw(_bank_pool(pool, bank), bank.requested(), key=key))
-    if len({item[key] for item in chosen}) != len(chosen):
+        subset = _bank_pool(pool, bank)
+        for level, wanted in bank.requested().items():
+            candidates = subset if level == "total" else [row for row in subset if row["difficulty"].lower() == level]
+            slots.append(Slot(f"{bank.bank_id}:{level}", wanted, candidates))
+    return slots
+
+
+SHARED_SHORTAGE = (
+    "The selected banks share questions, so there are not enough different questions to give every bank its count "
+    "without repeating one. Lower a count or add questions."
+)
+
+
+def draw_per_bank(pool: list[dict], banks: list[BankAllocation], identity=content_key, rng=None) -> list[dict]:
+    """Exactly each bank's requested questions, drawn only from that bank, with no question served twice even when
+    banks share questions. Raises InsufficientPool when no such allocation exists."""
+    for bank in banks:
+        issues = shortages(available_counts(_bank_pool(pool, bank)), bank.requested())
+        if issues:
+            raise InsufficientPool(issues)
+    chosen = allocate(bank_slots(pool, banks), identity, rng)
+    if chosen is None:
+        raise InsufficientPool([SHARED_SHORTAGE])
+    if len({identity(item) for item in chosen}) != len(chosen) or len({item["id"] for item in chosen}) != len(chosen):
         raise RuntimeError("Question draw produced a duplicate question.")
     return chosen
 
@@ -660,7 +688,7 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
     if config.negative.mode == "fixed" and config.negative.fixed <= 0:
         issues.append("Enter the fixed negative mark, or turn negative marking off.")
 
-    pool, duplicates = await _pool(db, config, lock=lock)
+    pool, shared = await _pool(db, config, lock=lock)
     bank_reports: list[dict] = []
     if config.per_bank:
         titles = {
@@ -690,6 +718,8 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
             issues.append(f"{len(unknown)} chosen question(s) are not approved questions of the selected banks, types and difficulties.")
         else:
             chosen = [by_id[qid] for qid in config.question_ids]
+            if len({content_key(row) for row in chosen}) != len(chosen):
+                issues.append("The chosen set contains the same question twice (from different banks); choose it only once.")
             titles_by_bank = {report["bank_id"]: report["title"] for report in bank_reports}
             targets = (
                 [(titles_by_bank[bank.bank_id], bank, [q for q in chosen if q["bank_id"] == bank.bank_id]) for bank in config.banks]
@@ -711,8 +741,10 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
                 if extra:
                     issues.append("Per-question marks refer to questions that are not in the chosen set.")
     elif config.per_bank:
-        for report in bank_reports:
-            issues.extend(f"{report['title']}: {issue}" for issue in shortages(report["available"], report["requested"]))
+        short = [f"{report['title']}: {issue}" for report in bank_reports for issue in shortages(report["available"], report["requested"])]
+        issues.extend(short)
+        if not short and shared and allocate(bank_slots(pool, config.banks), content_key) is None:
+            issues.append(SHARED_SHORTAGE)
     else:
         issues.extend(shortages(available, requested))
 
@@ -735,7 +767,8 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
         "questions_per_attempt": config.per_attempt_count(),
         "bank_allocation": config.bank_allocation,
         "banks": bank_reports,
-        "duplicates_excluded": duplicates,
+        "duplicates_excluded": 0 if config.per_bank else shared,
+        "shared_questions": shared if config.per_bank else 0,
         "max_marks": num(maximum),
         "eligible_students": roster_size,
         "_pool": pool,

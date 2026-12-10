@@ -134,7 +134,7 @@ describe('assessment wizard', () => {
         '/api/v1/admin/question-banks': TWO,
         'POST /api/v1/admin/assessments': () => jsonResponse({ id: 'a2', status: 'draft', marks_visible: false }, 201),
         'POST /api/v1/admin/assessments/a2/pool-check': {
-          ...CHECK, requested: { easy: 15, medium: 8, hard: 7 }, questions_per_attempt: 30, max_marks: 52,
+          ...CHECK, requested: { easy: 15, medium: 8, hard: 7 }, questions_per_attempt: 30, max_marks: 52, shared_questions: 2,
           banks: [
             { bank_id: 'py', title: 'Python Programming', requested: { easy: 10, medium: 5, hard: 5 }, available: { easy: 15, medium: 10, hard: 10, total: 35 } },
             { bank_id: 'db', title: 'Database Management', requested: { easy: 5, medium: 3, hard: 2 }, available: { easy: 8, medium: 6, hard: 6, total: 20 } },
@@ -175,6 +175,7 @@ describe('assessment wizard', () => {
       expect(screen.getByText(/^Maximum marks:/)).toHaveTextContent('Maximum marks: 52');
       next(); next(); next();
       expect(await screen.findByRole('region', { name: 'Requested and available questions per bank' })).toHaveTextContent('Python Programming10 easy, 5 medium, 5 hard');
+      expect(screen.getByText(/2 questions appear in more than one selected bank/)).toHaveTextContent('every bank still gets its full count');
       const create = calls.find((call) => call.method === 'POST' && call.path === '/api/v1/admin/assessments');
       expect(create.body).toMatchObject({
         bank_allocation: 'per_bank', bank_ids: ['py', 'db'], total_count: 30,

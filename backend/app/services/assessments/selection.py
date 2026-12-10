@@ -1,6 +1,7 @@
 """Question selection (exact per-difficulty / unrestricted draws) and served snapshots."""
 
 import secrets
+from collections import deque
 from decimal import Decimal
 
 from app.core.database import from_json
@@ -55,6 +56,80 @@ def draw(pool: list[dict], requested: dict[str, int], key: str = "id") -> list[d
             chosen.extend(_rng.sample(candidates, wanted))
     if len({item[key] for item in chosen}) != len(chosen):
         raise RuntimeError("Question draw produced a duplicate question.")
+    return chosen
+
+
+def content_identity(content: dict) -> tuple:
+    """Normalised identity of a question's content (type, prompt, option texts). Two bank questions with the same
+    identity are the same question for a student, so an attempt never contains both."""
+    options = tuple(" ".join(str(option.get("text", "")).split()).casefold() for option in content.get("options") or [])
+    return (content.get("type"), " ".join(str(content.get("prompt", "")).split()).casefold(), options)
+
+
+class Slot:
+    """One quota of an allocation: exactly `quota` questions chosen from `candidates`."""
+
+    def __init__(self, name: str, quota: int, candidates: list[dict]):
+        self.name, self.quota, self.candidates = name, int(quota), candidates
+
+
+def allocate(slots: list[Slot], identity, rng=None) -> list[dict] | None:
+    """Fill every slot's quota with distinct questions, where questions sharing an identity count as one.
+
+    This is a bipartite b-matching (slots with capacities on one side, question identities with capacity one on the
+    other), solved with augmenting paths. It finds an allocation whenever one exists, whatever the slot order: a
+    question that two banks share is moved to whichever bank needs it. Candidates are tried in random order, so
+    different attempts receive different valid allocations. Returns None if no allocation satisfies every quota."""
+    rng = rng or _rng
+    groups: list[dict[tuple, list[dict]]] = []
+    for slot in slots:
+        by_identity: dict[tuple, list[dict]] = {}
+        for row in slot.candidates:
+            by_identity.setdefault(identity(row), []).append(row)
+        groups.append(by_identity)
+    edges = [list(by_identity) for by_identity in groups]
+    for keys in edges:
+        rng.shuffle(keys)
+    owner: dict[tuple, int] = {}
+    held: list[set] = [set() for _ in slots]
+    units = [index for index, slot in enumerate(slots) for _ in range(slot.quota)]
+    rng.shuffle(units)
+    for start in units:
+        # Breadth-first search for an augmenting path: start -> identity -> its owner -> another identity ... -> free.
+        parent: dict[tuple, int] = {}  # identity -> slot it was reached from
+        via: dict[int, tuple] = {}  # slot -> identity it holds that the path takes from it
+        seen_slots, queue, found = {start}, deque([start]), None
+        while queue and found is None:
+            slot_index = queue.popleft()
+            for key in edges[slot_index]:
+                if key in parent or key in held[slot_index]:
+                    continue
+                parent[key] = slot_index
+                current = owner.get(key)
+                if current is None:
+                    found = key
+                    break
+                if current not in seen_slots:
+                    seen_slots.add(current)
+                    via[current] = key
+                    queue.append(current)
+        if found is None:
+            return None
+        key = found
+        while True:
+            slot_index = parent[key]
+            previous = owner.get(key)
+            if previous is not None:
+                held[previous].discard(key)
+            owner[key] = slot_index
+            held[slot_index].add(key)
+            if slot_index == start:
+                break
+            key = via[slot_index]
+    chosen = []
+    for index, keys in enumerate(held):
+        for key in keys:
+            chosen.append(rng.choice(groups[index][key]))
     return chosen
 
 

@@ -9,7 +9,7 @@
 #   --docker  run Playwright inside the official Ubuntu 24.04 image (mcr.microsoft.com/playwright:v<version>-noble)
 #             with host networking; use it for WebKit on hosts whose system libraries Playwright does not support.
 #   --dist    test the production build instead of the Vite dev server: `npm run build` (with the chunk checks),
-#             then frontend/dist served by Nginx 1.24 (Docker) with the production files from deploy/nginx,
+#             then that build (in the run's work directory, not frontend/dist) served by Nginx 1.24 (Docker) with the production files from deploy/nginx,
 #             rendered as scripts/setup.sh renders the HTTP site (same CSP, caching and API proxying).
 # TEST_DATABASE_ADMIN_URL may come from the environment (CI); otherwise the local test cluster is used.
 # shellcheck source=scripts/lib/common.sh
@@ -105,8 +105,11 @@ wait_http "http://127.0.0.1:${api_port}/api/v1/health/ready" 60 || { cat "${work
 
 if ((dist)); then
   require_cmd docker
-  log "Building the production frontend (npm run build)"
-  (cd "${REPO_ROOT}/frontend" && npm run --silent build) >"${work}/build.log" 2>&1 || { cat "${work}/build.log"; die "Frontend build failed"; }
+  # Built into the run's own directory, never frontend/dist: a LAN preview may be serving frontend/dist.
+  dist_dir="${work}/dist"
+  log "Building the production frontend (npm run build) into ${dist_dir}"
+  (cd "${REPO_ROOT}/frontend" && BUILD_OUT_DIR="${dist_dir}" npm run --silent build) >"${work}/build.log" 2>&1 || { cat "${work}/build.log"; die "Frontend build failed"; }
+  chmod -R a+rX "${dist_dir}"
   tail -3 "${work}/build.log"
   ngx="${work}/nginx"; mkdir -p "${ngx}/conf.d" "${ngx}/snippets"; chmod 755 "${work}" "${ngx}" "${ngx}/conf.d" "${ngx}/snippets"
   for snippet in ai-club-common.conf ai-club-proxy.conf ai-club-headers-repeat.conf ai-club-campus-networks.conf; do cp "${REPO_ROOT}/deploy/nginx/${snippet}" "${ngx}/snippets/"; done
@@ -116,9 +119,9 @@ if ((dist)); then
       "${REPO_ROOT}/deploy/nginx/ai-club-http.conf.template" >"${ngx}/conf.d/ai-club.conf"
   chmod 644 "${ngx}"/conf.d/* "${ngx}"/snippets/*
   nginx_name="aiclub-e2e-nginx-$$"
-  log "Serving frontend/dist with the production Nginx configuration on ${web_port}"
+  log "Serving the test build with the production Nginx configuration on ${web_port}"
   docker run -d --rm --name "${nginx_name}" --network host -v "${ngx}/conf.d:/etc/nginx/conf.d:ro" \
-    -v "${ngx}/snippets:/etc/nginx/snippets:ro" -v "${REPO_ROOT}/frontend/dist:/srv/ai-club/current/frontend/dist:ro" \
+    -v "${ngx}/snippets:/etc/nginx/snippets:ro" -v "${dist_dir}:/srv/ai-club/current/frontend/dist:ro" \
     nginx:1.24 >/dev/null
   wait_http "http://127.0.0.1:${web_port}/api/v1/health/ready" 60 || { docker logs "${nginx_name}"; die "Nginx did not start"; }
   grep -q 'assets/index-' <<<"$(curl -fs "http://127.0.0.1:${web_port}/")" || die "Nginx is not serving the production build"

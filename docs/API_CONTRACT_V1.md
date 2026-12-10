@@ -101,7 +101,7 @@ analytics and exports (`?format=csv|xlsx|pdf`, optional `columns=department,year
 results exports hold only S.No, Student Name, Register Number, Marks Obtained, Total Marks, Percentage and Status by
 default). Assessment configs accept `bank_allocation: pooled|per_bank` and, for `per_bank`,
 `banks: [{bank_id, difficulty_mode: per_difficulty|unrestricted, counts{easy,medium,hard}, total_count}]`; the pool
-check adds `banks`, `bank_allocation` and `duplicates_excluded`. Students: `member_id` is optional on create, update
+check adds `banks`, `bank_allocation`, `shared_questions` (per-bank) and `duplicates_excluded` (pooled). Students: `member_id` is optional on create, update
 and import (the register number is used when it is absent).
 Student: `/student/assessments` (eligible published only), `/student/assessments/{id}` (instructions,
 deadline preview), `POST /student/assessments/{id}/start` `{access_code}`,

@@ -7,8 +7,12 @@ Assessments and student onboarding (2026-12-10; migration `0018_assessment_bank_
 
 - An assessment can take an exact number of questions from each of several banks (exact counts per difficulty or a
   total of any difficulty per bank), with a searchable bank picker, per-bank totals, a marks preview and per-bank pool
-  checks. The allocation is frozen at publication, every attempt is drawn bank by bank, and identical questions in two
-  banks are never served twice. Existing assessments keep the single-pool behaviour unchanged.
+  checks. The allocation is frozen at publication and every attempt is drawn bank by bank. A question held by two
+  banks is never served twice; a matching decides which bank serves it, so a valid allocation is always found when
+  one exists, whatever the bank order. Existing assessments keep the single-pool behaviour unchanged.
+- Browser tests on the production build (`scripts/dev/e2e.sh --dist`) build into their own directory instead of
+  `frontend/dist`; `scripts/lan-redeploy.sh` redeploys the LAN preview with a staged build, backup-before-migrate,
+  a build swap and an automatic frontend rollback. CI runs the assessment and newsroom browser suites.
 - The results download is an academic summary: S.No, name, register number, marks, total, percentage and status for
   every eligible student (not attempted, in progress and pending evaluation shown as such), with optional class,
   timing and answer-count columns. Answers, activity and internal identifiers are no longer exported. The

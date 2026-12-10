@@ -41,3 +41,5 @@ __pycache__/
 
 # coverage data
 .coverage
+frontend/.dist-next/
+frontend/.dist-prev/
