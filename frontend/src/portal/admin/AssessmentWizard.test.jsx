@@ -19,6 +19,7 @@ function setup(extra = {}) {
 }
 
 const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+const pooled = async () => fireEvent.click(await screen.findByRole('radio', { name: /One pool from all banks/ }));
 
 async function completeBasics() {
   fireEvent.change(await screen.findByLabelText(/^Title/), { target: { value: 'Midterm' } });
@@ -39,6 +40,7 @@ describe('assessment wizard', () => {
   it('requires a bank, shows the available counts and checks every difficulty count against them', async () => {
     setup();
     await completeBasics();
+    await pooled();
     next();
     expect(await screen.findByText('Choose at least one question bank.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('checkbox', { name: /Python basics/ }));
@@ -57,6 +59,7 @@ describe('assessment wizard', () => {
   it('offers all eight difficulty modes and switches the count fields', async () => {
     setup();
     await completeBasics();
+    await pooled();
     fireEvent.click(await screen.findByRole('checkbox', { name: /Python basics/ }));
     next();
     const group = await screen.findByRole('group', { name: 'How should difficulty be chosen?' });
@@ -80,6 +83,7 @@ describe('assessment wizard', () => {
       'POST /api/v1/admin/assessments/a1/publish': { id: 'a1', publication: { eligible_students: 4 } },
     });
     await completeBasics();
+    await pooled();
     fireEvent.click(await screen.findByRole('checkbox', { name: /Python basics/ })); next();
     fireEvent.change(await screen.findByLabelText(/^Easy questions/), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText(/^Medium questions/), { target: { value: '2' } });
@@ -103,6 +107,7 @@ describe('assessment wizard', () => {
       '/api/v1/admin/assessments/a1/eligible-students': { items: [], total: 0, issues: [] },
     });
     await completeBasics();
+    await pooled();
     fireEvent.click(await screen.findByRole('checkbox', { name: /Python basics/ })); next();
     fireEvent.change(await screen.findByLabelText(/^Easy questions/), { target: { value: '2' } });
     fireEvent.change(screen.getByLabelText(/^Medium questions/), { target: { value: '2' } });
@@ -111,5 +116,87 @@ describe('assessment wizard', () => {
     expect(await screen.findByText('Not enough approved easy questions: requested 2, available 1.')).toBeInTheDocument();
     next();
     expect(await screen.findByRole('button', { name: 'Schedule' })).toBeDisabled();
+  });
+
+  describe('questions per bank', () => {
+    const TWO = {
+      items: [
+        { id: 'py', title: 'Python Programming', approved_by_difficulty: { easy: 15, medium: 10, hard: 10 } },
+        { id: 'db', title: 'Database Management', approved_by_difficulty: { easy: 8, medium: 6, hard: 6 } },
+        { id: 'ml', title: 'Machine Learning', approved_by_difficulty: { easy: 2, medium: 0, hard: 0 } },
+      ],
+      total: 3, page: 1, page_size: 100,
+    };
+    const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    it('adds banks once each, counts per bank and difficulty, and sends exactly 20 + 10', async () => {
+      const { calls } = setup({
+        '/api/v1/admin/question-banks': TWO,
+        'POST /api/v1/admin/assessments': () => jsonResponse({ id: 'a2', status: 'draft', marks_visible: false }, 201),
+        'POST /api/v1/admin/assessments/a2/pool-check': {
+          ...CHECK, requested: { easy: 15, medium: 8, hard: 7 }, questions_per_attempt: 30, max_marks: 52,
+          banks: [
+            { bank_id: 'py', title: 'Python Programming', requested: { easy: 10, medium: 5, hard: 5 }, available: { easy: 15, medium: 10, hard: 10, total: 35 } },
+            { bank_id: 'db', title: 'Database Management', requested: { easy: 5, medium: 3, hard: 2 }, available: { easy: 8, medium: 6, hard: 6, total: 20 } },
+          ],
+        },
+        '/api/v1/admin/assessments/a2/preview': { mode: 'sample_draw', questions: [] },
+        '/api/v1/admin/assessments/a2/eligible-students': { items: [], total: 4, issues: [] },
+      });
+      await completeBasics();
+      expect(await screen.findByRole('radio', { name: /Set questions per bank/ })).toBeChecked();
+      next();
+      expect(await screen.findByText('Add at least one question bank.')).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText('Search question banks'), { target: { value: 'python' } });
+      const picker = screen.getByLabelText('Question bank');
+      expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Python Programming (35 approved)']);
+      fireEvent.click(screen.getByRole('button', { name: 'Add question bank' }));
+      fireEvent.change(screen.getByLabelText('Question bank'), { target: { value: 'db' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add question bank' }));
+      // A bank that is already added is no longer offered.
+      expect(within(screen.getByLabelText('Question bank')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Machine Learning (2 approved)']);
+
+      fill(/^Easy from Python Programming/, '16');
+      next();
+      expect(await screen.findByText('Only 15 approved easy questions.')).toBeInTheDocument();
+      fill(/^Easy from Python Programming/, '10'); fill(/^Medium from Python Programming/, '5'); fill(/^Hard from Python Programming/, '5');
+      fill(/^Easy from Database Management/, '5'); fill(/^Medium from Database Management/, '3'); fill(/^Hard from Database Management/, '2');
+      const summary = screen.getByRole('table', { name: /from each bank/ });
+      expect(within(summary).getAllByRole('row').map((row) => row.textContent)).toEqual([
+        'Question bankEasyMediumHardTotal', 'Python Programming105520', 'Database Management53210', 'Total158730',
+      ]);
+      expect(screen.getByText(/Each student receives exactly/)).toHaveTextContent('exactly 30 questions from 2 banks');
+
+      next();
+      expect(await screen.findByText(/set for each bank on the Question banks step/)).toBeInTheDocument();
+      next();
+      fireEvent.click((await screen.findAllByRole('radio', { name: /By difficulty/ }))[0]);
+      expect(screen.getByText(/^Maximum marks:/)).toHaveTextContent('Maximum marks: 52');
+      next(); next(); next();
+      expect(await screen.findByRole('region', { name: 'Requested and available questions per bank' })).toHaveTextContent('Python Programming10 easy, 5 medium, 5 hard');
+      const create = calls.find((call) => call.method === 'POST' && call.path === '/api/v1/admin/assessments');
+      expect(create.body).toMatchObject({
+        bank_allocation: 'per_bank', bank_ids: ['py', 'db'], total_count: 30,
+        banks: [
+          { bank_id: 'py', difficulty_mode: 'per_difficulty', counts: { easy: 10, medium: 5, hard: 5 } },
+          { bank_id: 'db', difficulty_mode: 'per_difficulty', counts: { easy: 5, medium: 3, hard: 2 } },
+        ],
+        marks: { scheme: 'per_difficulty', easy: '1', medium: '2', hard: '3' },
+      });
+    });
+
+    it('switches a bank to any difficulty and removes banks', async () => {
+      setup({ '/api/v1/admin/question-banks': TWO });
+      await completeBasics();
+      fireEvent.click(await screen.findByRole('button', { name: 'Add question bank' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add question bank' }));
+      fireEvent.change(screen.getByLabelText('Difficulty for Python Programming'), { target: { value: 'any' } });
+      fill(/^Questions from Python Programming/, '4');
+      expect(screen.queryByLabelText(/^Easy from Python Programming/)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Database Management' }));
+      expect(screen.queryByRole('listitem', { name: 'Question bank Database Management' })).not.toBeInTheDocument();
+      expect(screen.getByText(/Each student receives exactly/)).toHaveTextContent('exactly 4 questions from 1 bank');
+    });
   });
 });

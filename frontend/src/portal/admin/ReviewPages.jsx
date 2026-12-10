@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BarChart3, ClipboardCheck, ClipboardList, Download, Eye, EyeOff, Send, Undo2 } from 'lucide-react';
+import { ArrowLeft, BarChart3, ClipboardCheck, ClipboardList, Eye, EyeOff, Send, Undo2 } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
 import { v1 } from '../../lib/apiV1';
 import { allowed, P } from '../../lib/permissions';
@@ -9,7 +9,8 @@ import { formatDateTime } from '../../site/format';
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, Input, Skeleton, Textarea, Toggle, useToast } from '../../ui';
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
-import { DIFFICULTY_TONE, downloadFile, errorText, query, TYPE_LABELS } from './api';
+import ResultsDownload from './ResultsDownload';
+import { DIFFICULTY_TONE, errorText, query, TYPE_LABELS } from './api';
 
 const ATTEMPT_STATUS = { in_progress: { label: 'In progress', tone: 'warning' }, submitted: { label: 'Submitted', tone: 'success' } };
 const REASON = { student: 'Submitted by the student', expired: 'Time ran out', closed_by_admin: 'Closed by an administrator' };
@@ -43,7 +44,6 @@ function ResultsControls({ assessment, reload }) {
     try { await call(); toast({ title: success, tone: 'success' }); reload(); }
     catch (cause) { toast({ title: 'Action failed', description: errorText(cause), tone: 'danger' }); } finally { setBusy(''); }
   }
-  const exportFile = (format) => downloadFile(`${base}/results/export?format=${format}`, `results.${format}`).catch((cause) => toast({ title: 'Export failed', description: errorText(cause), tone: 'danger' }));
   return <Card className="grid gap-4 p-5" role="region" aria-labelledby="release-title">
     <h2 id="release-title" className="m-0 text-base">Results and student visibility</h2>
     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -57,9 +57,7 @@ function ResultsControls({ assessment, reload }) {
         ? <Button icon={Undo2} loading={busy === 'withhold'} onClick={() => run('withhold', () => v1.post(`${base}/withhold-results`, {}), 'Results withheld')}>Withhold results</Button>
         : <Button variant="primary" icon={Send} loading={busy === 'release'} onClick={() => run('release', () => v1.post(`${base}/release-results`, {}), 'Results released')}>Release results</Button>}
     </div>}
-    {canExport && <div className="flex flex-wrap gap-2" role="group" aria-label="Download results">
-      {['csv', 'xlsx', 'pdf'].map((format) => <Button key={format} size="sm" icon={Download} onClick={() => exportFile(format)}>{format.toUpperCase()}</Button>)}
-    </div>}
+    {canExport && <ResultsDownload assessmentId={assessment.id} size="sm" />}
   </Card>;
 }
 
@@ -68,7 +66,7 @@ export function AssessmentAttempts({ assessmentId }) {
   const attempts = useResource(`/admin/assessments/${encodeURIComponent(assessmentId)}/attempts`);
   const rows = (attempts.data?.items || []).map((item) => ({ ...item, name: item.student.name, member_id: item.student.member_id }));
   const columns = [
-    { key: 'name', header: 'Student', render: (row) => <span><span className="font-semibold">{row.name}</span><span className="block text-xs text-subtle">{row.member_id}{row.student.register_number ? ` · ${row.student.register_number}` : ''}</span></span> },
+    { key: 'name', header: 'Student', render: (row) => <span><span className="font-semibold">{row.name}</span><span className="block text-xs text-subtle">{row.student.register_number || row.member_id}</span></span> },
     { key: 'attempt_number', header: 'Attempt' },
     { key: 'status', header: 'Status', render: (row) => <span className="inline-flex flex-wrap gap-1"><Badge tone={ATTEMPT_STATUS[row.status]?.tone}>{ATTEMPT_STATUS[row.status]?.label || row.status}</Badge>{row.submission_reason && <span className="text-xs text-subtle">{REASON[row.submission_reason] || row.submission_reason}</span>}</span> },
     { key: 'submitted_at', header: 'Submitted', render: (row) => formatDateTime(row.submitted_at) || '—' },
@@ -163,7 +161,7 @@ export function AttemptReview({ attemptId }) {
   const attempt = data?.attempt;
   return <>
     <PortalHeading eyebrow="Attempt review" title={attempt ? `${attempt.student.name}, attempt ${attempt.attempt_number}` : 'Attempt'}
-      description={data ? `${data.assessment.title} · ${attempt.student.member_id}` : undefined}
+      description={data ? `${data.assessment.title} · ${attempt.student.register_number || attempt.student.member_id}` : undefined}
       actions={<>{data && <Button to={`/admin/assessment-review/${encodeURIComponent(data.assessment.id)}`} icon={ArrowLeft}>All attempts</Button>}</>} />
     {loading && <Skeleton className="h-64" />}
     {error && <ErrorState title="Attempt could not be loaded" error={error} onRetry={retry} />}

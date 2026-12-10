@@ -47,6 +47,13 @@ Bulk operations:
 
 ## Account rules
 
+- **Students need no Member ID.** The Add and Edit Student forms, the import template and the student export use the
+  register number as the visible identifier. When a student is created or imported without a Member ID, the register
+  number is stored as the internal member ID (sign-in works with the register number or email). When such a student's
+  register number changes, the internal member ID follows it; a Member ID that differs from the register number
+  (older accounts) is kept unchanged. `member_id` stays optional in the API for compatibility, and legacy import files
+  with a Member ID column still work (blank cells use the register number). Duplicate register numbers are rejected
+  (409, `fields: {academic_roll_number}`), never merged.
 - Member ID and register number are unique and compared case-insensitively. Each is also checked against the other identifier columns of all accounts, so one person's member ID cannot be another person's register number. Conflicts return 409 `DUPLICATE_IDENTITY` with the conflicting `fields`.
 - New and reset accounts get a random temporary password, shown once, with `must_change_password` set. A reset also revokes all sessions and unused reset tokens.
 - Students cannot change identity fields (member ID, register number, name, email, department, year, batch, section, group, role, status, permissions). An attempt returns 403 `PROTECTED_FIELD` and is written to the audit log with status `blocked`.

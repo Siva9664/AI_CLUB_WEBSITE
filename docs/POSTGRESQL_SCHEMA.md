@@ -141,6 +141,7 @@ Migration `010_assessment_question_bank_and_attempt_snapshots.sql` extends the e
 
 * `assessments` stores draft/published lifecycle, title and instructions, date window, duration, attempt cap, assignment mode, subject/topic filters, exact difficulty counts, per-difficulty/custom marks, optional passing score, randomization mode, negative marking, and result visibility policy.
 * A database check enforces `easy_count + medium_count + hard_count = question_count` for published assessments. The API also verifies pool availability, difficulty distribution, marks, date ordering, and passing score before publication.
+* `assessment_source_banks` links an assessment to its banks in order (`position`, unique per assessment). Since migration `0018` each link also holds the bank's own allocation (`difficulty_mode`, `easy_count`, `medium_count`, `hard_count`, `question_count`, with a check that exact counts add up). `assessments.bank_allocation` is `pooled` (one pool, as before) or `per_bank`; a published `per_bank` assessment must carry its frozen `bank_plan` (JSON array), enforced by a check constraint.
 * `assessment_questions` freezes the published question and scoring versions. A randomized assessment stores the complete approved candidate pool and uses the configured exact distribution for each attempt.
 * `assessment_assigned_students`, `assessment_student_groups`, and `assessment_group_members` persist student/group eligibility. Profile section, team, and batch fields support academic filters.
 

@@ -25,11 +25,12 @@ async function chooseAction(row, subject, label) {
 }
 
 describe('student validation', () => {
-  const valid = { member_id: 'SIET-S-9', academic_roll_number: '22CS9', name: 'Test Person', email: '', academic_year: '', send_email: false };
-  it('accepts a complete form and rejects bad identifiers', () => {
+  const valid = { academic_roll_number: '22CS9', name: 'Test Person', email: '', academic_year: '', send_email: false };
+  it('accepts a complete form without a member ID and rejects bad identifiers', () => {
     expect(validateStudent(valid, { creating: true })).toEqual({});
-    const errors = validateStudent({ ...valid, member_id: 'a b', academic_roll_number: '1', name: 'x', email: 'nope', academic_year: '9' }, { creating: true });
-    expect(Object.keys(errors).sort()).toEqual(['academic_roll_number', 'academic_year', 'email', 'member_id', 'name']);
+    const errors = validateStudent({ ...valid, academic_roll_number: '1', name: 'x', email: 'nope', academic_year: '9' }, { creating: true });
+    expect(Object.keys(errors).sort()).toEqual(['academic_roll_number', 'academic_year', 'email', 'name']);
+    expect(validateStudent({ ...valid, academic_roll_number: '22 CS#9' }, { creating: true }).academic_roll_number).toBeTruthy();
   });
 });
 
@@ -37,7 +38,9 @@ describe('students page', () => {
   it('lists students from the API with their status and filters facets', async () => {
     const { calls } = setup();
     const row = await rowOf('Anitha Rao');
-    expect(within(row).getByText('SIET-S-001')).toBeInTheDocument();
+    expect(within(row).getByText('22CS001')).toBeInTheDocument();
+    expect(within(row).queryByText('SIET-S-001')).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Member ID' })).not.toBeInTheDocument();
     expect(within(row).getByText('active')).toBeInTheDocument();
     expect(within(await rowOf('Bala Kumar')).getByText('suspended')).toBeInTheDocument();
     expect(await screen.findByRole('option', { name: 'CSE (2)' })).toBeInTheDocument();
@@ -60,7 +63,8 @@ describe('students page', () => {
     const { calls } = setup();
     fireEvent.click(await screen.findByRole('button', { name: 'Add student' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create student' }));
-    expect(await screen.findByText('Enter a member ID of at least 3 characters.')).toBeInTheDocument();
+    expect(await screen.findByText('Enter a register number of at least 3 characters.')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Member ID/)).not.toBeInTheDocument();
     expect(screen.getByText('Enter the full name.')).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST' && call.path === '/api/v1/admin/students')).toBe(false);
   });
@@ -68,16 +72,27 @@ describe('students page', () => {
   it('shows the temporary password once after creating a student', async () => {
     const { calls } = setup({ 'POST /api/v1/admin/students': () => jsonResponse({ student: { ...ANITHA, id: 's3', name: 'New Person', member_id: 'SIET-S-003' }, temporary_password: 'Temp-Pass-123' }, 201) });
     fireEvent.click(await screen.findByRole('button', { name: 'Add student' }));
-    fireEvent.change(screen.getByLabelText(/Member ID/), { target: { value: 'SIET-S-003' } });
     fireEvent.change(screen.getByLabelText(/Register number/), { target: { value: '22CS003' } });
     fireEvent.change(screen.getByLabelText(/Full name/), { target: { value: 'New Person' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create student' }));
     expect(await screen.findByText('Temp-Pass-123')).toBeInTheDocument();
-    expect(calls.find((call) => call.method === 'POST' && call.path === '/api/v1/admin/students').body).toMatchObject({ member_id: 'SIET-S-003', academic_roll_number: '22CS003', name: 'New Person' });
+    const created = calls.find((call) => call.method === 'POST' && call.path === '/api/v1/admin/students').body;
+    expect(created).toMatchObject({ academic_roll_number: '22CS003', name: 'New Person' });
+    expect(created).not.toHaveProperty('member_id');
     fireEvent.click(screen.getByRole('button', { name: 'I have saved it' }));
     await waitFor(() => expect(screen.queryByText('Temp-Pass-123')).not.toBeInTheDocument());
     expect(JSON.stringify({ ...localStorage })).not.toContain('Temp-Pass-123');
     expect(JSON.stringify({ ...sessionStorage })).not.toContain('Temp-Pass-123');
+  });
+
+  it('edits a student without asking for or sending a member ID', async () => {
+    const { calls } = setup({ 'PATCH /api/v1/admin/students/s1': () => jsonResponse({ student: { ...ANITHA, section: 'B' } }) });
+    fireEvent.click(within(await rowOf('Anitha Rao')).getByRole('button', { name: 'Edit Anitha Rao' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit student' });
+    expect(within(dialog).queryByLabelText(/Member ID/)).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText(/^Section/), { target: { value: 'B' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ section: 'B' }));
   });
 
   it('asks for confirmation before deleting and only deletes after confirming', async () => {

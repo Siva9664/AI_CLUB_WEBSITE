@@ -49,7 +49,7 @@ export default function StudentBulkUpload({ onClose, onCreated }) {
   const rows = (preview?.rows || []).map((row, index) => ({ ...row, id: String(row.row ?? index) }));
   const columns = [
     { key: 'row', header: 'Row' },
-    { key: 'member_id', header: 'Member ID' },
+    { key: 'academic_roll_number', header: 'Register number', render: (row) => row.academic_roll_number || row.member_id || '—' },
     { key: 'name', header: 'Name' },
     { key: 'errors', header: 'Problems', sortable: false, render: (row) => (row.errors?.length ? <ul className="m-0 list-disc pl-4">{row.errors.map((message) => <li key={message}>{message}</li>)}</ul> : <Badge tone="success">Valid</Badge>) },
   ];
@@ -65,7 +65,7 @@ export default function StudentBulkUpload({ onClose, onCreated }) {
       <p className="m-0 text-sm text-muted">Download the temporary credentials now and deliver each one privately. They are not shown again.</p>
       <div><Button icon={Download} variant="primary" onClick={() => saveCredentials(created.credentials_csv)}>Download credentials (CSV)</Button></div>
     </div> : <div className="grid gap-4">
-      <p className="m-0 text-sm text-muted">Required columns: Student Name, Member ID, Email ID. Format identifiers as text to keep leading zeros.</p>
+      <p className="m-0 text-sm text-muted">Required columns: Student Name, Register Number, Email ID. Member ID is not needed (older templates that include it still work). Format register numbers as text to keep leading zeros.</p>
       <div><Button size="sm" icon={Download} onClick={() => downloadFile('/admin/students/import/template?format=xlsx', 'student-import-template.xlsx').catch((cause) => setError(errorText(cause)))}>Download Excel template</Button></div>
       <div className="ui-field">
         <label htmlFor="student-import-file" className="ui-label">Excel or CSV file</label>

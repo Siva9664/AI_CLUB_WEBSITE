@@ -1,8 +1,10 @@
 """Student-facing listings and results, admin review, live monitoring, analytics, exports and release."""
 
 import io
+import re
 from datetime import datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +12,7 @@ from app.core.database import from_json, one, rows, scalar
 from app.services.assessments import attempts, clock
 from app.services.assessments.common import FOUR_PLACES, dec, iso, num, percentage, problem
 from app.services.assessments.eligibility import ELIGIBLE_SQL, roster_sql
-from app.services.assessments.importer import to_csv, to_xlsx
+from app.services.assessments.importer import to_csv
 
 # ---------------------------------------------------------------- outcome
 
@@ -526,105 +528,195 @@ async def analytics(db: AsyncSession, assessment: dict) -> dict:
 
 # ----------------------------------------------------------------- exports
 
-EXPORT_HEADERS = [
-    "Student Name",
-    "Member ID",
-    "Register Number",
-    "Department",
-    "Academic Year",
-    "Batch",
-    "Section",
-    "Attempt",
-    "Status",
-    "Submission Reason",
-    "Started At",
-    "Submitted At",
-    "Answered",
-    "Questions",
-    "Obtained Marks",
-    "Maximum Marks",
-    "Percentage",
-    "Result",
-    "Evaluation",
-    "Integrity Events",
-]
+# The results workbook is an academic summary only: no answers, questions, activity, devices or internal identifiers.
+EXPORT_HEADERS = ["S.No", "Student Name", "Register Number", "Marks Obtained", "Total Marks", "Percentage", "Status"]
+OPTIONAL_COLUMNS = {
+    "department": "Department",
+    "year": "Year",
+    "section": "Section",
+    "submission_date": "Submission Date",
+    "submission_time": "Submission Time",
+    "duration": "Duration (minutes)",
+    "correct": "Correct Answers",
+    "incorrect": "Incorrect Answers",
+    "unanswered": "Unanswered Questions",
+}
+STATUS_LABELS = {
+    "submitted": "Submitted",
+    "pending": "Evaluation Pending",
+    "in_progress": "In Progress",
+    "not_attempted": "Not Attempted",
+}
+IST = ZoneInfo("Asia/Kolkata")
+
+EXPORT_ATTEMPTS_SQL = """
+SELECT t.id, t.student_id, t.attempt_number, t.status, t.started_at, t.submitted_at, t.obtained_marks, t.max_marks,
+       t.evaluation_completed_at,
+       (SELECT count(*) FROM assessment_attempt_questions q WHERE q.attempt_id = t.id) AS question_total,
+       (SELECT count(*) FROM assessment_attempt_questions q WHERE q.attempt_id = t.id AND q.is_correct IS TRUE) AS correct_count,
+       (SELECT count(*) FROM assessment_answers s WHERE s.attempt_id = t.id AND s.answered) AS answered_count
+FROM assessment_attempts t WHERE t.assessment_id = :a
+ORDER BY t.student_id, t.attempt_number
+"""
+EXPORT_STUDENTS_SQL = """
+SELECT u.id AS student_id, u.name, coalesce(nullif(p.academic_roll_number, ''), u.roll_number, '') AS register_number,
+       coalesce(p.department, '') AS department, p.academic_year, coalesce(p.section, '') AS section
+FROM users u LEFT JOIN student_profiles p ON p.user_id = u.id WHERE u.id = ANY(:ids)
+"""
 
 
-async def export_rows(db: AsyncSession, assessment: dict) -> list[list]:
+def export_columns(requested: list[str] | None) -> list[str]:
+    """Validated optional column keys, in their canonical order (none by default)."""
+    wanted = {key.strip() for key in requested or [] if key and key.strip()}
+    unknown = sorted(wanted - set(OPTIONAL_COLUMNS))
+    if unknown:
+        raise problem(422, f"Unknown export column(s): {', '.join(unknown)}.", "VALIDATION_ERROR", allowed=list(OPTIONAL_COLUMNS))
+    return [key for key in OPTIONAL_COLUMNS if key in wanted]
+
+
+def _official(student_attempts: list[dict]) -> dict | None:
+    """The attempt that represents the student: the latest submitted one, else the attempt still in progress."""
+    submitted = [item for item in student_attempts if item["status"] == "submitted"]
+    if submitted:
+        return submitted[-1]
+    return student_attempts[-1] if student_attempts else None
+
+
+def _natural(value: str) -> tuple:
+    return tuple(int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", value or ""))
+
+
+async def export_rows(db: AsyncSession, assessment: dict, optional: list[str] | None = None) -> list[list]:
+    """One row per student (eligible or attempted): marks only for evaluated, submitted attempts."""
+    optional = optional or []
     await attempts.settle_due(db, assessment_id=assessment["id"])
-    attempt_rows = await rows(
-        db, ATTEMPT_LIST_SQL + " WHERE t.assessment_id = :a ORDER BY u.name, u.member_id, t.attempt_number", {"a": assessment["id"]}
-    )
-    attempted = {row["student_id"] for row in attempt_rows}
-    roster = [
-        row
-        for row in await rows(db, roster_sql() + " ORDER BY u.name, u.member_id", {"assessment_id": assessment["id"]})
-        if row["student_id"] not in attempted
-    ]
-    records: list[tuple[str, list]] = []
-    for row in attempt_rows:
-        result = outcome(row, assessment)
-        pending = int(row["pending_questions"] or 0)
-        records.append(
-            (
-                f"{row['name']}\x00{row['member_id']}\x00{row['attempt_number']:04d}",
-                [
-                    row["name"],
-                    row["member_id"],
-                    row["register_number"],
-                    row["department"],
-                    row["academic_year"],
-                    row["batch"],
-                    row["section"],
-                    row["attempt_number"],
-                    row["status"],
-                    row["submission_reason"] if row["status"] == "submitted" else "",
-                    iso(row["started_at"]) or "",
-                    iso(row["submitted_at"]) or "",
-                    int(row["answered_count"] or 0),
-                    int(row["question_total"] or 0),
-                    "" if result["obtained"] is None or row["status"] != "submitted" else f"{dec(row['obtained_marks']):.2f}",
-                    "" if result["max"] is None else f"{dec(row['max_marks']):.2f}",
-                    "" if result["percentage_text"] is None or row["status"] != "submitted" else result["percentage_text"],
-                    "Pass" if result["passed"] is True else "Fail" if result["passed"] is False else "",
-                    "Complete" if result["evaluation_complete"] else (f"Pending ({pending})" if row["status"] == "submitted" else "In progress"),
-                    int(row["event_count"] or 0),
-                ],
-            )
-        )
-    for row in roster:
-        records.append(
-            (
-                f"{row['name']}\x00{row['member_id']}\x000000",
-                [
-                    row["name"],
-                    row["member_id"],
-                    row["register_number"],
-                    row["department"],
-                    row["academic_year"],
-                    row["batch"],
-                    row["section"],
-                    "",
-                    "not_started",
-                    "",
-                    "",
-                    "",
-                    0,
-                    "",
-                    "",
-                    num(assessment["max_marks"]) or "",
-                    "",
-                    "",
-                    "",
-                    0,
-                ],
-            )
-        )
-    records.sort(key=lambda item: item[0].lower())
-    return [record for _key, record in records]
+    by_student: dict[str, list[dict]] = {}
+    for item in await rows(db, EXPORT_ATTEMPTS_SQL, {"a": assessment["id"]}):
+        by_student.setdefault(item["student_id"], []).append(item)
+    roster = {row["student_id"] for row in await rows(db, roster_sql(), {"assessment_id": assessment["id"]})}
+    students = await rows(db, EXPORT_STUDENTS_SQL, {"ids": sorted(roster | set(by_student))})
+    students.sort(key=lambda row: (_natural(row["register_number"]), (row["name"] or "").lower(), row["student_id"]))
+    assessment_max = assessment.get("max_marks")
+    records = []
+    for serial, student in enumerate(students, start=1):
+        attempt = _official(by_student.get(student["student_id"], []))
+        maximum = (attempt or {}).get("max_marks") or assessment_max
+        obtained = percent = None
+        if attempt is None:
+            status = "not_attempted"
+        elif attempt["status"] == "submitted" and attempt.get("evaluation_completed_at") is not None:
+            status = "submitted"
+            obtained = dec(attempt["obtained_marks"]) if attempt.get("obtained_marks") is not None else None
+            if obtained is not None and maximum:
+                percent = (obtained / dec(maximum)).quantize(Decimal("0.000001"))
+        elif attempt["status"] == "submitted":
+            status = "pending"
+        else:
+            status = "in_progress"
+        record = [
+            serial,
+            student["name"] or "",
+            student["register_number"] or "",
+            None if obtained is None else float(obtained),
+            None if maximum is None else float(dec(maximum)),
+            None if percent is None else float(percent),
+            STATUS_LABELS[status],
+        ]
+        submitted = attempt is not None and attempt["status"] == "submitted"
+        total = int((attempt or {}).get("question_total") or 0)
+        answered = int((attempt or {}).get("answered_count") or 0)
+        correct = int((attempt or {}).get("correct_count") or 0)
+        final = status == "submitted"
+        local = attempt["submitted_at"].astimezone(IST) if submitted and attempt.get("submitted_at") else None
+        extra = {
+            "department": student["department"] or "",
+            "year": student["academic_year"],
+            "section": student["section"] or "",
+            "submission_date": local.strftime("%Y-%m-%d") if local else "",
+            "submission_time": local.strftime("%H:%M:%S") if local else "",
+            "duration": (
+                round((attempt["submitted_at"] - attempt["started_at"]).total_seconds() / 60, 1)
+                if submitted and attempt.get("submitted_at") and attempt.get("started_at")
+                else None
+            ),
+            "correct": correct if final else None,
+            "incorrect": answered - correct if final else None,
+            "unanswered": total - answered if final else None,
+        }
+        record.extend(extra[key] for key in optional)
+        records.append(record)
+    return records
 
 
-def export_pdf(assessment: dict, records: list[list]) -> bytes:
+def export_headers(optional: list[str] | None = None) -> list[str]:
+    return EXPORT_HEADERS + [OPTIONAL_COLUMNS[key] for key in optional or []]
+
+
+def results_xlsx(headers: list[str], records: list[list]) -> bytes:
+    """A single formatted worksheet: bold frozen header, filter, numeric marks, % format, text register numbers."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Results"
+    sheet.append(headers)
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill("solid", fgColor="E8EEF7")
+        cell.alignment = Alignment(vertical="center")
+    percent_col = headers.index("Percentage") + 1
+    numeric = {
+        "S.No",
+        "Marks Obtained",
+        "Total Marks",
+        "Percentage",
+        "Year",
+        "Duration (minutes)",
+        "Correct Answers",
+        "Incorrect Answers",
+        "Unanswered Questions",
+    }
+    for row_index, record in enumerate(records, start=2):
+        for col_index, (title, value) in enumerate(zip(headers, record, strict=True), start=1):
+            cell = sheet.cell(row=row_index, column=col_index)
+            if value is None or value == "":
+                continue
+            if title in numeric and isinstance(value, (int, float)):
+                cell.value = value
+                if col_index == percent_col:
+                    cell.number_format = "0.00%"
+                elif title in ("Marks Obtained", "Total Marks"):
+                    cell.number_format = "0.##"
+            else:
+                # Text from students (names, register numbers) is stored as a literal string: never a formula,
+                # and register numbers keep their leading zeros.
+                cell.value = str(value)
+                cell.data_type = "s"
+                cell.number_format = "@"
+    widths = {"S.No": 7, "Student Name": 32, "Register Number": 18, "Marks Obtained": 15, "Total Marks": 12, "Percentage": 12, "Status": 20}
+    for col_index, title in enumerate(headers, start=1):
+        longest = max([len(str(title))] + [len(str(record[col_index - 1] or "")) for record in records])
+        sheet.column_dimensions[get_column_letter(col_index)].width = max(widths.get(title, 0), min(48, longest + 3))
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(1, len(records) + 1)}"
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _text(title: str, value) -> str:
+    if value is None:
+        return ""
+    if title == "Percentage":
+        return f"{value * 100:.2f}%"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def export_pdf(assessment: dict, headers: list[str], records: list[list]) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import getSampleStyleSheet
@@ -643,10 +735,8 @@ def export_pdf(assessment: dict, records: list[list]) -> bytes:
         bottomMargin=12 * mm,
         title=f"Results - {assessment['title']}",
     )
-    columns = [0, 1, 2, 3, 7, 8, 12, 13, 14, 15, 16, 17, 18]
-    header = [EXPORT_HEADERS[i] for i in columns]
-    body = [[Paragraph(_escape(str(record[i])), small) for i in columns] for record in records]
-    table = Table([[Paragraph(f"<b>{_escape(h)}</b>", small) for h in header], *body], repeatRows=1)
+    body = [[Paragraph(_escape(_text(title, value)), small) for title, value in zip(headers, record, strict=True)] for record in records]
+    table = Table([[Paragraph(f"<b>{_escape(h)}</b>", small) for h in headers], *body], repeatRows=1)
     table.setStyle(
         TableStyle(
             [
@@ -672,18 +762,26 @@ def _escape(value: str) -> str:
     return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-async def export(db: AsyncSession, assessment: dict, fmt: str) -> tuple[bytes, str, str]:
-    records = await export_rows(db, assessment)
-    safe_title = "".join(ch if ch.isalnum() else "-" for ch in assessment["title"]).strip("-")[:60] or "assessment"
+def export_filename(title: str, ext: str) -> str:
+    """``Assessment_Name_Results_YYYY-MM-DD.ext`` (the date in India Standard Time)."""
+    name = re.sub(r"[^A-Za-z0-9]+", "_", title or "").strip("_")[:80] or "Assessment"
+    return f"{name}_Results_{clock.now().astimezone(IST):%Y-%m-%d}.{ext}"
+
+
+async def export(db: AsyncSession, assessment: dict, fmt: str, columns: list[str] | None = None) -> tuple[bytes, str, str]:
+    optional = export_columns(columns)
+    headers = export_headers(optional)
+    records = await export_rows(db, assessment, optional)
     if fmt == "csv":
-        return to_csv(EXPORT_HEADERS, records), "text/csv; charset=utf-8", f"{safe_title}-results.csv"
+        text = [[_text(title, value) for title, value in zip(headers, record, strict=True)] for record in records]
+        return to_csv(headers, text), "text/csv; charset=utf-8", export_filename(assessment["title"], "csv")
     if fmt == "xlsx":
         return (
-            to_xlsx("Results", EXPORT_HEADERS, records),
+            results_xlsx(headers, records),
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            f"{safe_title}-results.xlsx",
+            export_filename(assessment["title"], "xlsx"),
         )
-    return export_pdf(assessment, records), "application/pdf", f"{safe_title}-results.pdf"
+    return export_pdf(assessment, headers, records), "application/pdf", export_filename(assessment["title"], "pdf")
 
 
 # ----------------------------------------------------------------- release

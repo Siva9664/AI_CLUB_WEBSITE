@@ -32,7 +32,13 @@ The schema changes are in `backend/alembic/versions/0004_assessment_engine.py`. 
 ## Assessment wizard and lifecycle
 
 - **Configuration:**
-  - one or more source banks;
+  - one or more source banks, allocated in one of two ways (`bank_allocation`):
+    - `per_bank` (the default for new assessments): each selected bank contributes its own number of questions,
+      either exact easy/medium/hard counts or a total of any difficulty. Example: 20 from *Python Programming*
+      (10 easy, 5 medium, 5 hard) and 10 from *Database Management* (5, 3, 2) always serve exactly 30 questions.
+      See [Questions from several banks](#questions-from-several-banks).
+    - `pooled` (every assessment created before 2026-12-10): the global counts below are drawn from all selected
+      banks together, exactly as before;
   - `difficulty_mode`: `unrestricted` or `per_difficulty`, with exact easy/medium/hard counts (any combination,
     including zeros);
   - fixed or randomized selection;
@@ -86,6 +92,34 @@ The schema changes are in `backend/alembic/versions/0004_assessment_engine.py`. 
 - **Integrity events:** events such as tab switches are only logged, never acted on automatically. The limit is 60 per
   minute per attempt, with 1 to 20 events per request.
 
+## Questions from several banks
+
+- **Request:** `bank_allocation: "per_bank"` with `banks: [{bank_id, difficulty_mode, counts, total_count}]`, in order.
+  `difficulty_mode` is `per_difficulty` (`counts` with exact easy/medium/hard numbers, at least one above zero) or
+  `unrestricted` (`total_count` questions of any difficulty). `bank_ids`, the global counts and `difficulty_mode` are
+  derived from the banks by the server; per-bank and global settings therefore never conflict. The server rejects
+  (422) duplicate banks, unknown banks, negative or non-integer counts, a bank with no questions and more than 200
+  questions in total.
+- **Storage:** one row per selected bank in `assessment_source_banks` (`position`, `difficulty_mode`, `easy_count`,
+  `medium_count`, `hard_count`, `question_count`; check constraints keep the counts consistent and a unique index keeps
+  the order). Publishing freezes the allocation as `assessments.bank_plan`, so later edits to banks or links never
+  change a published assessment or any attempt.
+- **Pool check and publish:** each bank is checked against its own approved, non-archived questions (and the question
+  type filter). Shortages are reported per bank (`Databases: Not enough approved hard questions: requested 2,
+  available 1.`) and block publication; questions from another bank never make up a shortfall. The report adds
+  `bank_allocation`, `banks` (per bank: `title`, `requested`, `available`) and `duplicates_excluded`.
+- **Duplicates across banks:** a question whose type, prompt and options (normalised for case and spacing) already
+  appear in an earlier selected bank is excluded from the later bank, so no attempt can contain the same question
+  twice. The exclusion is counted in the report and may cause a shortage, never a silent repeat.
+- **Attempt start:** the student's questions are drawn from the frozen pool bank by bank, exactly as the frozen plan
+  says, with the advisory lock that already makes start single-shot. The served questions, their order, marks and
+  snapshots are stored with the attempt; refreshing or resuming returns the same attempt, never a new draw.
+- **Fixed selection:** without chosen questions, each bank's questions are drawn once at publication. With chosen
+  questions, the chosen set must match every bank's counts.
+- **Marks:** equal marks give `marks × questions`. Marks by difficulty give Σ(count × marks) for exact banks; a bank
+  of any difficulty needs the same marks for every level when the selection is randomized, so every student has the
+  same maximum. The server's figure is authoritative; the wizard shows a preview.
+
 ## Grading and results
 
 - **Objective types** are graded automatically:
@@ -103,6 +137,20 @@ The schema changes are in `backend/alembic/versions/0004_assessment_engine.py`. 
   - the assessment is closed, or its close time has passed;
   - no attempt is in progress;
   - no answer is still waiting for manual evaluation.
+- **Results report** (`GET /admin/assessments/{id}/results/export?format=xlsx|csv|pdf[&columns=...]`, permission
+  `reports:export`): an academic summary only, one row per eligible or attempted student.
+  - Default columns: S.No, Student Name, Register Number, Marks Obtained, Total Marks, Percentage, Status.
+  - Status: `Submitted` (evaluated; marks shown), `Evaluation Pending` (submitted, manual grading outstanding; marks
+    blank), `In Progress` (marks blank, never shown as a final score), `Not Attempted` (eligible, never started;
+    marks blank, so it is distinct from a score of 0). With several attempts the latest submitted one counts.
+  - Optional `columns` (off by default): `department`, `year`, `section`, `submission_date`, `submission_time` (IST),
+    `duration` (minutes), `correct`, `incorrect`, `unanswered`. Unknown names return 422.
+  - Excel: one visible worksheet, bold frozen header, filter, sized columns, marks as numbers, the percentage as a
+    fraction with `0.00%` format, register numbers as text (leading zeros kept), every student-provided value stored
+    as a literal string (never a formula). CSV prefixes formula-like values with `'`.
+  - Never exported: questions, answers or options, answer keys, activity or integrity events, IP addresses, devices,
+    internal, member or attempt IDs, raw JSON. Individual attempts stay reviewable at `/admin/attempts/{id}`.
+  - File name: `Assessment_Name_Results_YYYY-MM-DD.xlsx` (date in IST).
 - **Student privacy:** `GET /student/attempts/{id}/result` returns `{visible: false}` unless marks visibility is on
   *and* results are released. Only then does it return `{visible: true, obtained, max}`. Visibility is off by default.
   Students never see keys, the percentage, or pass/fail.

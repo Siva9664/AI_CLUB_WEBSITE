@@ -11,7 +11,7 @@ import { Badge, Button, Card, EmptyState, ErrorState, LoadingState, Modal, Skele
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
 import { DIFFICULTY_TONE, errorText, TYPE_LABELS } from './api';
-import { availableFromBanks, buildPayload, emptyForm, formFromConfig, maximumMarks, modeById, questionsPerAttempt, STEPS, validateAll, validateStep } from './assessment-config';
+import { availableFromBanks, buildPayload, emptyForm, formFromConfig, maximumMarks, modeById, perBank, questionsPerAttempt, STEPS, validateAll, validateStep } from './assessment-config';
 import { BanksStep, BasicsStep, DifficultyStep, EligibilityStep, MarksStep, SettingsStep } from './WizardSteps';
 
 function PreviewStep({ state, form }) {
@@ -22,6 +22,17 @@ function PreviewStep({ state, form }) {
     <Card className="grid gap-3 p-4">
       <p className="m-0 flex flex-wrap items-center gap-2 font-semibold">{check.ok ? <Badge tone="success" icon={Check}>Ready to publish</Badge> : <Badge tone="danger">Needs attention</Badge>}</p>
       {!check.ok && <ul className="m-0 list-disc pl-5 text-sm" role="alert">{check.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
+      {check.banks?.length > 0 && <div className="ui-table-scroll" role="region" aria-label="Requested and available questions per bank" tabIndex={0}><table className="ui-table text-sm"><caption className="sr-only">Requested and available questions per bank</caption>
+        <thead><tr><th scope="col">Question bank</th><th scope="col">Requested</th><th scope="col">Available (approved)</th></tr></thead>
+        <tbody>{check.banks.map((bank) => {
+          const short = Object.entries(bank.requested).some(([level, wanted]) => (bank.available?.[level] ?? 0) < wanted);
+          const describe = (counts, keys) => keys.map((level) => `${counts?.[level] ?? 0} ${level === 'total' ? 'any difficulty' : level}`).join(', ');
+          const keys = Object.keys(bank.requested);
+          return <tr key={bank.bank_id}><th scope="row" className="[overflow-wrap:anywhere]">{bank.title}</th><td>{describe(bank.requested, keys)}</td>
+            <td className={short ? 'font-bold text-[var(--danger,#b42318)]' : ''}>{describe(bank.available, keys)}</td></tr>;
+        })}</tbody>
+      </table></div>}
+      {check.duplicates_excluded > 0 && <p className="m-0 text-sm text-muted">{check.duplicates_excluded} question{check.duplicates_excluded === 1 ? ' is' : 's are'} identical to a question in an earlier bank and will not be served twice.</p>}
       <div className="ui-table-scroll" role="region" aria-label="Requested and available questions" tabIndex={0}><table className="ui-table text-sm"><caption className="sr-only">Requested and available questions</caption>
         <thead><tr><th scope="col">Pool</th><th scope="col">Requested</th><th scope="col">Available (approved)</th></tr></thead>
         <tbody>{requested.map(([level, wanted]) => <tr key={level}><th scope="row">{level === 'total' ? 'All difficulties' : level}</th><td>{wanted}</td><td className={(check.available?.[level] ?? 0) < wanted ? 'font-bold text-[var(--danger,#b42318)]' : ''}>{check.available?.[level] ?? 0}</td></tr>)}</tbody>
@@ -58,7 +69,7 @@ function Summary({ form, assessmentId, check }) {
         <div><dt className="text-xs text-subtle">Opens</dt><dd className="m-0 font-semibold">{formatDateTime(form.opensAt)}</dd></div>
         <div><dt className="text-xs text-subtle">Closes</dt><dd className="m-0 font-semibold">{formatDateTime(form.closesAt)}</dd></div>
         <div><dt className="text-xs text-subtle">Duration</dt><dd className="m-0 font-semibold">{form.durationMinutes} min</dd></div>
-        <div><dt className="text-xs text-subtle">Questions</dt><dd className="m-0 font-semibold">{questionsPerAttempt(form)} ({mode.label.toLowerCase()})</dd></div>
+        <div><dt className="text-xs text-subtle">Questions</dt><dd className="m-0 font-semibold">{questionsPerAttempt(form)} ({perBank(form) ? `set per bank, ${form.bankPlan.length} bank${form.bankPlan.length === 1 ? '' : 's'}` : mode.label.toLowerCase()})</dd></div>
         <div><dt className="text-xs text-subtle">Maximum marks</dt><dd className="m-0 font-semibold">{maximum ?? check?.max_marks ?? 'Depends on draw'}</dd></div>
         <div><dt className="text-xs text-subtle">Attempts</dt><dd className="m-0 font-semibold">{form.attemptLimit}</dd></div>
         <div><dt className="text-xs text-subtle">Eligible</dt><dd className="m-0 font-semibold">{form.eligibility.who === 'all' ? 'All active students' : 'Selected students'}</dd></div>
@@ -85,7 +96,7 @@ function WizardBody({ initial, assessment, banks, banksState }) {
   const [preview, setPreview] = useState(null);
   const [confirm, setConfirm] = useState(false);
   const available = availableFromBanks(banks, form.bankIds);
-  const ctx = { available };
+  const ctx = { available, banks };
   const current = STEPS[step].id;
   const set = (patch) => { setPreview(null); setForm((value) => ({ ...value, ...patch })); };
 
@@ -173,7 +184,7 @@ function WizardBody({ initial, assessment, banks, banksState }) {
       <Card className="p-5 md:p-6">
         {current === 'basics' && <BasicsStep form={form} set={set} errors={errors} />}
         {current === 'banks' && <BanksStep form={form} set={set} errors={errors} banks={banks} loading={banksState.loading} error={banksState.error} />}
-        {current === 'difficulty' && <DifficultyStep form={form} set={set} errors={errors} available={available} />}
+        {current === 'difficulty' && <DifficultyStep form={form} set={set} errors={errors} available={available} banks={banks} />}
         {current === 'marks' && <MarksStep form={form} set={set} errors={errors} banks={banks} />}
         {current === 'eligibility' && <EligibilityStep form={form} set={set} errors={errors} />}
         {current === 'settings' && <SettingsStep form={form} set={set} errors={errors} canRelease={canRelease} />}

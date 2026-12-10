@@ -4,7 +4,7 @@ import re
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.exc import IntegrityError
 
 from app.core.audit import audit
@@ -56,7 +56,8 @@ class StudentFields(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    member_id: str = Field(min_length=3, max_length=80)
+    # Optional: when it is not given, the register number doubles as the account's internal member ID.
+    member_id: str | None = Field(default=None, min_length=3, max_length=80)
     academic_roll_number: str = Field(min_length=3, max_length=40)
     name: str = Field(min_length=2, max_length=160)
     email: str | None = Field(default=None, max_length=254)
@@ -66,11 +67,22 @@ class StudentFields(BaseModel):
     section: str = Field(default="", max_length=20)
     group: str = Field(default="", max_length=60)
 
+    _v_blank = field_validator("member_id", mode="before")(classmethod(lambda cls, v: None if isinstance(v, str) and not v.strip() else v))
     _v_member = field_validator("member_id")(classmethod(lambda cls, v: check_member_id(v)))
     _v_register = field_validator("academic_roll_number")(classmethod(lambda cls, v: check_register_number(v)))
     _v_name = field_validator("name")(classmethod(lambda cls, v: check_name(v)))
     _v_email = field_validator("email")(classmethod(lambda cls, v: check_email(v)))
     _v_text = field_validator("department", "batch", "section", "group")(classmethod(lambda cls, v: check_text(v)))
+
+    @model_validator(mode="after")
+    def _default_member_id(self) -> "StudentFields":
+        if not self.member_id:
+            self.member_id = self.academic_roll_number
+        return self
+
+    def separate_member_id(self) -> str | None:
+        """The member ID when it differs from the register number (which is checked on its own)."""
+        return None if (self.member_id or "").lower() == self.academic_roll_number.lower() else self.member_id
 
 
 class StudentCreate(StudentFields):
@@ -92,6 +104,7 @@ class StudentUpdate(BaseModel):
     group: str | None = Field(default=None, max_length=60)
     status: Literal["active", "inactive", "suspended"] | None = None
 
+    _v_blank = field_validator("member_id", mode="before")(classmethod(lambda cls, v: None if isinstance(v, str) and not v.strip() else v))
     _v_member = field_validator("member_id")(classmethod(lambda cls, v: check_member_id(v)))
     _v_register = field_validator("academic_roll_number")(classmethod(lambda cls, v: check_register_number(v)))
     _v_name = field_validator("name")(classmethod(lambda cls, v: check_name(v)))
@@ -235,7 +248,9 @@ def insert_params(user_id: str, data: StudentFields, password_hash: str, status:
 
 
 async def create_student(db: Executor, actor: dict, data: StudentCreate) -> tuple[dict, str]:
-    users.raise_conflicts(await users.identity_conflicts(db, member_id=data.member_id, email=data.email, register_number=data.academic_roll_number))
+    users.raise_conflicts(
+        await users.identity_conflicts(db, member_id=data.separate_member_id(), email=data.email, register_number=data.academic_roll_number)
+    )
     password = temporary_password()
     user_id = str(uuid.uuid4())
     params = insert_params(user_id, data, await hash_password(password), data.status)
@@ -243,7 +258,7 @@ async def create_student(db: Executor, actor: dict, data: StudentCreate) -> tupl
         await execute(db, INSERT_USER, params)
         await execute(db, INSERT_PROFILE, params)
     except IntegrityError:
-        raise fail(409, "The member ID, email or register number is already in use.", "DUPLICATE_IDENTITY") from None
+        raise fail(409, "The register number or email is already in use.", "DUPLICATE_IDENTITY") from None
     await audit(
         db,
         actor["id"],
@@ -262,10 +277,19 @@ async def create_student(db: Executor, actor: dict, data: StudentCreate) -> tupl
 async def update_student(db: Executor, actor: dict, user_id: str, changes: dict) -> dict:
     target = await users.load_for_update(db, user_id, "student")
     current = await get_student(db, user_id)
+    changes = {key: value for key, value in changes.items() if not (key == "member_id" and not value)}
+    new_register = changes.get("academic_roll_number")
+    if (
+        new_register
+        and "member_id" not in changes
+        and (current.get("member_id") or "").lower() == (current.get("academic_roll_number") or "").lower()
+    ):
+        # The internal member ID was derived from the register number, so it follows the register number.
+        changes["member_id"] = new_register
     users.raise_conflicts(
         await users.identity_conflicts(
             db,
-            member_id=changes.get("member_id"),
+            member_id=None if changes.get("member_id") == new_register else changes.get("member_id"),
             email=changes.get("email"),
             register_number=changes.get("academic_roll_number"),
             exclude_id=user_id,
@@ -293,7 +317,7 @@ async def update_student(db: Executor, actor: dict, user_id: str, changes: dict)
             assignments = ", ".join(f"{key} = :{key}" for key in profile_fields)
             await execute(db, f"UPDATE student_profiles SET {assignments}, updated_at = NOW() WHERE user_id = :id", {**profile_fields, "id": user_id})
     except IntegrityError:
-        raise fail(409, "The member ID, email or register number is already in use.", "DUPLICATE_IDENTITY") from None
+        raise fail(409, "The register number or email is already in use.", "DUPLICATE_IDENTITY") from None
     if "status" in diff and changes["status"] != "active":
         await users.revoke_sessions(db, user_id)
     await audit(db, actor["id"], "student.updated", "student", user_id, {"memberId": target["member_id"], **diff})

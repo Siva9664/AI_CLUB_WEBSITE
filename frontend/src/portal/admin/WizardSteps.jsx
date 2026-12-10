@@ -1,9 +1,12 @@
 import { useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Plus, Search, Trash2, X } from 'lucide-react';
 import { useResource } from '../../lib/useResource';
 import { Badge, Button, Input, Pagination, Select, Skeleton, Textarea, Toggle } from '../../ui';
 import { DIFFICULTY_TONE, query, QUESTION_TYPES, TYPE_LABELS } from './api';
-import { availableFromBanks, DIFFICULTY_MODES, LEVELS, maximumMarks, modeById, parseIdentifiers, pickedCounts, questionsPerAttempt } from './assessment-config';
+import {
+  ALLOCATIONS, availableFromBanks, bankPlanTotals, DIFFICULTY_MODES, LEVELS, levelsInUse, maximumMarks, modeById, newBankPlanItem, parseIdentifiers,
+  perBank, pickedCounts, questionsPerAttempt,
+} from './assessment-config';
 
 function Fieldset({ legend, children, error, className = '' }) {
   return <fieldset className={`grid gap-2 border-0 p-0 ${className}`}>
@@ -34,33 +37,124 @@ export function BasicsStep({ form, set, errors }) {
   </div>;
 }
 
+const capitalise = (value) => `${value[0].toUpperCase()}${value.slice(1)}`;
+const approvedTotal = (bank) => LEVELS.reduce((sum, level) => sum + (Number(bank?.approved_by_difficulty?.[level]) || 0), 0);
+
+/** Requested questions per bank, with totals and (when it does not depend on the draw) the marks they add up to. */
+export function AllocationSummary({ form, banks }) {
+  const totals = bankPlanTotals(form);
+  const maximum = maximumMarks(form);
+  const title = (id) => banks.find((bank) => bank.id === id)?.title || 'Unavailable bank';
+  if (!totals.rows.length) return null;
+  return <div className="grid gap-2">
+    <div className="ui-table-scroll" role="region" aria-label="Questions per bank" tabIndex={0}><table className="ui-table text-sm">
+      <caption className="sr-only">Questions each student receives from each bank</caption>
+      <thead><tr><th scope="col">Question bank</th>{LEVELS.map((level) => <th key={level} scope="col">{capitalise(level)}</th>)}<th scope="col">Total</th></tr></thead>
+      <tbody>{totals.rows.map((row) => <tr key={row.bankId}><th scope="row" className="[overflow-wrap:anywhere]">{title(row.bankId)}</th>
+        {row.any ? <td colSpan={3} className="text-subtle">Any difficulty</td> : LEVELS.map((level) => <td key={level}>{row[level]}</td>)}<td className="font-semibold">{row.total}</td></tr>)}</tbody>
+      <tfoot><tr><th scope="row">Total</th>{totals.anyDifficulty ? <td colSpan={3} className="text-subtle">Includes any-difficulty draws</td> : LEVELS.map((level) => <td key={level}>{totals[level]}</td>)}<td className="font-semibold">{totals.total}</td></tr></tfoot>
+    </table></div>
+    <p className="m-0 text-sm" role="status" aria-live="polite">Each student receives exactly <strong>{totals.total}</strong> question{totals.total === 1 ? '' : 's'} from <strong>{totals.rows.length}</strong> bank{totals.rows.length === 1 ? '' : 's'}. Maximum marks with the current marks settings: <strong>{maximum === null ? 'depends on the questions drawn' : maximum}</strong>.</p>
+  </div>;
+}
+
+function BankAllocationRow({ item, bank, errors, onChange, onRemove }) {
+  const key = `bank_${item.bankId}`;
+  const name = bank?.title || 'Unavailable bank';
+  const setCount = (level, value) => onChange({ ...item, counts: { ...item.counts, [level]: value } });
+  const total = item.modeId === 'any' ? (Number(item.totalCount) || 0) : LEVELS.reduce((sum, level) => sum + (Number(item.counts[level]) || 0), 0);
+  return <li className="grid gap-3 rounded-xl border border-line p-3" aria-label={`Question bank ${name}`}>
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="grid min-w-0 gap-1">
+        <span className="font-semibold [overflow-wrap:anywhere]">{name}</span>
+        <span className="flex flex-wrap items-center gap-1.5 text-xs text-subtle">{approvedTotal(bank)} approved:
+          {LEVELS.map((level) => <Badge key={level} tone={DIFFICULTY_TONE[level]}>{level} {bank?.approved_by_difficulty?.[level] ?? 0}</Badge>)}</span>
+        {!bank && <span className="text-xs text-[var(--danger,#b42318)]">This bank is no longer available. Remove it or choose another.</span>}
+      </div>
+      <Button size="sm" variant="ghost" icon={Trash2} onClick={onRemove} aria-label={`Remove ${name}`}>Remove</Button>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-start">
+      <Select label={`Difficulty for ${name}`} value={item.modeId} onChange={(event) => onChange({ ...item, modeId: event.target.value })}
+        options={[{ value: 'exact', label: 'Exact count per difficulty' }, { value: 'any', label: 'Any difficulty (random)' }]} />
+      {item.modeId === 'any'
+        ? <Input label={`Questions from ${name}`} inputMode="numeric" value={item.totalCount} onChange={(event) => onChange({ ...item, totalCount: event.target.value })} error={errors[`${key}_total`]} hint={`Available: ${approvedTotal(bank)}`} fieldClassName="max-w-xs" />
+        : <div className="grid gap-3 sm:grid-cols-3">{LEVELS.map((level) => <Input key={level} label={`${capitalise(level)} from ${name}`} inputMode="numeric" placeholder="0" value={item.counts[level]} onChange={(event) => setCount(level, event.target.value)} error={errors[`${key}_${level}`]} hint={`Available: ${bank?.approved_by_difficulty?.[level] ?? 0}`} />)}</div>}
+    </div>
+    {item.modeId !== 'any' && errors[`${key}_total`] && <p className="m-0 text-sm text-[var(--danger,#b42318)]" role="alert">{errors[`${key}_total`]}</p>}
+    <p className="m-0 text-xs text-subtle">Subtotal: <strong>{total}</strong> question{total === 1 ? '' : 's'}</p>
+  </li>;
+}
+
+function BankAllocationEditor({ form, set, errors, banks, loading, error }) {
+  const [search, setSearch] = useState('');
+  const [choice, setChoice] = useState('');
+  const chosen = new Set(form.bankPlan.map((item) => item.bankId));
+  const term = search.trim().toLowerCase();
+  const candidates = banks.filter((bank) => !chosen.has(bank.id) && (!term || bank.title.toLowerCase().includes(term)));
+  const selected = candidates.some((bank) => bank.id === choice) ? choice : (candidates[0]?.id || '');
+  const update = (plan) => set({ bankPlan: plan, bankIds: plan.map((item) => item.bankId) });
+  const add = () => { if (selected && !chosen.has(selected)) { update([...form.bankPlan, newBankPlanItem(selected)]); setChoice(''); setSearch(''); } };
+  return <Fieldset legend="Question banks and questions per bank" error={errors.bankIds}>
+    {loading && <Skeleton className="h-24" />}
+    {error && <p className="m-0 text-sm text-[var(--danger,#b42318)]" role="alert">Question banks could not be loaded.</p>}
+    {banks.length === 0 && !loading && !error && <p className="m-0 text-sm text-muted">There are no question banks yet. Create one and approve questions first.</p>}
+    {banks.length > 0 && <div className="grid gap-3 rounded-xl border border-dashed border-line p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+      <Input label="Search question banks" icon={Search} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Type to filter by name" />
+      <Select label="Question bank" value={selected} onChange={(event) => setChoice(event.target.value)} disabled={!candidates.length}
+        options={candidates.length ? candidates.map((bank) => ({ value: bank.id, label: `${bank.title} (${approvedTotal(bank)} approved)` })) : [{ value: '', label: chosen.size === banks.length ? 'Every bank is already added' : 'No banks match the search' }]} />
+      <Button icon={Plus} onClick={add} disabled={!selected}>Add question bank</Button>
+    </div>}
+    {form.bankPlan.length === 0 && banks.length > 0 && <p className="m-0 text-sm text-muted">No banks added yet. Add each bank the assessment should draw from, then enter how many questions it contributes.</p>}
+    <ul className="m-0 grid list-none gap-3 p-0">{form.bankPlan.map((item, index) => <BankAllocationRow key={item.bankId} item={item} bank={banks.find((bank) => bank.id === item.bankId)} errors={errors}
+      onChange={(next) => update(form.bankPlan.map((value, position) => (position === index ? next : value)))}
+      onRemove={() => update(form.bankPlan.filter((_, position) => position !== index))} />)}</ul>
+    {errors.counts && <p className="m-0 text-sm text-[var(--danger,#b42318)]" role="alert">{errors.counts}</p>}
+    <AllocationSummary form={form} banks={banks} />
+  </Fieldset>;
+}
+
 export function BanksStep({ form, set, errors, banks, loading, error }) {
   const toggle = (id) => set({ bankIds: form.bankIds.includes(id) ? form.bankIds.filter((value) => value !== id) : [...form.bankIds, id] });
   const toggleType = (type) => set({ questionTypes: form.questionTypes.includes(type) ? form.questionTypes.filter((value) => value !== type) : [...form.questionTypes, type] });
   const totals = availableFromBanks(banks, form.bankIds);
+  const chooseAllocation = (value) => {
+    if (value === 'per_bank' && !form.bankPlan.length) set({ allocation: value, bankPlan: form.bankIds.map(newBankPlanItem) });
+    else set({ allocation: value, bankIds: value === 'per_bank' ? form.bankPlan.map((item) => item.bankId) : form.bankIds });
+  };
   return <div className="grid gap-5">
-    <Fieldset legend="Source question banks" error={errors.bankIds}>
-      {loading && <Skeleton className="h-24" />}
-      {error && <p className="m-0 text-sm text-[var(--danger,#b42318)]" role="alert">Question banks could not be loaded.</p>}
-      {banks.length === 0 && !loading && !error && <p className="m-0 text-sm text-muted">There are no question banks yet. Create one and approve questions first.</p>}
-      <ul className="m-0 grid list-none gap-2 p-0">
-        {banks.map((bank) => <li key={bank.id}><label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3 has-[:checked]:border-[var(--cyan)]">
-          <input type="checkbox" className="mt-1 h-5 w-5 flex-none" checked={form.bankIds.includes(bank.id)} onChange={() => toggle(bank.id)} />
-          <span className="grid min-w-0 gap-1"><span className="font-semibold [overflow-wrap:anywhere]">{bank.title}</span>
-            <span className="flex flex-wrap items-center gap-1.5 text-xs text-subtle">Approved available:
-              {LEVELS.map((level) => <Badge key={level} tone={DIFFICULTY_TONE[level]}>{level} {bank.approved_by_difficulty?.[level] ?? 0}</Badge>)}</span></span>
-        </label></li>)}
-      </ul>
+    <Fieldset legend="How do the banks supply questions?">
+      <div className="grid gap-2 sm:grid-cols-2">{ALLOCATIONS.map((item) => <Radio key={item.id} name="allocation" value={item.id} checked={form.allocation === item.id} onChange={chooseAllocation} label={item.label} description={item.description} />)}</div>
     </Fieldset>
+    {perBank(form)
+      ? <BankAllocationEditor form={form} set={set} errors={errors} banks={banks} loading={loading} error={error} />
+      : <Fieldset legend="Source question banks" error={errors.bankIds}>
+        {loading && <Skeleton className="h-24" />}
+        {error && <p className="m-0 text-sm text-[var(--danger,#b42318)]" role="alert">Question banks could not be loaded.</p>}
+        {banks.length === 0 && !loading && !error && <p className="m-0 text-sm text-muted">There are no question banks yet. Create one and approve questions first.</p>}
+        <ul className="m-0 grid list-none gap-2 p-0">
+          {banks.map((bank) => <li key={bank.id}><label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3 has-[:checked]:border-[var(--cyan)]">
+            <input type="checkbox" className="mt-1 h-5 w-5 flex-none" checked={form.bankIds.includes(bank.id)} onChange={() => toggle(bank.id)} />
+            <span className="grid min-w-0 gap-1"><span className="font-semibold [overflow-wrap:anywhere]">{bank.title}</span>
+              <span className="flex flex-wrap items-center gap-1.5 text-xs text-subtle">Approved available:
+                {LEVELS.map((level) => <Badge key={level} tone={DIFFICULTY_TONE[level]}>{level} {bank.approved_by_difficulty?.[level] ?? 0}</Badge>)}</span></span>
+          </label></li>)}
+        </ul>
+      </Fieldset>}
     <Fieldset legend="Question types (leave all unticked to allow every type)">
       <div className="flex flex-wrap gap-2">{QUESTION_TYPES.map((type) => <label key={type} className="flex cursor-pointer items-center gap-2 rounded-full border border-line px-3 py-1.5 text-sm has-[:checked]:border-[var(--cyan)]">
         <input type="checkbox" checked={form.questionTypes.includes(type)} onChange={() => toggleType(type)} className="h-4 w-4" />{TYPE_LABELS[type]}</label>)}</div>
     </Fieldset>
-    {form.bankIds.length > 0 && <p className="m-0 text-sm" role="status">Available in the chosen banks: <strong>{totals.easy}</strong> easy, <strong>{totals.medium}</strong> medium, <strong>{totals.hard}</strong> hard (<strong>{totals.total}</strong> total, before any type filter).</p>}
+    {!perBank(form) && form.bankIds.length > 0 && <p className="m-0 text-sm" role="status">Available in the chosen banks: <strong>{totals.easy}</strong> easy, <strong>{totals.medium}</strong> medium, <strong>{totals.hard}</strong> hard (<strong>{totals.total}</strong> total, before any type filter).</p>}
   </div>;
 }
 
-export function DifficultyStep({ form, set, errors, available }) {
+export function DifficultyStep({ form, set, errors, available, banks = [] }) {
+  if (perBank(form)) {
+    return <div className="grid gap-4">
+      <p className="m-0 text-sm"><Badge tone="info">Per-bank selection</Badge> The number of questions and their difficulty are set for each bank on the Question banks step.</p>
+      <AllocationSummary form={form} banks={banks} />
+    </div>;
+  }
   const mode = modeById(form.modeId);
   const total = questionsPerAttempt(form);
   const setCount = (level, value) => set({ counts: { ...form.counts, [level]: value } });
@@ -81,7 +175,8 @@ function QuestionPicker({ form, set, banks }) {
   const [bankId, setBankId] = useState(form.bankIds[0] || '');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const levels = modeById(form.modeId).levels;
+  const planItem = perBank(form) ? form.bankPlan.find((item) => item.bankId === bankId) : null;
+  const levels = planItem ? (planItem.modeId === 'any' ? [] : LEVELS.filter((level) => Number(planItem.counts[level]) > 0)) : modeById(form.modeId).levels;
   const list = useResource(bankId ? `/admin/question-banks/${encodeURIComponent(bankId)}/questions${query({ status: 'approved', q: search.trim(), page, page_size: 25 })}` : null);
   const items = (list.data?.items || []).filter((item) => (!form.questionTypes.length || form.questionTypes.includes(item.type)) && (!levels.length || levels.includes(item.difficulty)));
   const toggle = (item, on) => {
@@ -113,8 +208,7 @@ function QuestionPicker({ form, set, banks }) {
 }
 
 export function MarksStep({ form, set, errors, banks }) {
-  const mode = modeById(form.modeId);
-  const levels = mode.levels.length ? mode.levels : LEVELS;
+  const levels = levelsInUse(form);
   const maximum = maximumMarks(form);
   const setMarks = (patch) => set({ marks: { ...form.marks, ...patch } });
   const setNegative = (patch) => set({ negative: { ...form.negative, ...patch } });
@@ -180,7 +274,7 @@ export function EligibilityStep({ form, set, errors }) {
   const results = useResource(search.trim().length >= 2 ? `/admin/students${query({ q: search.trim(), status: 'active', page_size: 8 })}` : null);
   const facet = (name, mapper = (value) => String(value)) => (facets.data?.[name] || []).map((item) => ({ value: mapper(item.value), label: mapper(item.value), count: item.count }));
   const ids = parseIdentifiers(e.identifiers);
-  const addStudent = (student) => patch({ studentIds: [...new Set([...e.studentIds, student.id])], students: { ...e.students, [student.id]: `${student.name} (${student.member_id})` } });
+  const addStudent = (student) => patch({ studentIds: [...new Set([...e.studentIds, student.id])], students: { ...e.students, [student.id]: `${student.name} (${student.academic_roll_number || student.member_id})` } });
   return <div className="grid gap-5">
     <Fieldset legend="Who can take this assessment?" error={errors.eligibility}>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -190,12 +284,12 @@ export function EligibilityStep({ form, set, errors }) {
     </Fieldset>
     {e.who === 'custom' && <>
       <Fieldset legend="Individual students">
-        <Input label="Find a student" hideLabel placeholder="Search by name, member ID or register number" icon={Search} value={search} onChange={(event) => setSearch(event.target.value)} />
-        {results.data?.items?.length > 0 && <ul className="m-0 grid list-none gap-1 p-0">{results.data.items.map((student) => <li key={student.id}><Button size="sm" disabled={e.studentIds.includes(student.id)} onClick={() => addStudent(student)}>Add {student.name} ({student.member_id})</Button></li>)}</ul>}
-        {results.error && <p className="m-0 text-xs text-subtle">Student search is not available for your account. Enter member IDs or register numbers below instead.</p>}
+        <Input label="Find a student" hideLabel placeholder="Search by name or register number" icon={Search} value={search} onChange={(event) => setSearch(event.target.value)} />
+        {results.data?.items?.length > 0 && <ul className="m-0 grid list-none gap-1 p-0">{results.data.items.map((student) => <li key={student.id}><Button size="sm" disabled={e.studentIds.includes(student.id)} onClick={() => addStudent(student)}>Add {student.name} ({student.academic_roll_number || student.member_id})</Button></li>)}</ul>}
+        {results.error && <p className="m-0 text-xs text-subtle">Student search is not available for your account. Enter register numbers below instead.</p>}
         {e.studentIds.length > 0 && <div className="flex flex-wrap gap-1.5" aria-label="Selected students">{e.studentIds.map((id) => <Badge key={id}>{e.students[id] || `Student ${id.slice(0, 8)}`}<button type="button" className="ml-1" aria-label={`Remove ${e.students[id] || id}`} onClick={() => patch({ studentIds: e.studentIds.filter((value) => value !== id) })}><X size={12} aria-hidden="true" /></button></Badge>)}</div>}
       </Fieldset>
-      <Textarea label="Member IDs or register numbers" rows={3} hint={`One per line or comma separated. ${ids.length} entered. Unknown or inactive students are reported when you preview.`} value={e.identifiers} onChange={(event) => patch({ identifiers: event.target.value })} />
+      <Textarea label="Register numbers" rows={3} hint={`One per line or comma separated. ${ids.length} entered. Unknown or inactive students are reported when you preview.`} value={e.identifiers} onChange={(event) => patch({ identifiers: event.target.value })} />
       <Fieldset legend="Student groups">
         {groups.loading && <Skeleton className="h-8" />}
         {groups.data?.items?.length === 0 && <p className="m-0 text-sm text-muted">No groups yet.</p>}

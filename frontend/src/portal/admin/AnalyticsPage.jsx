@@ -1,13 +1,14 @@
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, BarChart3, ClipboardCheck, Download } from 'lucide-react';
+import { ArrowLeft, BarChart3, ClipboardCheck } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
 import { allowed, P } from '../../lib/permissions';
 import { useResource } from '../../lib/useResource';
 import { formatDateTime } from '../../site/format';
-import { Badge, Button, Card, DataTable, EmptyState, ErrorState, Skeleton, useToast } from '../../ui';
+import { Badge, Button, Card, DataTable, EmptyState, ErrorState, Skeleton } from '../../ui';
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
-import { DIFFICULTY_TONE, downloadFile, errorText, query, TYPE_LABELS } from './api';
+import ResultsDownload from './ResultsDownload';
+import { DIFFICULTY_TONE, query, TYPE_LABELS } from './api';
 
 const pct = (value) => (value === null || value === undefined ? '—' : `${Number(value).toFixed(1)}%`);
 
@@ -41,12 +42,10 @@ function Bar({ value, label }) {
 }
 
 export function AnalyticsDetail({ assessmentId }) {
-  const toast = useToast();
   const { session } = useAuth();
   const canExport = allowed(session, P.REPORTS);
   const { data, error, loading, retry } = useResource(`/admin/assessments/${encodeURIComponent(assessmentId)}/analytics`);
   const summary = data?.summary;
-  const download = (format) => downloadFile(`/admin/assessments/${encodeURIComponent(assessmentId)}/results/export?format=${format}`, `results.${format}`).catch((cause) => toast({ title: 'Download failed', description: errorText(cause), tone: 'danger' }));
   const questionRows = (data?.per_question || []).map((item) => ({ ...item, id: item.bank_question_id }));
   const questionColumns = [
     { key: 'prompt', header: 'Question', render: (row) => <span className="[overflow-wrap:anywhere]">{row.prompt}</span> },
@@ -79,10 +78,7 @@ export function AnalyticsDetail({ assessmentId }) {
       </div>
       {canExport && <section aria-labelledby="reports-title" className="grid gap-2">
         <h2 id="reports-title" className="m-0 text-lg">Download results</h2>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Download results report">
-          {['csv', 'xlsx', 'pdf'].map((format) => <Button key={format} icon={Download} onClick={() => download(format)}>{format.toUpperCase()}</Button>)}
-        </div>
-        <p className="m-0 text-xs text-subtle">One row per attempt: student, marks, percentage, result and integrity events.</p>
+        <ResultsDownload assessmentId={assessmentId} />
       </section>}
       <section aria-labelledby="difficulty-title" className="grid gap-2">
         <h2 id="difficulty-title" className="m-0 text-lg">By difficulty</h2>

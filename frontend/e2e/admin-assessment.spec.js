@@ -121,6 +121,8 @@ test('creates an assessment in the wizard, checks the preview and publishes it',
   await page.getByLabel(/^Closes at/).fill(localInputValue(new Date(Date.now() + 2 * 86_400_000)));
   await next.click();
 
+  // This flow keeps covering the single-pool mode used by assessments created before per-bank allocation.
+  await page.getByRole('radio', { name: /One pool from all banks/ }).check();
   await page.getByRole('checkbox', { name: new RegExp(BANK) }).check();
   await expect(page.getByText(/Available in the chosen banks/)).toContainText('2 easy, 1 medium, 1 hard');
   await next.click();
@@ -262,7 +264,7 @@ test('review shows the exact snapshot, grading completes the marks, and releasin
   await expectNoHorizontalOverflow(student);
 });
 
-test('exports the results CSV from analytics', async ({ page }) => {
+test('exports the results summary CSV from analytics', async ({ page }) => {
   await page.goto('/admin/analytics');
   await page.getByRole('listitem').filter({ hasText: TITLE }).getByRole('link', { name: 'Open analytics' }).click();
   await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
@@ -274,8 +276,9 @@ test('exports the results CSV from analytics', async ({ page }) => {
   const text = await readDownload(download);
   const lines = text.trim().split(/\r?\n/);
   expect(lines.length).toBeGreaterThanOrEqual(2);
-  expect(text).toContain(credentials('student').identifier);
-  expect(text).toContain('6');
+  expect(lines[0].replace(/^\uFEFF/, '')).toBe('S.No,Student Name,Register Number,Marks Obtained,Total Marks,Percentage,Status');
+  expect(lines[1]).toMatch(/,6,7,85\.71%,Submitted$/);
+  expect(text).not.toContain(credentials('student').identifier);
 });
 
 const PAGES = {

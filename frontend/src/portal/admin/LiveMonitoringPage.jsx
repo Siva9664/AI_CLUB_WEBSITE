@@ -67,7 +67,7 @@ export function MonitorDetail({ assessmentId }) {
   const summary = data?.summary;
   const rows = (data?.students || []).map((entry) => ({ ...entry, id: entry.student.id, name: entry.student.name, member_id: entry.student.member_id }));
   const columns = [
-    { key: 'name', header: 'Student', render: (row) => <span><span className="font-semibold">{row.name}</span><span className="block text-xs text-subtle">{row.member_id}{row.student.register_number ? ` · ${row.student.register_number}` : ''}</span></span> },
+    { key: 'name', header: 'Student', render: (row) => <span><span className="font-semibold">{row.name}</span><span className="block text-xs text-subtle">{row.student.register_number || row.member_id}</span></span> },
     { key: 'status', header: 'Status', render: (row) => <Badge tone={STATUS[row.status]?.tone}>{STATUS[row.status]?.label || row.status}</Badge> },
     { key: 'answered', header: 'Answered', render: (row) => (row.attempt_id ? `${row.answered} / ${row.question_count}` : '—') },
     { key: 'last_autosave_at', header: 'Last autosave', render: (row) => (row.last_autosave_at ? formatDateTime(row.last_autosave_at) : '—') },

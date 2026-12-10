@@ -119,6 +119,35 @@ class PassConfig(BaseModel):
         return self
 
 
+class BankAllocation(BaseModel):
+    """How many questions one selected bank contributes to every attempt (per-bank allocation)."""
+
+    model_config = ConfigDict(extra="forbid")
+    bank_id: str = Field(min_length=1, max_length=80)
+    difficulty_mode: Literal["per_difficulty", "unrestricted"] = "per_difficulty"
+    counts: Counts = Field(default_factory=Counts)
+    total_count: int = Field(default=0, ge=0, le=MAX_QUESTIONS)
+
+    @model_validator(mode="after")
+    def _normalise(self) -> "BankAllocation":
+        if self.difficulty_mode == "unrestricted":
+            self.counts = Counts()
+        else:
+            self.total_count = self.counts.easy + self.counts.medium + self.counts.hard
+        return self
+
+    def per_attempt_count(self) -> int:
+        return self.total_count
+
+    def selected_difficulties(self) -> list[str]:
+        if self.difficulty_mode == "unrestricted":
+            return list(DIFFICULTIES)
+        return [level for level in DIFFICULTIES if getattr(self.counts, level) > 0]
+
+    def requested(self) -> dict[str, int]:
+        return requested_counts(self.difficulty_mode, self.counts.model_dump(), self.total_count)
+
+
 class AssessmentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=160)
@@ -129,6 +158,8 @@ class AssessmentConfig(BaseModel):
     closes_at: datetime | None = None
     duration_minutes: int = Field(default=60, ge=1, le=360)
     bank_ids: list[str] = Field(default_factory=list, max_length=50)
+    bank_allocation: Literal["pooled", "per_bank"] = "pooled"
+    banks: list[BankAllocation] = Field(default_factory=list, max_length=50)
     selection_mode: Literal["fixed", "randomized"] = "randomized"
     difficulty_mode: Literal["per_difficulty", "unrestricted"] = "per_difficulty"
     counts: Counts = Field(default_factory=Counts)
@@ -166,6 +197,38 @@ class AssessmentConfig(BaseModel):
     @classmethod
     def _types(cls, value: list[str]) -> list[str]:
         return [qtype for qtype in QUESTION_TYPES if qtype in set(value)]
+
+    @model_validator(mode="after")
+    def _allocations(self) -> "AssessmentConfig":
+        """Per-bank allocation derives the bank list and the assessment-wide counts from the banks."""
+        if self.bank_allocation == "pooled":
+            self.banks = []
+            return self
+        ids = [bank.bank_id for bank in self.banks]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Each question bank can be selected only once.")
+        for bank in self.banks:
+            if bank.per_attempt_count() < 1:
+                raise ValueError("Every selected question bank needs at least one question.")
+        self.bank_ids = ids
+        self.difficulty_mode = "per_difficulty" if all(bank.difficulty_mode == "per_difficulty" for bank in self.banks) else "unrestricted"
+        self.counts = Counts.model_construct(
+            easy=sum(bank.counts.easy for bank in self.banks),
+            medium=sum(bank.counts.medium for bank in self.banks),
+            hard=sum(bank.counts.hard for bank in self.banks),
+        )
+        total = sum(bank.per_attempt_count() for bank in self.banks)
+        if total > MAX_QUESTIONS:
+            raise ValueError(f"An assessment can have at most {MAX_QUESTIONS} questions.")
+        self.total_count = max(1, total)
+        return self
+
+    @property
+    def per_bank(self) -> bool:
+        return self.bank_allocation == "per_bank"
+
+    def allocation_plan(self) -> list[dict]:
+        return [bank.model_dump(mode="json") for bank in self.banks]
 
     @model_validator(mode="after")
     def _cross(self) -> "AssessmentConfig":
@@ -234,16 +297,51 @@ async def load_row(db: AsyncSession, assessment_id: str, lock: bool = False) -> 
     return row
 
 
-async def bank_ids_of(db: AsyncSession, assessment_id: str) -> list[str]:
-    return [
-        row["bank_id"]
-        for row in await rows(
-            db, "SELECT bank_id FROM assessment_source_banks WHERE assessment_id = :id ORDER BY position, bank_id", {"id": assessment_id}
-        )
-    ]
+SOURCE_COLUMNS = "assessment_id, bank_id, position, difficulty_mode, easy_count, medium_count, hard_count, question_count"
 
 
-def config_from_row(row: dict, bank_ids: list[str]) -> dict:
+async def bank_ids_of(db: AsyncSession, assessment_id: str) -> list[dict]:
+    """The assessment's selected banks in order, with their per-bank allocation."""
+    return await rows(
+        db, f"SELECT {SOURCE_COLUMNS} FROM assessment_source_banks WHERE assessment_id = :id ORDER BY position, bank_id", {"id": assessment_id}
+    )
+
+
+async def sources_by_assessment(db: AsyncSession, assessment_ids: list[str]) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for item in await rows(
+        db,
+        f"SELECT {SOURCE_COLUMNS} FROM assessment_source_banks WHERE assessment_id = ANY(:ids) ORDER BY position, bank_id",
+        {"ids": assessment_ids},
+    ):
+        grouped.setdefault(item["assessment_id"], []).append(item)
+    return grouped
+
+
+def _allocation_of(source: dict) -> dict:
+    unrestricted = source.get("difficulty_mode") == "unrestricted"
+    return {
+        "bank_id": source["bank_id"],
+        "difficulty_mode": "unrestricted" if unrestricted else "per_difficulty",
+        "counts": {
+            "easy": 0 if unrestricted else int(source.get("easy_count") or 0),
+            "medium": 0 if unrestricted else int(source.get("medium_count") or 0),
+            "hard": 0 if unrestricted else int(source.get("hard_count") or 0),
+        },
+        "total_count": int(source.get("question_count") or 0),
+    }
+
+
+def config_from_row(row: dict, sources: list) -> dict:
+    """The editable configuration. ``sources`` are bank rows from ``bank_ids_of`` (or plain bank ids)."""
+    bank_ids = [item["bank_id"] if isinstance(item, dict) else item for item in sources]
+    per_bank = row.get("bank_allocation") == "per_bank"
+    if per_bank and row.get("status") != "draft" and isinstance(from_json(row.get("bank_plan"), None), list):
+        allocations = from_json(row.get("bank_plan"), [])
+    elif per_bank:
+        allocations = [_allocation_of(item) for item in sources if isinstance(item, dict)]
+    else:
+        allocations = []
     filters = from_json(row.get("assignment_filters"), {}) or {}
     rules = filters.get("rules") if filters.get("engine") == 2 else None
     passing = {"mode": "none", "value": None}
@@ -261,6 +359,8 @@ def config_from_row(row: dict, bank_ids: list[str]) -> dict:
         "closes_at": iso(row.get("end_at")),
         "duration_minutes": row["duration_minutes"],
         "bank_ids": bank_ids,
+        "bank_allocation": "per_bank" if per_bank else "pooled",
+        "banks": allocations,
         "selection_mode": row.get("selection_mode") or "fixed",
         "difficulty_mode": row.get("difficulty_mode") or "per_difficulty",
         "counts": {"easy": row.get("easy_count") or 0, "medium": row.get("medium_count") or 0, "hard": row.get("hard_count") or 0},
@@ -290,8 +390,8 @@ def config_from_row(row: dict, bank_ids: list[str]) -> dict:
     }
 
 
-def config_of(row: dict, bank_ids: list[str]) -> AssessmentConfig:
-    return AssessmentConfig.model_validate(config_from_row(row, bank_ids))
+def config_of(row: dict, sources: list) -> AssessmentConfig:
+    return AssessmentConfig.model_validate(config_from_row(row, sources))
 
 
 def _column_values(config: AssessmentConfig, maximum: Decimal | None = None) -> dict:
@@ -316,6 +416,7 @@ def _column_values(config: AssessmentConfig, maximum: Decimal | None = None) -> 
         "duration_minutes": config.duration_minutes,
         "bank_id": config.bank_ids[0] if config.bank_ids else None,
         "selection_mode": config.selection_mode,
+        "bank_allocation": config.bank_allocation,
         "difficulty_mode": config.difficulty_mode,
         "easy_count": config.counts.easy,
         "medium_count": config.counts.medium,
@@ -356,14 +457,35 @@ async def _check_banks(db: AsyncSession, bank_ids: list[str]) -> None:
         raise problem(422, f"Unknown question bank(s): {', '.join(missing)}.", "VALIDATION_ERROR")
 
 
-async def _store_banks(db: AsyncSession, assessment_id: str, bank_ids: list[str]) -> None:
+async def _store_banks(db: AsyncSession, assessment_id: str, config: AssessmentConfig) -> None:
     await execute(db, "DELETE FROM assessment_source_banks WHERE assessment_id = :id", {"id": assessment_id})
-    if bank_ids:
-        await execute(
-            db,
-            "INSERT INTO assessment_source_banks (assessment_id, bank_id, position) VALUES (:a, :b, :p)",
-            [{"a": assessment_id, "b": bank_id, "p": index} for index, bank_id in enumerate(bank_ids)],
+    if not config.bank_ids:
+        return
+    allocations = {bank.bank_id: bank for bank in config.banks}
+    now = clock.now()
+    values = []
+    for index, bank_id in enumerate(config.bank_ids):
+        bank = allocations.get(bank_id)
+        values.append(
+            {
+                "a": assessment_id,
+                "b": bank_id,
+                "p": index,
+                "mode": bank.difficulty_mode if bank else "per_difficulty",
+                "easy": bank.counts.easy if bank else 0,
+                "medium": bank.counts.medium if bank else 0,
+                "hard": bank.counts.hard if bank else 0,
+                "total": bank.per_attempt_count() if bank else 0,
+                "at": now,
+            }
         )
+    await execute(
+        db,
+        """INSERT INTO assessment_source_banks
+             (assessment_id, bank_id, position, difficulty_mode, easy_count, medium_count, hard_count, question_count, created_at, updated_at)
+           VALUES (:a, :b, :p, :mode, :easy, :medium, :hard, :total, :at, :at)""",
+        values,
+    )
 
 
 ASSIGNABLE = [
@@ -376,6 +498,7 @@ ASSIGNABLE = [
     "duration_minutes",
     "bank_id",
     "selection_mode",
+    "bank_allocation",
     "difficulty_mode",
     "easy_count",
     "medium_count",
@@ -435,7 +558,7 @@ async def create(db: AsyncSession, config: AssessmentConfig, actor_id: str) -> s
         ]
     )
     await execute(db, f"INSERT INTO assessments ({columns}) VALUES ({placeholders})", {**values, "id": assessment_id, "actor": actor_id, "at": now})
-    await _store_banks(db, assessment_id, config.bank_ids)
+    await _store_banks(db, assessment_id, config)
     return assessment_id
 
 
@@ -445,24 +568,59 @@ async def update_draft(db: AsyncSession, row: dict, config: AssessmentConfig) ->
     await _check_banks(db, config.bank_ids)
     values = _column_values(config)
     await execute(db, f"UPDATE assessments SET {_assignments()}, updated_at = :at WHERE id = :id", {**values, "id": row["id"], "at": clock.now()})
-    await _store_banks(db, row["id"], config.bank_ids)
+    await _store_banks(db, row["id"], config)
 
 
 # ----------------------------------------------------------- validation
 
 
-async def _pool(db: AsyncSession, config: AssessmentConfig, lock: bool = False) -> list[dict]:
+def content_key(row: dict) -> tuple:
+    """Normalised question content, used to keep the same question from being served twice via two banks."""
+    options = [" ".join(str(option).split()).casefold() for option in (from_json(row.get("options_json"), []) or [])]
+    return (row["qtype"], " ".join(str(row["prompt"]).split()).casefold(), tuple(options))
+
+
+async def _pool(db: AsyncSession, config: AssessmentConfig, lock: bool = False) -> tuple[list[dict], int]:
+    """Approved questions of the selected banks, in bank order. A question whose content already appears in an
+    earlier selected bank is excluded (and counted) so no attempt can contain the same question twice."""
     if not config.bank_ids:
-        return []
-    return await rows(
+        return [], 0
+    found = await rows(
         db,
         """SELECT q.* FROM assessment_bank_questions q JOIN assessment_banks b ON b.id = q.bank_id
            WHERE q.bank_id = ANY(:banks) AND q.review_status = 'approved' AND b.archived_at IS NULL
              AND (cardinality(CAST(:types AS text[])) = 0 OR q.qtype = ANY(CAST(:types AS text[])))
-           ORDER BY q.created_at, q.id"""
+           ORDER BY array_position(CAST(:banks AS text[]), q.bank_id), q.created_at, q.id"""
         + (" FOR SHARE OF q" if lock else ""),
         {"banks": config.bank_ids, "types": config.question_types},
     )
+    if len(config.bank_ids) < 2:
+        return found, 0
+    owner: dict[tuple, str] = {}
+    pool, excluded = [], 0
+    for row in found:
+        key = content_key(row)
+        first = owner.setdefault(key, row["bank_id"])
+        if first != row["bank_id"]:
+            excluded += 1
+            continue
+        pool.append(row)
+    return pool, excluded
+
+
+def _bank_pool(pool: list[dict], bank: BankAllocation) -> list[dict]:
+    levels = bank.selected_difficulties()
+    return [row for row in pool if row["bank_id"] == bank.bank_id and row["difficulty"].lower() in levels]
+
+
+def draw_per_bank(pool: list[dict], banks: list[BankAllocation], key: str = "id") -> list[dict]:
+    """Exactly each bank's requested questions, drawn only from that bank."""
+    chosen: list[dict] = []
+    for bank in banks:
+        chosen.extend(draw(_bank_pool(pool, bank), bank.requested(), key=key))
+    if len({item[key] for item in chosen}) != len(chosen):
+        raise RuntimeError("Question draw produced a duplicate question.")
+    return chosen
 
 
 async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool, lock: bool = False) -> dict:
@@ -502,8 +660,25 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
     if config.negative.mode == "fixed" and config.negative.fixed <= 0:
         issues.append("Enter the fixed negative mark, or turn negative marking off.")
 
-    pool = await _pool(db, config, lock=lock)
-    if config.difficulty_mode == "per_difficulty":
+    pool, duplicates = await _pool(db, config, lock=lock)
+    bank_reports: list[dict] = []
+    if config.per_bank:
+        titles = {
+            row["id"]: row["title"] for row in await rows(db, "SELECT id, title FROM assessment_banks WHERE id = ANY(:ids)", {"ids": config.bank_ids})
+        }
+        pool = [row for bank in config.banks for row in _bank_pool(pool, bank)]
+        for bank in config.banks:
+            subset = _bank_pool(pool, bank)
+            bank_reports.append(
+                {
+                    "bank_id": bank.bank_id,
+                    "title": titles.get(bank.bank_id, bank.bank_id),
+                    "difficulty_mode": bank.difficulty_mode,
+                    "available": available_counts(subset),
+                    "requested": bank.requested(),
+                }
+            )
+    elif config.difficulty_mode == "per_difficulty":
         pool = [row for row in pool if row["difficulty"].lower() in config.selected_difficulties()]
     available = available_counts(pool)
     requested = config.requested()
@@ -515,11 +690,19 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
             issues.append(f"{len(unknown)} chosen question(s) are not approved questions of the selected banks, types and difficulties.")
         else:
             chosen = [by_id[qid] for qid in config.question_ids]
-            explicit = available_counts(chosen)
-            for level, wanted in requested.items():
-                if explicit.get(level, 0) != wanted:
-                    label = "questions in total" if level == "total" else f"{level} questions"
-                    issues.append(f"The chosen set has {explicit.get(level, 0)} {label}; exactly {wanted} are required.")
+            titles_by_bank = {report["bank_id"]: report["title"] for report in bank_reports}
+            targets = (
+                [(titles_by_bank[bank.bank_id], bank, [q for q in chosen if q["bank_id"] == bank.bank_id]) for bank in config.banks]
+                if config.per_bank
+                else [(None, None, chosen)]
+            )
+            for title, bank, subset in targets:
+                explicit = available_counts(subset)
+                for level, wanted in (bank.requested() if bank else requested).items():
+                    if explicit.get(level, 0) != wanted:
+                        label = "questions in total" if level == "total" else f"{level} questions"
+                        prefix = f"{title}: " if title else ""
+                        issues.append(f"{prefix}The chosen set has {explicit.get(level, 0)} {label}; exactly {wanted} are required.")
             if config.marks.scheme == "per_question":
                 missing = [qid for qid in config.question_ids if qid not in config.marks.per_question]
                 extra = [qid for qid in config.marks.per_question if qid not in by_id or qid not in config.question_ids]
@@ -527,6 +710,9 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
                     issues.append(f"Enter marks for every chosen question ({len(missing)} missing).")
                 if extra:
                     issues.append("Per-question marks refer to questions that are not in the chosen set.")
+    elif config.per_bank:
+        for report in bank_reports:
+            issues.extend(f"{report['title']}: {issue}" for issue in shortages(report["available"], report["requested"]))
     else:
         issues.extend(shortages(available, requested))
 
@@ -547,6 +733,9 @@ async def check(db: AsyncSession, config: AssessmentConfig, *, for_publish: bool
         "available": available,
         "requested": requested,
         "questions_per_attempt": config.per_attempt_count(),
+        "bank_allocation": config.bank_allocation,
+        "banks": bank_reports,
+        "duplicates_excluded": duplicates,
         "max_marks": num(maximum),
         "eligible_students": roster_size,
         "_pool": pool,
@@ -585,7 +774,8 @@ async def publish(db: AsyncSession, row: dict, actor_id: str) -> dict:
             frozen = [{**item, "position": index} for index, item in enumerate(frozen)]
         else:
             try:
-                frozen = ordered(draw(pool, config.requested()), randomize=False)
+                drawn = draw_per_bank(pool, config.banks) if config.per_bank else draw(pool, config.requested())
+                frozen = ordered(drawn, randomize=False)
             except InsufficientPool as error:  # pragma: no cover - check() already verified sufficiency
                 raise problem(422, str(error), "INSUFFICIENT_POOL", issues=error.issues) from error
     else:
@@ -673,13 +863,14 @@ async def publish(db: AsyncSession, row: dict, actor_id: str) -> dict:
     await execute(
         db,
         """UPDATE assessments SET status = 'published', max_marks = :max, total_points = :total, question_count = :count,
-             access_code_secret = coalesce(access_code_secret, :secret), published_at = :at, published_by = :actor,
+             bank_plan = CAST(:plan AS jsonb), access_code_secret = coalesce(access_code_secret, :secret), published_at = :at, published_by = :actor,
              updated_at = :at
            WHERE id = :id""",
         {
             "max": marks(maximum),
             "total": float(maximum),
             "count": config.per_attempt_count(),
+            "plan": as_json(config.allocation_plan()) if config.per_bank else None,
             "secret": access_codes.new_secret(),
             "at": now,
             "actor": actor_id,
@@ -698,7 +889,7 @@ async def unpublish(db: AsyncSession, row: dict) -> None:
     await execute(db, "DELETE FROM assessment_questions WHERE assessment_id = :id", {"id": row["id"]})
     await execute(
         db,
-        """UPDATE assessments SET status = 'draft', published_at = NULL, published_by = NULL, updated_at = :at
+        """UPDATE assessments SET status = 'draft', published_at = NULL, published_by = NULL, bank_plan = NULL, updated_at = :at
                          WHERE id = :id""",
         {"id": row["id"], "at": clock.now()},
     )
@@ -727,7 +918,10 @@ async def preview(db: AsyncSession, row: dict) -> dict:
     report = await check(db, config, for_publish=False)
     if not report["ok"]:
         return {"mode": "invalid", "questions": [], "report": public_report(report)}
-    chosen = report["_chosen"] or ordered(draw(report["_pool"], config.requested()), config.randomize_questions)
+    chosen = report["_chosen"]
+    if chosen is None:
+        drawn = draw_per_bank(report["_pool"], config.banks) if config.per_bank else draw(report["_pool"], config.requested())
+        chosen = ordered(drawn, config.randomize_questions)
     questions = []
     for question in chosen:
         level = question["difficulty"].lower()
@@ -765,7 +959,7 @@ def lifecycle(row: dict) -> str:
     return status
 
 
-def admin_view(row: dict, bank_ids: list[str], stats: dict | None = None) -> dict:
+def admin_view(row: dict, bank_ids: list, stats: dict | None = None) -> dict:
     view = {
         "id": row["id"],
         "engine": "v2" if row.get("engine_version") == 2 else "legacy",

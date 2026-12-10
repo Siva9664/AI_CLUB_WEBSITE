@@ -122,12 +122,12 @@ async def test_export_csv_and_xlsx_neutralise_formulas(signed_in, make_user):
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
     assert "attachment" in response.headers["content-disposition"]
     records = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
-    assert records[0][:3] == ["Member ID", "Register Number", "Student Name"]
-    assert len(records) == 2 and records[1][0] == "AIC-E1" and records[1][2].startswith("'=")
+    assert records[0][:3] == ["Register Number", "Student Name", "Email ID"] and "Member ID" not in records[0]
+    assert len(records) == 2 and records[1][0] == "714000000001" and records[1][1].startswith("'=")
     xlsx = await admin.get("/api/v1/admin/students/export", params={"format": "xlsx"})
     sheet = load_workbook(io.BytesIO(xlsx.content)).active
     values = [row for row in sheet.iter_rows(values_only=True)]
-    assert len(values) == 3 and values[1][1] == "714000000001"
+    assert len(values) == 3 and values[1][0] == "714000000001"
 
 
 async def test_student_management_requires_permission(signed_in, make_user):

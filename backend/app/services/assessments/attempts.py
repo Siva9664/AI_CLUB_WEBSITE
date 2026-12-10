@@ -22,6 +22,7 @@ from app.core.database import as_json, execute, from_json, one, rows, scalar
 from app.services.assessments import access_codes, clock, eligibility, grading
 from app.services.assessments.common import iso, new_id, problem
 from app.services.assessments.selection import InsufficientPool, draw, ordered, served_snapshot, student_question
+from app.services.assessments.wizard import BankAllocation, draw_per_bank
 
 START_LIMIT, START_WINDOW = 10, 600
 # Failed codes per client IP. A whole lab or campus can share one NAT address, so a busy network never blocks
@@ -200,7 +201,7 @@ async def start(db: AsyncSession, assessment_id: str, student: dict, code: str, 
 
     pool = await rows(
         db,
-        """SELECT id, source_question_id, difficulty, position FROM assessment_questions
+        """SELECT id, source_question_id, bank_id, difficulty, position FROM assessment_questions
                              WHERE assessment_id = :a AND version_id IS NOT NULL ORDER BY position""",
         {"a": assessment_id},
     )
@@ -213,8 +214,13 @@ async def start(db: AsyncSession, assessment_id: str, student: dict, code: str, 
             if assessment["difficulty_mode"] == "unrestricted"
             else {level: int(value) for level, value in counts.items() if int(value) > 0}
         )
+        plan = from_json(assessment.get("bank_plan"), None) if assessment.get("bank_allocation") == "per_bank" else None
         try:
-            chosen = draw(pool, requested, key="source_question_id")
+            if isinstance(plan, list):
+                # Per-bank allocation: each bank contributes exactly its configured questions, frozen at publication.
+                chosen = draw_per_bank(pool, [BankAllocation.model_validate(item) for item in plan], key="source_question_id")
+            else:
+                chosen = draw(pool, requested, key="source_question_id")
         except InsufficientPool as error:  # frozen pools are validated at publication; defensive only
             raise problem(409, str(error), "INSUFFICIENT_POOL", issues=error.issues) from error
     if assessment["selection_mode"] == "fixed":

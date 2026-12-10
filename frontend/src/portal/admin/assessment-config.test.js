@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildPayload, DIFFICULTY_MODES, emptyForm, formFromConfig, availableFromBanks, maximumMarks, parseIdentifiers, questionsPerAttempt, validateAll, validateStep } from './assessment-config';
+import {
+  bankPlanTotals, buildPayload, DIFFICULTY_MODES, emptyForm, formFromConfig, availableFromBanks, maximumMarks, newBankPlanItem, parseIdentifiers,
+  questionsPerAttempt, requestedCounts, validateAll, validateStep,
+} from './assessment-config';
 
 const BANKS = [
   { id: 'b1', approved_by_difficulty: { easy: 5, medium: 4, hard: 3 } },
@@ -8,7 +11,8 @@ const BANKS = [
 
 function filled(overrides = {}) {
   const form = emptyForm();
-  Object.assign(form, { title: 'Quiz', opensAt: '2030-01-01T09:00', closesAt: '2030-01-01T12:00', bankIds: ['b1'] }, overrides);
+  // The single-pool mode (every assessment created before per-bank allocation).
+  Object.assign(form, { title: 'Quiz', opensAt: '2030-01-01T09:00', closesAt: '2030-01-01T12:00', allocation: 'pooled', bankIds: ['b1'] }, overrides);
   return form;
 }
 
@@ -126,7 +130,8 @@ describe('marks, eligibility and the whole wizard', () => {
   });
 
   it('reports errors per step and a valid form passes every step', () => {
-    expect(Object.keys(validateAll(emptyForm()))).toEqual(expect.arrayContaining(['basics', 'banks', 'difficulty']));
+    expect(Object.keys(validateAll(emptyForm()))).toEqual(['basics', 'banks']);
+    expect(Object.keys(validateAll({ ...emptyForm(), allocation: 'pooled' }))).toEqual(expect.arrayContaining(['basics', 'banks', 'difficulty']));
     const form = filled({ counts: { easy: '1', medium: '1', hard: '1' } });
     expect(validateAll(form, { available: availableFromBanks(BANKS, ['b1']) })).toEqual({});
   });
@@ -135,5 +140,81 @@ describe('marks, eligibility and the whole wizard', () => {
     const errors = validateStep('basics', filled({ closesAt: '2029-12-31T10:00', durationMinutes: '0' }));
     expect(errors.closesAt).toMatch(/after the opening/);
     expect(errors.durationMinutes).toBeTruthy();
+  });
+});
+
+describe('per-bank allocation', () => {
+  const plan = (bankId, counts, extra = {}) => ({ ...newBankPlanItem(bankId), counts: { easy: '', medium: '', hard: '', ...counts }, ...extra });
+  const BIG = [
+    { id: 'py', title: 'Python Programming', approved_by_difficulty: { easy: 15, medium: 10, hard: 10 } },
+    { id: 'db', title: 'Database Management', approved_by_difficulty: { easy: 8, medium: 6, hard: 6 } },
+    { id: 'ml', title: 'Machine Learning', approved_by_difficulty: { easy: 4, medium: 4, hard: 4 } },
+  ];
+  const split = (bankPlan, overrides = {}) => ({
+    ...emptyForm(), title: 'Midterm', opensAt: '2030-01-01T09:00', closesAt: '2030-01-01T12:00', bankPlan, bankIds: bankPlan.map((item) => item.bankId), ...overrides,
+  });
+
+  it('is the default for new assessments and adds up 20 + 10 = 30 questions and 52 marks', () => {
+    expect(emptyForm().allocation).toBe('per_bank');
+    const form = split([plan('py', { easy: '10', medium: '5', hard: '5' }), plan('db', { easy: '5', medium: '3', hard: '2' })], {
+      marks: { scheme: 'per_difficulty', equal: '1', easy: '1', medium: '2', hard: '3' },
+    });
+    const totals = bankPlanTotals(form);
+    expect(totals.rows.map((row) => row.total)).toEqual([20, 10]);
+    expect([totals.easy, totals.medium, totals.hard, totals.total]).toEqual([15, 8, 7, 30]);
+    expect(questionsPerAttempt(form)).toBe(30);
+    expect(maximumMarks(form)).toBe(52);
+    expect(requestedCounts(form)).toEqual({ easy: 15, medium: 8, hard: 7 });
+    expect(validateAll(form, { banks: BIG })).toEqual({});
+    const payload = buildPayload(form);
+    expect(payload).toMatchObject({
+      bank_allocation: 'per_bank', bank_ids: ['py', 'db'], total_count: 30, counts: { easy: 15, medium: 8, hard: 7 },
+      banks: [
+        { bank_id: 'py', difficulty_mode: 'per_difficulty', counts: { easy: 10, medium: 5, hard: 5 } },
+        { bank_id: 'db', difficulty_mode: 'per_difficulty', counts: { easy: 5, medium: 3, hard: 2 } },
+      ],
+    });
+  });
+
+  it('supports three banks with an any-difficulty bank and only constant maximum marks', () => {
+    const form = split([plan('py', { easy: '2' }), plan('db', {}, { modeId: 'any', totalCount: '4' }), plan('ml', { hard: '1' })]);
+    expect(questionsPerAttempt(form)).toBe(7);
+    expect(requestedCounts(form)).toEqual({ total: 7 });
+    expect(buildPayload(form).banks[1]).toEqual({ bank_id: 'db', difficulty_mode: 'unrestricted', total_count: 4 });
+    expect(maximumMarks({ ...form, marks: { ...form.marks, scheme: 'equal', equal: '2' } })).toBe(14);
+    expect(maximumMarks({ ...form, marks: { scheme: 'per_difficulty', easy: '1', medium: '2', hard: '3' } })).toBeNull();
+    expect(maximumMarks({ ...form, marks: { scheme: 'per_difficulty', easy: '2', medium: '2', hard: '2' } })).toBe(14);
+  });
+
+  it('validates counts per bank', () => {
+    expect(validateStep('banks', split([]), { banks: BIG }).bankIds).toMatch(/at least one question bank/);
+    const errors = validateStep('banks', split([
+      plan('py', { easy: '16' }), plan('db', { easy: '-1' }), plan('ml', { medium: '1.5' }),
+    ]), { banks: BIG });
+    expect(errors.bank_py_easy).toMatch(/Only 15 approved easy/);
+    expect(errors.bank_db_easy).toMatch(/whole number/);
+    expect(errors.bank_ml_medium).toMatch(/whole number/);
+    expect(validateStep('banks', split([plan('py', {})]), { banks: BIG }).bank_py_total).toMatch(/at least one question/);
+    expect(validateStep('banks', split([plan('py', {}, { modeId: 'any', totalCount: '40' })]), { banks: BIG }).bank_py_total).toMatch(/Only 35/);
+    expect(validateStep('banks', split([plan('py', { easy: '1' }), plan('py', { easy: '1' })]), { banks: BIG }).bankIds).toMatch(/only once/);
+    expect(validateStep('banks', split([plan('py', { easy: '150' }), plan('db', { easy: '60' })]), { banks: [{ id: 'py' }, { id: 'db' }] }).counts).toMatch(/at most 200/);
+  });
+
+  it('restores per-bank settings and keeps existing single-pool assessments as they were', () => {
+    const form = formFromConfig({
+      bank_allocation: 'per_bank', bank_ids: ['py', 'db'],
+      banks: [
+        { bank_id: 'py', difficulty_mode: 'per_difficulty', counts: { easy: 3, medium: 0, hard: 1 }, total_count: 4 },
+        { bank_id: 'db', difficulty_mode: 'unrestricted', counts: { easy: 0, medium: 0, hard: 0 }, total_count: 6 },
+      ],
+    });
+    expect(form.allocation).toBe('per_bank');
+    expect(form.bankPlan).toEqual([
+      { bankId: 'py', modeId: 'exact', counts: { easy: '3', medium: '', hard: '1' }, totalCount: '' },
+      { bankId: 'db', modeId: 'any', counts: { easy: '', medium: '', hard: '' }, totalCount: '6' },
+    ]);
+    const legacy = formFromConfig({ bank_allocation: 'pooled', bank_ids: ['py', 'db'], difficulty_mode: 'per_difficulty', counts: { easy: 3 } });
+    expect(legacy.allocation).toBe('pooled');
+    expect(buildPayload({ ...legacy, title: 'x' })).toMatchObject({ bank_allocation: 'pooled', banks: [], bank_ids: ['py', 'db'] });
   });
 });

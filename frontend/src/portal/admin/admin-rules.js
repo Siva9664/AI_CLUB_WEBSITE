@@ -29,12 +29,10 @@ export function downloadText(text, filename, type = 'text/csv;charset=utf-8') {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Students are identified by their register number; no Member ID is asked for (one is derived on the server). */
 export function validateStudent(form, { creating }) {
   const errors = {};
-  const memberId = form.member_id.trim();
   const register = form.academic_roll_number.trim();
-  if (memberId.length < 3) errors.member_id = 'Enter a member ID of at least 3 characters.';
-  else if (!MEMBER_ID_RE.test(memberId)) errors.member_id = "Use letters, digits, '.', '_', '/' and '-' only.";
   if (register.length < 3) errors.academic_roll_number = 'Enter a register number of at least 3 characters.';
   else if (!REGISTER_RE.test(register)) errors.academic_roll_number = "Use letters, digits, '/' and '-' only.";
   if (form.name.trim().length < 2) errors.name = 'Enter the full name.';

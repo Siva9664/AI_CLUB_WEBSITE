@@ -2,8 +2,8 @@
 
 Rules ported from the legacy importer (server/student-import.js):
 - headers are matched by normalised name/alias; duplicate headers are rejected;
-- Student Name, Email ID and a Member ID or Register Number column are required;
-  when only one identifier column exists it seeds both identifiers;
+- Student Name, Register Number and Email ID are required. Member ID is optional: when it is missing or blank
+  the register number is used as the internal member ID (legacy files with only a Member ID column still work);
 - formulas, hyperlinks and non-integer numbers are rejected;
 - 1 to 500 rows, at most 30 columns, file at most 2 MB;
 - duplicates are reported within the file and against existing accounts.
@@ -36,7 +36,7 @@ MAX_COLUMNS = 30
 MAX_SHEET_ROWS = 5000  # hard cap on rows scanned, including blank formatted rows
 HASH_CONCURRENCY = 4
 
-TEMPLATE_HEADERS = ["Student Name", "Member ID", "Register Number", "Email ID", "Department", "Academic Year", "Batch", "Section", "Group"]
+TEMPLATE_HEADERS = ["Student Name", "Register Number", "Email ID", "Department", "Academic Year", "Batch", "Section", "Group"]
 ALIASES = {
     "name": {"studentname", "name", "fullname", "officialname"},
     "member_id": {"memberid", "loginid", "userid"},
@@ -187,9 +187,9 @@ def parse_file(filename: str, data: bytes) -> list[ImportRow]:
                     raise ImportFileError(f"Duplicate {FIELD_LABELS[name]} column header.")
                 columns[name] = index
     if "member_id" not in columns and "academic_roll_number" not in columns:
-        raise ImportFileError("Required headers: Student Name, Member ID or Register Number, Email ID.")
+        raise ImportFileError("Required headers: Student Name, Register Number, Email ID.")
     if "name" not in columns or "email" not in columns:
-        raise ImportFileError("Required headers: Student Name, Member ID or Register Number, Email ID.")
+        raise ImportFileError("Required headers: Student Name, Register Number, Email ID.")
     body = records[1:]
     filled = sum(1 for record in body if any(isinstance(value, FormulaCell) or str(value or "").strip() for value in record))
     if filled > MAX_ROWS:
@@ -251,7 +251,8 @@ async def validate(db: Executor, items: list[ImportRow]) -> dict:
             continue
         member = item.data.member_id.lower()
         register = item.data.academic_roll_number.lower()
-        for label, value in (("Member ID", member), ("Register Number", register)):
+        checks = [("Register Number", register)] + ([("Member ID", member)] if member != register else [])
+        for label, value in checks:
             if value in identifiers:
                 item.errors.append(f"{label}: already used by an existing account.")
             elif value in seen_ids and seen_ids[value] != item.row:
@@ -336,6 +337,6 @@ async def commit(db: Executor, actor: dict, items: list[ImportRow], *, send_emai
 
 def credentials_csv(credentials: list[dict]) -> bytes:
     return csv_bytes(
-        ["Member ID", "Register Number", "Student Name", "Email ID", "Temporary Password"],
-        [[c["member_id"], c["academic_roll_number"], c["name"], c["email"] or "", c["temporary_password"]] for c in credentials],
+        ["Register Number", "Student Name", "Email ID", "Temporary Password"],
+        [[c["academic_roll_number"], c["name"], c["email"] or "", c["temporary_password"]] for c in credentials],
     )

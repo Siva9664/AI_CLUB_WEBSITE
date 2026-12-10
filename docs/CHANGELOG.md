@@ -2,6 +2,19 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Assessments and student onboarding (2026-12-10; migration `0018_assessment_bank_allocations`; see
+`ASSESSMENT_ENGINE.md` and `deployment/ASSESSMENT_BANKS_MIGRATION.md`):
+
+- An assessment can take an exact number of questions from each of several banks (exact counts per difficulty or a
+  total of any difficulty per bank), with a searchable bank picker, per-bank totals, a marks preview and per-bank pool
+  checks. The allocation is frozen at publication, every attempt is drawn bank by bank, and identical questions in two
+  banks are never served twice. Existing assessments keep the single-pool behaviour unchanged.
+- The results download is an academic summary: S.No, name, register number, marks, total, percentage and status for
+  every eligible student (not attempted, in progress and pending evaluation shown as such), with optional class,
+  timing and answer-count columns. Answers, activity and internal identifiers are no longer exported. The
+  cross-assessment report export no longer includes the Member ID.
+- Students are created, edited, imported and exported without a Member ID; the register number is the identifier.
+
 Newsroom (2026-12-09; migration `0017_news_illustrations`; see `NEWSROOM.md`):
 
 - `/news` and `/student/news` share one image-led feed: the newest published story as a wide lead, older stories

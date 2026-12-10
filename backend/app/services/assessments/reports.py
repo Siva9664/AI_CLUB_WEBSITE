@@ -497,7 +497,6 @@ async def result_list(db: AsyncSession, filters: ReportFilters, limit: int, offs
 
 EXPORT_HEADERS = [
     "Student Name",
-    "Member ID",
     "Register Number",
     "Department",
     "Academic Year",
@@ -516,14 +515,13 @@ EXPORT_HEADERS = [
     "Result",
     "Results Released",
 ]
-PDF_COLUMNS = [0, 1, 3, 7, 9, 10, 13, 14, 15, 16, 17]
+PDF_COLUMNS = [0, 1, 2, 6, 8, 9, 12, 13, 14, 15, 16]
 
 
 def _export_record(record: dict) -> list:
     student, assessment = record["student"], record["assessment"]
     return [
         student["name"],
-        student["member_id"],
         student["register_number"],
         student["department"],
         student["academic_year"] if student["academic_year"] is not None else "",

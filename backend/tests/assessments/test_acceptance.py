@@ -179,23 +179,24 @@ async def test_acceptance_40_of_60(manager, signed_in, sql, frozen):
     records = list(csv.DictReader(io.StringIO(exported.content.decode("utf-8-sig"))))
     assert len(records) == 1
     row = records[0]
-    assert (row["Member ID"], row["Obtained Marks"], row["Maximum Marks"], row["Percentage"], row["Result"]) == (
-        student["member_id"],
-        "40.00",
-        "60.00",
-        "66.6667",
-        "Pass",
+    assert list(row) == ["S.No", "Student Name", "Register Number", "Marks Obtained", "Total Marks", "Percentage", "Status"]
+    assert (row["Student Name"], row["Marks Obtained"], row["Total Marks"], row["Percentage"], row["Status"]) == (
+        "Test student",
+        "40",
+        "60",
+        "66.67%",
+        "Submitted",
     )
     xlsx = await manager.get(f"/api/v1/admin/assessments/{assessment_id}/results/export?format=xlsx")
     sheet = load_workbook(io.BytesIO(xlsx.content), read_only=True).worksheets[0]
     table = [list(r) for r in sheet.iter_rows(values_only=True)]
     header = table[0]
     data = dict(zip(header, table[1], strict=True))
-    assert (data["Obtained Marks"], data["Maximum Marks"], data["Percentage"]) == ("40.00", "60.00", "66.6667")
+    assert (data["Marks Obtained"], data["Total Marks"], round(data["Percentage"], 6), data["Status"]) == (40, 60, 0.666667, "Submitted")
     pdf = await manager.get(f"/api/v1/admin/assessments/{assessment_id}/results/export?format=pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
     text = pdf_text(pdf.content)
-    assert "40.00" in text and "60.00" in text and "66.6667" in text and "Maximum marks: 60" in text
+    assert "40" in text and "60" in text and "66.67%" in text and "Maximum marks: 60" in text
     # Exports are admin-only.
     assert (await student_api.get(f"/api/v1/admin/assessments/{assessment_id}/results/export?format=csv")).status_code == 403
 

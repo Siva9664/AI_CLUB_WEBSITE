@@ -81,14 +81,7 @@ async def list_assessments(
         "SELECT a.* FROM assessments a " + where + " ORDER BY a.start_at DESC NULLS LAST, a.created_at DESC, a.id LIMIT :limit OFFSET :offset",
         {**params, "limit": limit, "offset": offset},
     )
-    banks = await rows(
-        db,
-        "SELECT assessment_id, bank_id FROM assessment_source_banks WHERE assessment_id = ANY(:ids) ORDER BY position",
-        {"ids": [row["id"] for row in found]},
-    )
-    by_assessment: dict[str, list[str]] = {}
-    for item in banks:
-        by_assessment.setdefault(item["assessment_id"], []).append(item["bank_id"])
+    by_assessment = await wizard.sources_by_assessment(db, [row["id"] for row in found])
     return {
         "items": [wizard.admin_view(row, by_assessment.get(row["id"], [])) for row in found],
         "total": int(total or 0),
@@ -425,10 +418,15 @@ async def analytics(assessment_id: str, _user: dict = Depends(analytics_perm), d
 
 @router.get("/{assessment_id}/results/export")
 async def export_results(
-    assessment_id: str, format: Literal["csv", "xlsx", "pdf"] = "csv", user: dict = Depends(export_perm), db: AsyncSession = Depends(get_session)
+    assessment_id: str,
+    format: Literal["csv", "xlsx", "pdf"] = "csv",
+    columns: str | None = Query(None, max_length=300, description="Optional extra columns, comma separated (none by default)."),
+    user: dict = Depends(export_perm),
+    db: AsyncSession = Depends(get_session),
 ):
     row = await _load(db, assessment_id)
-    content, media, filename = await results.export(db, row, format)
-    await audit(db, user["id"], "assessment.results_exported", "assessment", assessment_id, {"format": format})
+    optional = results.export_columns(columns.split(",") if columns else [])
+    content, media, filename = await results.export(db, row, format, optional)
+    await audit(db, user["id"], "assessment.results_exported", "assessment", assessment_id, {"format": format, "columns": optional})
     await db.commit()
     return download(content, media, filename)

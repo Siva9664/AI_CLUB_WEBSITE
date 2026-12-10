@@ -19,7 +19,6 @@ router = APIRouter()
 manage = require_permission("users:manage-students")
 Status = Literal["active", "inactive", "suspended"]
 EXPORT_HEADERS = [
-    "Member ID",
     "Register Number",
     "Student Name",
     "Email ID",
@@ -93,7 +92,6 @@ async def export_students(
     await db.commit()
     rows = [
         [
-            s["member_id"],
             s["academic_roll_number"] or "",
             s["name"],
             s["email"] or "",
@@ -109,12 +107,12 @@ async def export_students(
         ]
         for s in items
     ]
-    return table_download(format, "students", "Students", EXPORT_HEADERS, rows, {"Member ID", "Register Number"})
+    return table_download(format, "students", "Students", EXPORT_HEADERS, rows, {"Register Number"})
 
 
 @router.get("/import/template")
 async def import_template(format: Literal["csv", "xlsx"] = "xlsx", _: dict = Depends(manage)) -> Response:
-    return table_download(format, "student-import-template", "Students", student_import.TEMPLATE_HEADERS, [], {"Member ID", "Register Number"})
+    return table_download(format, "student-import-template", "Students", student_import.TEMPLATE_HEADERS, [], {"Register Number"})
 
 
 @router.post("/import/preview")

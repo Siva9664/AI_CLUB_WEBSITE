@@ -97,7 +97,12 @@ Admin: `/admin/question-banks` (CRUD, versions, approve, import preview/commit C
 `/admin/assessments` (wizard CRUD, pool check, preview, publish, close), `/admin/assessments/{id}/access-code`
 (current code + `expires_in`), `/admin/assessments/{id}/monitor`, `/admin/assessments/{id}/attempts`,
 `/admin/attempts/{id}` (exact served snapshot + answers + keys), grading/corrections, release,
-analytics and exports (`?format=csv|xlsx|pdf`).
+analytics and exports (`?format=csv|xlsx|pdf`, optional `columns=department,year,section,submission_date,submission_time,duration,correct,incorrect,unanswered`;
+results exports hold only S.No, Student Name, Register Number, Marks Obtained, Total Marks, Percentage and Status by
+default). Assessment configs accept `bank_allocation: pooled|per_bank` and, for `per_bank`,
+`banks: [{bank_id, difficulty_mode: per_difficulty|unrestricted, counts{easy,medium,hard}, total_count}]`; the pool
+check adds `banks`, `bank_allocation` and `duplicates_excluded`. Students: `member_id` is optional on create, update
+and import (the register number is used when it is absent).
 Student: `/student/assessments` (eligible published only), `/student/assessments/{id}` (instructions,
 deadline preview), `POST /student/assessments/{id}/start` `{access_code}`,
 `GET /student/attempts/{id}` (served questions without keys, saved answers, `server_now`, `deadline`),

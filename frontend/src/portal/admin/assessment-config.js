@@ -32,9 +32,21 @@ export function modeById(id) {
   return DIFFICULTY_MODES.find((mode) => mode.id === id) || DIFFICULTY_MODES[0];
 }
 
+/** How the selected banks supply questions: an exact number from each bank, or one pool drawn from all of them. */
+export const ALLOCATIONS = Object.freeze([
+  { id: 'per_bank', label: 'Set questions per bank', description: 'Each bank contributes its own number of questions' },
+  { id: 'pooled', label: 'One pool from all banks', description: 'The counts are drawn from the selected banks together' },
+]);
+
+/** A selected bank in per-bank mode: exact counts by difficulty, or a total drawn from any difficulty. */
+export function newBankPlanItem(bankId) {
+  return { bankId, modeId: 'exact', counts: { easy: '', medium: '', hard: '' }, totalCount: '' };
+}
+
 export function emptyForm() {
   return {
     title: '', description: '', instructions: '', category: '', opensAt: '', closesAt: '', durationMinutes: '60',
+    allocation: 'per_bank', bankPlan: [],
     bankIds: [], questionTypes: [], selectionMode: 'randomized',
     modeId: 'easy+medium+hard', counts: { easy: '', medium: '', hard: '' }, totalCount: '',
     marks: { scheme: 'equal', equal: '1', easy: '1', medium: '2', hard: '3' }, picked: {},
@@ -61,8 +73,15 @@ export function formFromConfig(config = {}, marksVisible = false) {
     || rules.academic_years?.length || rules.batches?.length || rules.sections?.length);
   const picked = {};
   for (const id of config.question_ids || []) picked[id] = { marks: text(marks.per_question?.[id]) };
+  const allocation = config.bank_allocation === 'per_bank' ? 'per_bank' : (config.bank_ids?.length ? 'pooled' : base.allocation);
+  const bankPlan = (config.banks || []).map((bank) => {
+    const any = bank.difficulty_mode === 'unrestricted';
+    const value = (level) => (any || !bank.counts?.[level] ? '' : text(bank.counts[level]));
+    return { bankId: bank.bank_id, modeId: any ? 'any' : 'exact', counts: { easy: value('easy'), medium: value('medium'), hard: value('hard') }, totalCount: any ? text(bank.total_count) : '' };
+  });
   return {
     ...base,
+    allocation, bankPlan,
     title: config.title || '', description: config.description || '', instructions: config.instructions || '', category: config.category || '',
     opensAt: toLocalInput(config.opens_at), closesAt: toLocalInput(config.closes_at), durationMinutes: text(config.duration_minutes ?? 60),
     bankIds: config.bank_ids || [], questionTypes: config.question_types || [], selectionMode: config.selection_mode || 'randomized',
@@ -97,8 +116,34 @@ const number = (value) => (value === '' || value === null || value === undefined
 const wholeNumber = (value) => Number.isInteger(number(value));
 const twoPlaces = (value) => Number.isFinite(number(value)) && Math.abs(number(value) * 100 - Math.round(number(value) * 100)) < 1e-7;
 
+const whole = (value) => (wholeNumber(value) ? Number(value) : 0);
+
+/** Requested questions per selected bank and in total (per-bank mode). */
+export function bankPlanTotals(form) {
+  const rows = (form.bankPlan || []).map((item) => {
+    if (item.modeId === 'any') return { bankId: item.bankId, any: true, easy: 0, medium: 0, hard: 0, total: whole(item.totalCount) };
+    const easy = whole(item.counts.easy); const medium = whole(item.counts.medium); const hard = whole(item.counts.hard);
+    return { bankId: item.bankId, any: false, easy, medium, hard, total: easy + medium + hard };
+  });
+  const sum = (key) => rows.reduce((total, row) => total + row[key], 0);
+  return { rows, easy: sum('easy'), medium: sum('medium'), hard: sum('hard'), total: sum('total'), anyDifficulty: rows.some((row) => row.any) };
+}
+
+export const perBank = (form) => form.allocation === 'per_bank';
+
+/** Difficulty levels whose marks matter (every level when any bank or the pool draws from any difficulty). */
+export function levelsInUse(form) {
+  if (perBank(form)) {
+    const totals = bankPlanTotals(form);
+    return totals.anyDifficulty ? LEVELS : LEVELS.filter((level) => totals[level] > 0);
+  }
+  const mode = modeById(form.modeId);
+  return mode.levels.length ? mode.levels : LEVELS;
+}
+
 /** Exact number of questions each student receives. */
 export function questionsPerAttempt(form) {
+  if (perBank(form)) return bankPlanTotals(form).total;
   const mode = modeById(form.modeId);
   if (!mode.levels.length) return wholeNumber(form.totalCount) ? Number(form.totalCount) : 0;
   return mode.levels.reduce((sum, level) => sum + (wholeNumber(form.counts[level]) ? Number(form.counts[level]) : 0), 0);
@@ -106,6 +151,11 @@ export function questionsPerAttempt(form) {
 
 /** Requested counts keyed like the server: easy/medium/hard, or total. */
 export function requestedCounts(form) {
+  if (perBank(form)) {
+    const totals = bankPlanTotals(form);
+    if (totals.anyDifficulty) return { total: totals.total };
+    return Object.fromEntries(LEVELS.filter((level) => totals[level] > 0).map((level) => [level, totals[level]]));
+  }
   const mode = modeById(form.modeId);
   if (!mode.levels.length) return { total: questionsPerAttempt(form) };
   return Object.fromEntries(mode.levels.map((level) => [level, wholeNumber(form.counts[level]) ? Number(form.counts[level]) : 0]));
@@ -128,6 +178,14 @@ export function maximumMarks(form) {
   const count = questionsPerAttempt(form);
   if (!count) return null;
   if (form.marks.scheme === 'equal') return number(form.marks.equal) * count;
+  if (form.marks.scheme === 'per_difficulty' && perBank(form)) {
+    const totals = bankPlanTotals(form);
+    const exact = LEVELS.reduce((sum, level) => sum + number(form.marks[level]) * totals[level], 0);
+    if (!totals.anyDifficulty) return exact;
+    const values = new Set([form.marks.easy, form.marks.medium, form.marks.hard].map(Number));
+    const anyCount = totals.rows.filter((row) => row.any).reduce((sum, row) => sum + row.total, 0);
+    return values.size === 1 ? exact + number(form.marks.easy) * anyCount : null;
+  }
   if (form.marks.scheme === 'per_difficulty') {
     if (mode.levels.length) return mode.levels.reduce((sum, level) => sum + number(form.marks[level]) * (Number(form.counts[level]) || 0), 0);
     const values = new Set([form.marks.easy, form.marks.medium, form.marks.hard].map(Number));
@@ -165,20 +223,50 @@ function validateCounts(form, available, errors) {
   if (questionsPerAttempt(form) > MAX_QUESTIONS) errors.counts = `An assessment can have at most ${MAX_QUESTIONS} questions in total.`;
 }
 
+/** Per-bank checks: whole, non-negative counts, at least one question per bank and no more than the bank holds. */
+export function validateBankPlan(form, banks, errors) {
+  if (!form.bankPlan.length) { errors.bankIds = 'Add at least one question bank.'; return; }
+  const ids = form.bankPlan.map((item) => item.bankId);
+  if (new Set(ids).size !== ids.length) errors.bankIds = 'Each question bank can be added only once.';
+  for (const item of form.bankPlan) {
+    const bank = (banks || []).find((candidate) => candidate.id === item.bankId);
+    const have = (level) => Number(bank?.approved_by_difficulty?.[level]) || 0;
+    const key = `bank_${item.bankId}`;
+    if (item.modeId === 'any') {
+      const total = number(item.totalCount);
+      const available = LEVELS.reduce((sum, level) => sum + have(level), 0);
+      if (!Number.isInteger(total) || total < 1) errors[`${key}_total`] = 'Enter a whole number of questions (at least 1).';
+      else if (bank && total > available) errors[`${key}_total`] = `Only ${available} approved questions are available in this bank.`;
+      continue;
+    }
+    let total = 0;
+    for (const level of LEVELS) {
+      const raw = item.counts[level];
+      if (raw === '' || raw === null || raw === undefined) continue;
+      const value = number(raw);
+      if (!Number.isInteger(value) || value < 0) errors[`${key}_${level}`] = 'Enter a whole number (0 or more).';
+      else if (bank && value > have(level)) errors[`${key}_${level}`] = `Only ${have(level)} approved ${level} questions.`;
+      else total += value;
+    }
+    if (total < 1 && !LEVELS.some((level) => errors[`${key}_${level}`])) errors[`${key}_total`] = 'Request at least one question from this bank.';
+  }
+  if (bankPlanTotals(form).total > MAX_QUESTIONS) errors.counts = `An assessment can have at most ${MAX_QUESTIONS} questions in total.`;
+}
+
 function validateMarks(form, errors) {
   const mode = modeById(form.modeId);
   const positive = (value) => Number.isFinite(number(value)) && number(value) > 0 && number(value) <= 1000 && twoPlaces(value);
   const scheme = form.marks.scheme;
   if (scheme === 'equal' && !positive(form.marks.equal)) errors.marks_equal = 'Enter marks above 0 (at most 2 decimal places).';
   if (scheme === 'per_difficulty') {
-    for (const level of mode.levels.length ? mode.levels : LEVELS) if (!positive(form.marks[level])) errors[`marks_${level}`] = 'Enter marks above 0.';
+    for (const level of levelsInUse(form)) if (!positive(form.marks[level])) errors[`marks_${level}`] = 'Enter marks above 0.';
   }
   if (scheme === 'per_question') {
     const ids = Object.keys(form.picked);
     if (!ids.length) errors.picked = 'Choose the questions and give each its marks.';
     for (const id of ids) if (!positive(form.picked[id].marks)) errors[`picked_${id}`] = 'Enter marks above 0.';
   }
-  const levels = mode.levels.length ? mode.levels : LEVELS;
+  const levels = perBank(form) ? levelsInUse(form) : (mode.levels.length ? mode.levels : LEVELS);
   const assigned = (level) => (scheme === 'equal' ? number(form.marks.equal) : scheme === 'per_difficulty' ? number(form.marks[level]) : null);
   if (form.negative.mode === 'fixed') {
     const fixed = number(form.negative.fixed);
@@ -216,7 +304,7 @@ export function pickedCounts(form) {
 function validateSelection(form, errors) {
   const chosen = Object.keys(form.picked).length;
   if (form.marks.scheme === 'per_question' && form.selectionMode !== 'fixed') errors.selectionMode = 'Per-question marks need a fixed set of questions.';
-  if (form.selectionMode === 'fixed' && chosen && Object.values(form.picked).every((item) => item.difficulty)) {
+  if (form.selectionMode === 'fixed' && !perBank(form) && chosen && Object.values(form.picked).every((item) => item.difficulty)) {
     const counts = pickedCounts(form);
     const requested = requestedCounts(form);
     for (const [level, wanted] of Object.entries(requested)) {
@@ -239,11 +327,14 @@ function validateSettings(form, errors) {
 }
 
 /** Errors for one wizard step id; an empty object means the step is valid. */
-export function validateStep(stepId, form, { available } = {}) {
+export function validateStep(stepId, form, { available, banks } = {}) {
   const errors = {};
   if (stepId === 'basics') validateBasics(form, errors);
-  if (stepId === 'banks' && !form.bankIds.length) errors.bankIds = 'Choose at least one question bank.';
-  if (stepId === 'difficulty') {
+  if (stepId === 'banks') {
+    if (perBank(form)) validateBankPlan(form, banks, errors);
+    else if (!form.bankIds.length) errors.bankIds = 'Choose at least one question bank.';
+  }
+  if (stepId === 'difficulty' && !perBank(form)) {
     if (!form.bankIds.length) errors.bankIds = 'Choose question banks first.';
     validateCounts(form, available, errors);
   }
@@ -267,9 +358,15 @@ const decimal = (value) => String(Number(value));
 /** Request body for POST/PATCH /admin/assessments. */
 export function buildPayload(form) {
   const mode = modeById(form.modeId);
-  const unrestricted = !mode.levels.length;
+  const split = perBank(form);
+  const totals = bankPlanTotals(form);
+  const unrestricted = split ? totals.anyDifficulty : !mode.levels.length;
   const counts = { easy: 0, medium: 0, hard: 0 };
-  for (const level of mode.levels) counts[level] = Number(form.counts[level]) || 0;
+  if (split) for (const level of LEVELS) counts[level] = totals[level];
+  else for (const level of mode.levels) counts[level] = Number(form.counts[level]) || 0;
+  const banks = split ? form.bankPlan.map((item) => (item.modeId === 'any'
+    ? { bank_id: item.bankId, difficulty_mode: 'unrestricted', total_count: Number(item.totalCount) || 0 }
+    : { bank_id: item.bankId, difficulty_mode: 'per_difficulty', counts: Object.fromEntries(LEVELS.map((level) => [level, Number(item.counts[level]) || 0])) })) : [];
   const ids = Object.keys(form.picked);
   const fixedWithIds = form.selectionMode === 'fixed' && ids.length > 0;
   const e = form.eligibility;
@@ -281,9 +378,10 @@ export function buildPayload(form) {
   return {
     title: form.title.trim(), description: form.description.trim(), instructions: form.instructions.trim(), category: form.category.trim(),
     opens_at: fromLocalInput(form.opensAt), closes_at: fromLocalInput(form.closesAt),
-    duration_minutes: Number(form.durationMinutes), bank_ids: form.bankIds, question_types: form.questionTypes,
+    duration_minutes: Number(form.durationMinutes), bank_ids: split ? form.bankPlan.map((item) => item.bankId) : form.bankIds,
+    bank_allocation: split ? 'per_bank' : 'pooled', banks, question_types: form.questionTypes,
     selection_mode: form.selectionMode, difficulty_mode: unrestricted ? 'unrestricted' : 'per_difficulty',
-    counts, total_count: unrestricted ? Number(form.totalCount) || 1 : Math.max(1, questionsPerAttempt(form)),
+    counts, total_count: split ? Math.max(1, totals.total) : (unrestricted ? Number(form.totalCount) || 1 : Math.max(1, questionsPerAttempt(form))),
     question_ids: fixedWithIds ? ids : [], marks,
     negative: { mode: form.negative.mode, fixed: decimal(form.negative.fixed || 0), easy: decimal(form.negative.easy || 0), medium: decimal(form.negative.medium || 0), hard: decimal(form.negative.hard || 0) },
     passing: form.passing.mode === 'none' ? { mode: 'none', value: null } : { mode: form.passing.mode, value: decimal(form.passing.value) },

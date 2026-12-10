@@ -133,13 +133,14 @@ async def test_commit_csv_download(signed_in):
     response = await admin.post("/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")}, data={"response_format": "csv"})
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
     records = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
-    assert records[1][0] == "AIC-400" and len(records[1][4]) >= 12
+    assert records[0] == ["Register Number", "Student Name", "Email ID", "Temporary Password"]
+    assert records[1][0] == "REG-400" and len(records[1][3]) >= 12
 
 
 async def test_template_download_and_import_rate_limit(signed_in):
     admin, _, _ = await signed_in("administrator")
     template = await admin.get("/api/v1/admin/students/import/template", params={"format": "csv"})
-    assert template.content.decode("utf-8-sig").startswith("Student Name,Member ID,Register Number,Email ID")
+    assert template.content.decode("utf-8-sig").startswith("Student Name,Register Number,Email ID,Department")
     data = _csv("Arun Kumar,AIC-500,REG-500,bad,CSE,2,,,")
     codes = [(await admin.post("/api/v1/admin/students/import/commit", files={"file": ("s.csv", data, "text/csv")})).status_code for _ in range(11)]
     assert codes[:10] == [422] * 10 and codes[10] == 429

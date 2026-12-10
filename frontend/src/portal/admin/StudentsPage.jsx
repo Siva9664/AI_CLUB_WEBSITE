@@ -15,7 +15,7 @@ import { STATUS_OPTIONS, useDebounced, validateStudent } from './admin-rules';
 
 const PAGE_SIZE = 25;
 const EMPTY_FILTERS = { department: '', academic_year: '', batch: '', section: '', group: '', status: '' };
-const SORTS = [{ value: 'name', label: 'Name' }, { value: 'member_id', label: 'Member ID' }, { value: 'academic_roll_number', label: 'Register number' }, { value: 'created_at', label: 'Created' }, { value: 'last_login_at', label: 'Last sign-in' }];
+const SORTS = [{ value: 'name', label: 'Name' }, { value: 'academic_roll_number', label: 'Register number' }, { value: 'created_at', label: 'Created' }, { value: 'last_login_at', label: 'Last sign-in' }];
 
 function optionList(items, label = (value) => value) {
   return [{ value: '', label: 'All' }, ...(items || []).map((item) => ({ value: String(item.value), label: `${label(item.value)} (${item.count})` }))];
@@ -25,7 +25,7 @@ function StudentForm({ student, canSetStatus, onClose, onSaved }) {
   const toast = useToast();
   const creating = !student;
   const [form, setForm] = useState({
-    member_id: student?.member_id || '', academic_roll_number: student?.academic_roll_number || '', name: student?.name || '', email: student?.email || '',
+    academic_roll_number: student?.academic_roll_number || '', name: student?.name || '', email: student?.email || '',
     department: student?.department || '', academic_year: student?.academic_year ? String(student.academic_year) : '', batch: student?.batch || '',
     section: student?.section || '', group: student?.group || '', status: student?.status || 'active', send_email: false,
   });
@@ -40,7 +40,7 @@ function StudentForm({ student, canSetStatus, onClose, onSaved }) {
     setErrors(found);
     if (Object.keys(found).length) return;
     const body = {
-      member_id: form.member_id.trim(), academic_roll_number: form.academic_roll_number.trim(), name: form.name.trim(), email: form.email.trim(),
+      academic_roll_number: form.academic_roll_number.trim(), name: form.name.trim(), email: form.email.trim(),
       department: form.department.trim(), academic_year: form.academic_year ? Number(form.academic_year) : null, batch: form.batch.trim(),
       section: form.section.trim(), group: form.group.trim(),
     };
@@ -70,8 +70,7 @@ function StudentForm({ student, canSetStatus, onClose, onSaved }) {
     footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={saving} onClick={submit}>{creating ? 'Create student' : 'Save changes'}</Button></>}>
     <form className="grid gap-4" onSubmit={submit} noValidate>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Input label="Member ID" required maxLength={80} value={form.member_id} onChange={set('member_id')} error={errors.member_id} />
-        <Input label="Register number" required maxLength={40} value={form.academic_roll_number} onChange={set('academic_roll_number')} error={errors.academic_roll_number} />
+        <Input label="Register number" required maxLength={40} value={form.academic_roll_number} onChange={set('academic_roll_number')} error={errors.academic_roll_number} hint={creating ? 'Students sign in with their register number.' : undefined} />
         <Input label="Full name" required maxLength={160} value={form.name} onChange={set('name')} error={errors.name} />
         <Input label="Email" type="email" maxLength={254} value={form.email} onChange={set('email')} error={errors.email} />
         <Input label="Department" maxLength={120} value={form.department} onChange={set('department')} />
@@ -131,7 +130,7 @@ function GroupsDialog({ canManage, onClose }) {
             <Input label="Batch" maxLength={60} value={form.batch} onChange={(event) => setForm({ ...form, batch: event.target.value })} />
           </div>
           <Input label="Description" maxLength={1000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
-          <Textarea label="Members (member IDs or register numbers)" rows={3} value={form.identifiers} onChange={(event) => setForm({ ...form, identifiers: event.target.value })} hint="Separate with spaces, commas or new lines." />
+          <Textarea label="Members (register numbers)" rows={3} value={form.identifiers} onChange={(event) => setForm({ ...form, identifiers: event.target.value })} hint="Separate with spaces, commas or new lines." />
           {error && form.name.trim() && <p className="m-0 text-sm text-[var(--danger,#b42318)]" role="alert">{error}</p>}
           <div><Button type="submit" variant="primary" icon={Plus} loading={saving}>Create group</Button></div>
         </form>}
@@ -223,7 +222,7 @@ export default function StudentsPage() {
     else if (kind === 'unlock') await v1.post(`${base}/unlock`);
     else if (kind === 'reset') {
       const result = await v1.post(`${base}/reset-password`);
-      setSecret({ password: result.temporary_password, subject: `${student.name} (${student.member_id})` });
+      setSecret({ password: result.temporary_password, subject: `${student.name} (${student.academic_roll_number || student.member_id})` });
     }
     if (kind !== 'reset') toast({ title: kind === 'delete' ? 'Student deleted' : kind === 'unlock' ? 'Sign-in unlocked' : 'Student updated', description: student.name, tone: 'success' });
     setPending(null); reload();
@@ -247,7 +246,7 @@ export default function StudentsPage() {
   const columns = [
     ...(canManage ? [{ key: 'select', header: 'Select', sortable: false, render: (item) => <input type="checkbox" className="h-5 w-5" checked={selected.includes(item.id)} onChange={(event) => toggle(item.id, event.target.checked)} aria-label={`Select ${item.name}`} /> }] : []),
     { key: 'name', header: 'Student', sortable: false, render: (item) => <span className="[overflow-wrap:anywhere]"><strong>{item.name}</strong><span className="block text-xs text-subtle">{item.email || 'No email'}</span></span> },
-    { key: 'member_id', header: 'Member ID', sortable: false, render: (item) => <span className="[overflow-wrap:anywhere]">{item.member_id}<span className="block text-xs text-subtle">{item.academic_roll_number || '—'}</span></span> },
+    { key: 'academic_roll_number', header: 'Register number', sortable: false, render: (item) => <span className="[overflow-wrap:anywhere]">{item.academic_roll_number || '—'}</span> },
     { key: 'department', header: 'Class', sortable: false, render: (item) => <span className="[overflow-wrap:anywhere]">{[item.department, item.academic_year ? `Year ${item.academic_year}` : '', item.batch, item.section && `Sec ${item.section}`].filter(Boolean).join(' · ') || '—'}{item.group && <span className="block text-xs text-subtle">Group {item.group}</span>}</span> },
     { key: 'status', header: 'Status', sortable: false, render: (item) => <span className="inline-flex flex-wrap gap-1"><StatusBadge status={item.status} />{item.must_change_password && <Badge tone="warning">Password change due</Badge>}</span> },
     { key: 'last_login_at', header: 'Last sign-in', sortable: false, render: (item) => (item.last_login_at ? formatDateTime(item.last_login_at) : 'Never') },
@@ -276,7 +275,7 @@ export default function StudentsPage() {
     <PortalHeading eyebrow="People" title="Students" description="Create and manage student accounts, groups and temporary passwords." actions={actions} />
     <Card className="mb-4 grid gap-3 p-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <SearchInput className="sm:col-span-2" label="Search students" placeholder="Search name, member ID, register number or email" value={search} onChange={(value) => { setSearch(value); setPage(1); setSelected([]); }} />
+        <SearchInput className="sm:col-span-2" label="Search students" placeholder="Search name, register number or email" value={search} onChange={(value) => { setSearch(value); setPage(1); setSelected([]); }} />
         <Select label="Sort by" value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }} options={SORTS} />
         <Select label="Order" value={order} onChange={(event) => { setOrder(event.target.value); setPage(1); }} options={[{ value: 'asc', label: 'Ascending' }, { value: 'desc', label: 'Descending' }]} />
         <Select label="Department" value={filters.department} onChange={(event) => setFilter({ department: event.target.value })} options={optionList(facets.data?.department)} />
@@ -309,10 +308,10 @@ export default function StudentsPage() {
     </div>}
 
     {editor && <StudentForm student={editor === 'new' ? null : editor} canSetStatus={canManage} onClose={() => setEditor(null)}
-      onSaved={(result) => { const created = editor === 'new'; setEditor(null); reload(); if (created && result.temporary_password) setSecret({ password: result.temporary_password, subject: `${result.student.name} (${result.student.member_id})` }); }} />}
+      onSaved={(result) => { const created = editor === 'new'; setEditor(null); reload(); if (created && result.temporary_password) setSecret({ password: result.temporary_password, subject: `${result.student.name} (${result.student.academic_roll_number || result.student.member_id})` }); }} />}
     {pending && (pending.kind === 'reactivate'
       ? <ConfirmDialog title="Reactivate this student?" danger={false} confirmLabel="Reactivate" onClose={() => setPending(null)} onConfirm={runAction}><p className="m-0"><strong>{pending.student.name}</strong> will be able to sign in again.</p></ConfirmDialog>
-      : <ConfirmDialog title={copy.title} danger={copy.danger !== false} confirmLabel={copy.label} onClose={() => setPending(null)} onConfirm={runAction}><p className="m-0"><strong>{pending.student.name}</strong> ({pending.student.member_id}). {copy.text}</p></ConfirmDialog>)}
+      : <ConfirmDialog title={copy.title} danger={copy.danger !== false} confirmLabel={copy.label} onClose={() => setPending(null)} onConfirm={runAction}><p className="m-0"><strong>{pending.student.name}</strong> ({pending.student.academic_roll_number || pending.student.member_id}). {copy.text}</p></ConfirmDialog>)}
     {bulk && <ConfirmDialog title={`${BULK_COPY[bulk].label} for ${selected.length} student${selected.length === 1 ? '' : 's'}?`} danger={BULK_COPY[bulk].danger} confirmLabel={BULK_COPY[bulk].label} onClose={() => setBulk(null)} onConfirm={() => runBulk(bulk)}>
       <p className="m-0">The {selected.length} selected student{selected.length === 1 ? '' : 's'} {BULK_COPY[bulk].text}</p>
     </ConfirmDialog>}
