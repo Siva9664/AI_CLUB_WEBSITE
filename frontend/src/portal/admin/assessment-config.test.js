@@ -191,12 +191,21 @@ describe('per-bank allocation', () => {
     const errors = validateStep('banks', split([
       plan('py', { easy: '16' }), plan('db', { easy: '-1' }), plan('ml', { medium: '1.5' }),
     ]), { banks: BIG });
-    expect(errors.bank_py_easy).toMatch(/Only 15 approved easy/);
-    expect(errors.bank_db_easy).toMatch(/whole number/);
-    expect(errors.bank_ml_medium).toMatch(/whole number/);
-    expect(validateStep('banks', split([plan('py', {})]), { banks: BIG }).bank_py_total).toMatch(/at least one question/);
-    expect(validateStep('banks', split([plan('py', {}, { modeId: 'any', totalCount: '40' })]), { banks: BIG }).bank_py_total).toMatch(/Only 35/);
-    expect(validateStep('banks', split([plan('py', { easy: '1' }), plan('py', { easy: '1' })]), { banks: BIG }).bankIds).toMatch(/only once/);
+    // Errors are keyed by row position.
+    expect(errors.bank_0_easy).toMatch(/Only 15 approved easy/);
+    expect(errors.bank_1_easy).toMatch(/whole number/);
+    expect(errors.bank_2_medium).toMatch(/whole number/);
+    expect(validateStep('banks', split([plan('py', {})]), { banks: BIG }).bank_0_total).toMatch(/at least one question/);
+    expect(validateStep('banks', split([plan('py', {}, { modeId: 'any', totalCount: '40' })]), { banks: BIG }).bank_0_total).toMatch(/Only 35/);
+    const twice = validateStep('banks', split([plan('py', { easy: '1' }), plan('py', { easy: '1' })]), { banks: BIG });
+    expect(twice.bankIds).toMatch(/only once/);
+    expect(twice.bank_1_bank).toMatch(/already in the list/);
+    // An empty trailing row is ignored; a row with counts but no bank is not.
+    expect(validateStep('banks', split([plan('py', { easy: '1' }), plan('', {})]), { banks: BIG })).toEqual({});
+    expect(validateStep('banks', split([plan('py', { easy: '1' }), plan('', { easy: '2' })]), { banks: BIG }).bank_1_bank).toMatch(/Choose a question bank/);
+    expect(validateStep('banks', split([plan('', {})]), { banks: BIG }).bankIds).toMatch(/at least one question bank/);
+    // Marks by difficulty are checked on the same step.
+    expect(validateStep('banks', split([plan('py', { easy: '1' })], { marks: { ...emptyForm().marks, easy: '0' } }), { banks: BIG }).marks_easy).toMatch(/above 0/);
     expect(validateStep('banks', split([plan('py', { easy: '150' }), plan('db', { easy: '60' })]), { banks: [{ id: 'py' }, { id: 'db' }] }).counts).toMatch(/at most 200/);
   });
 
@@ -209,10 +218,12 @@ describe('per-bank allocation', () => {
       ],
     });
     expect(form.allocation).toBe('per_bank');
-    expect(form.bankPlan).toEqual([
+    expect(form.bankPlan.map(({ key: _key, ...item }) => item)).toEqual([
       { bankId: 'py', modeId: 'exact', counts: { easy: '3', medium: '', hard: '1' }, totalCount: '' },
       { bankId: 'db', modeId: 'any', counts: { easy: '', medium: '', hard: '' }, totalCount: '6' },
     ]);
+    expect(new Set(form.bankPlan.map((item) => item.key)).size).toBe(2);
+    expect(buildPayload({ ...form, title: 'x', opensAt: '2030-01-01T09:00', closesAt: '2030-01-01T12:00' }).banks[0]).not.toHaveProperty('key');
     const legacy = formFromConfig({ bank_allocation: 'pooled', bank_ids: ['py', 'db'], difficulty_mode: 'per_difficulty', counts: { easy: 3 } });
     expect(legacy.allocation).toBe('pooled');
     expect(buildPayload({ ...legacy, title: 'x' })).toMatchObject({ bank_allocation: 'pooled', banks: [], bank_ids: ['py', 'db'] });

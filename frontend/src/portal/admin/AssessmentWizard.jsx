@@ -11,7 +11,7 @@ import { Badge, Button, Card, EmptyState, ErrorState, LoadingState, Modal, Skele
 import PortalHeading from '../PortalHeading';
 import PortalShell from '../PortalShell';
 import { DIFFICULTY_TONE, errorText, TYPE_LABELS } from './api';
-import { availableFromBanks, buildPayload, emptyForm, formFromConfig, maximumMarks, modeById, perBank, questionsPerAttempt, STEPS, validateAll, validateStep } from './assessment-config';
+import { availableFromBanks, buildPayload, emptyForm, formFromConfig, maximumMarks, modeById, perBank, questionsPerAttempt, validateAll, validateStep, wizardSteps } from './assessment-config';
 import { BanksStep, BasicsStep, DifficultyStep, EligibilityStep, MarksStep, SettingsStep } from './WizardSteps';
 
 function PreviewStep({ state, form }) {
@@ -98,14 +98,15 @@ function WizardBody({ initial, assessment, banks, banksState }) {
   const [confirm, setConfirm] = useState(false);
   const available = availableFromBanks(banks, form.bankIds);
   const ctx = { available, banks };
-  const current = STEPS[step].id;
+  const steps = wizardSteps(form);
+  const current = steps[Math.min(step, steps.length - 1)].id;
   const set = (patch) => { setPreview(null); setForm((value) => ({ ...value, ...patch })); };
 
   async function save() {
     const all = validateAll(form, ctx);
     const failing = Object.keys(all)[0];
     if (failing) {
-      setErrors(all[failing]); setStep(STEPS.findIndex((item) => item.id === failing));
+      setErrors(all[failing]); setStep(Math.max(0, steps.findIndex((item) => item.id === failing)));
       throw Object.assign(new Error('Fix the highlighted fields first.'), { validation: true });
     }
     const payload = buildPayload(form);
@@ -132,13 +133,14 @@ function WizardBody({ initial, assessment, banks, banksState }) {
   async function goTo(index) {
     setServerError('');
     if (index > step) {
-      for (let position = step; position < index && position < 6; position += 1) {
-        const found = validateStep(STEPS[position].id, form, ctx);
+      const previewAt = steps.findIndex((item) => item.id === 'preview');
+      for (let position = step; position < index && position < previewAt; position += 1) {
+        const found = validateStep(steps[position].id, form, ctx);
         if (Object.keys(found).length) { setErrors(found); setStep(position); return; }
       }
     }
     setErrors({});
-    if (STEPS[index].id === 'preview') {
+    if (steps[index].id === 'preview') {
       setBusy('next');
       try { const saved = await save(); setStep(index); setReached((value) => Math.max(value, index)); await loadPreview(saved.id); }
       catch (cause) { if (!cause.validation) setServerError(errorText(cause)); } finally { setBusy(''); }
@@ -173,19 +175,19 @@ function WizardBody({ initial, assessment, banks, banksState }) {
   const future = form.opensAt && new Date(form.opensAt).getTime() > now;
   const blocked = preview && !preview.check.ok;
   return <>
-    <PortalHeading eyebrow="Assessment wizard" title={assessment ? 'Edit assessment' : 'New assessment'} description={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step].label}`} actions={<Button to="/admin/assessments" icon={ArrowLeft}>Back to assessments</Button>} />
+    <PortalHeading eyebrow="Assessment wizard" title={assessment ? 'Edit assessment' : 'New assessment'} description={`Step ${step + 1} of ${steps.length}: ${steps[step].label}`} actions={<Button to="/admin/assessments" icon={ArrowLeft}>Back to assessments</Button>} />
     <nav aria-label="Wizard steps" className="mb-6">
       <ol className="m-0 flex list-none flex-wrap gap-2 p-0">
-        {STEPS.map((item, index) => <li key={item.id}><button type="button" onClick={() => goTo(index)} disabled={index > reached + 1 || Boolean(busy)} aria-current={index === step ? 'step' : undefined}
+        {steps.map((item, index) => <li key={item.id}><button type="button" onClick={() => goTo(index)} disabled={index > reached + 1 || Boolean(busy)} aria-current={index === step ? 'step' : undefined}
           className={cx('ui-tab', index === step && 'is-active')} style={index === step ? { fontWeight: 700 } : undefined}>
           <span className="mr-1.5 text-subtle">{index + 1}.</span>{item.label}{index < step && <Check size={13} aria-hidden="true" className="ml-1 inline" />}</button></li>)}
       </ol>
     </nav>
-    <form onSubmit={(event) => { event.preventDefault(); if (step < STEPS.length - 1) goTo(step + 1); }} noValidate className="grid gap-6" aria-label={STEPS[step].label}>
+    <form onSubmit={(event) => { event.preventDefault(); if (step < steps.length - 1) goTo(step + 1); }} noValidate className="grid gap-6" aria-label={steps[step].label}>
       <Card className="p-5 md:p-6">
         {current === 'basics' && <BasicsStep form={form} set={set} errors={errors} />}
         {current === 'banks' && <BanksStep form={form} set={set} errors={errors} banks={banks} loading={banksState.loading} error={banksState.error} />}
-        {current === 'difficulty' && <DifficultyStep form={form} set={set} errors={errors} available={available} banks={banks} />}
+        {current === 'difficulty' && <DifficultyStep form={form} set={set} errors={errors} available={available} />}
         {current === 'marks' && <MarksStep form={form} set={set} errors={errors} banks={banks} />}
         {current === 'eligibility' && <EligibilityStep form={form} set={set} errors={errors} />}
         {current === 'settings' && <SettingsStep form={form} set={set} errors={errors} canRelease={canRelease} />}

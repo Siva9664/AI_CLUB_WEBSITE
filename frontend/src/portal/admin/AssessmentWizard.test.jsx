@@ -174,7 +174,15 @@ describe('assessment wizard', () => {
     };
     const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
-    it('adds banks once each, counts per bank and difficulty, and sends exactly 20 + 10', async () => {
+    const chooseBank = async (row, search, name) => {
+      const box = screen.getByRole('combobox', { name: `Question bank ${row}` });
+      fireEvent.focus(box);
+      fireEvent.change(box, { target: { value: search } });
+      fireEvent.mouseDown(await screen.findByRole('option', { name: new RegExp(name) }));
+    };
+    const summaryValue = (label) => within(screen.getByRole('status', { name: 'Assessment summary' })).getByText(label).nextSibling.textContent;
+
+    it('builds 20 + 10 questions from two banks with searchable dropdowns, marks and a live summary, and saves it', async () => {
       const { calls } = setup({
         '/api/v1/admin/question-banks': TWO,
         'POST /api/v1/admin/assessments': () => jsonResponse({ id: 'a2', status: 'draft', marks_visible: false }, 201),
@@ -189,41 +197,63 @@ describe('assessment wizard', () => {
         '/api/v1/admin/assessments/a2/eligible-students': { items: [], total: 4, issues: [] },
       });
       await completeBasics();
+      // The per-bank table, the marks and the summary are on step 2; there is no separate difficulty step.
       expect(await screen.findByRole('radio', { name: /Set questions per bank/ })).toBeChecked();
+      expect(screen.getByText(/Step 2 of 7: Question banks and marks/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Difficulty and counts/ })).not.toBeInTheDocument();
       next();
       expect(await screen.findByText('Add at least one question bank.')).toBeInTheDocument();
 
-      fireEvent.change(screen.getByLabelText('Search question banks'), { target: { value: 'python' } });
-      const picker = screen.getByLabelText('Question bank');
-      expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Python Programming (35 approved)']);
+      // Searchable dropdown: typing filters the real bank records.
+      const first = screen.getByRole('combobox', { name: 'Question bank 1' });
+      fireEvent.focus(first);
+      fireEvent.change(first, { target: { value: 'data' } });
+      expect(within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Database Management20 approved · Easy 8 · Medium 6 · Hard 6']);
+      fireEvent.change(first, { target: { value: 'python' } });
+      fireEvent.mouseDown(screen.getByRole('option', { name: /Python Programming/ }));
+      expect(first).toHaveValue('Python Programming');
+      expect(screen.getByLabelText(/^Easy from Python Programming/)).toHaveAccessibleDescription('of 15');
+
       fireEvent.click(screen.getByRole('button', { name: 'Add question bank' }));
-      fireEvent.change(screen.getByLabelText('Question bank'), { target: { value: 'db' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Add question bank' }));
-      // A bank that is already added is no longer offered.
-      expect(within(screen.getByLabelText('Question bank')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Machine Learning (2 approved)']);
+      // A bank already in the list is not offered again.
+      const second = screen.getByRole('combobox', { name: 'Question bank 2' });
+      fireEvent.focus(second);
+      expect(within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent.split(/\d/)[0])).toEqual(['Database Management', 'Machine Learning']);
+      fireEvent.mouseDown(screen.getByRole('option', { name: /Database Management/ }));
+      expect(screen.getByRole('button', { name: 'Add question bank' })).toBeEnabled();
 
       fill(/^Easy from Python Programming/, '16');
       next();
       expect(await screen.findByText('Only 15 approved easy questions.')).toBeInTheDocument();
       fill(/^Easy from Python Programming/, '10'); fill(/^Medium from Python Programming/, '5'); fill(/^Hard from Python Programming/, '5');
-      fill(/^Easy from Database Management/, '5'); fill(/^Medium from Database Management/, '3'); fill(/^Hard from Database Management/, '2');
-      const summary = screen.getByRole('table', { name: /from each bank/ });
-      expect(within(summary).getAllByRole('row').map((row) => row.textContent)).toEqual([
-        'Question bankEasyMediumHardTotal', 'Python Programming105520', 'Database Management53210', 'Total158730',
-      ]);
-      expect(screen.getByText(/Each student receives exactly/)).toHaveTextContent('exactly 30 questions from 2 banks');
+      fill(/^Easy from Database Management/, '5'); fill(/^Medium from Database Management/, '3');
+      expect(summaryValue('Total questions')).toBe('28');
+      fill(/^Hard from Database Management/, '2');
+
+      // Totals per bank and overall, updated as the counts change.
+      const table = screen.getByRole('table', { name: /from each bank/ });
+      const rows = within(table).getAllByRole('row');
+      expect(within(rows[1]).getByText('20')).toBeInTheDocument();
+      expect(within(rows[2]).getByText('10')).toBeInTheDocument();
+      expect(rows[3].textContent.replace(/[A-Za-z]+/g, ' ').trim().split(/\s+/)).toEqual(['15', '8', '7', '30']);
+      // Marks by difficulty and the live summary: 2 banks, 30 questions, 52 marks, 15/8/7.
+      expect(screen.getByLabelText('Marking')).toHaveValue('per_difficulty');
+      expect([screen.getByLabelText('Marks for easy'), screen.getByLabelText('Marks for medium'), screen.getByLabelText('Marks for hard')].map((input) => input.value)).toEqual(['1', '2', '3']);
+      expect(['Question banks', 'Total questions', 'Total marks', 'Easy', 'Medium', 'Hard'].map(summaryValue)).toEqual(['2', '30', '52', '15', '8', '7']);
+      fill('Marks for hard', '4');
+      expect(summaryValue('Total marks')).toBe('59');
+      fill('Marks for hard', '3');
+      expect(summaryValue('Total marks')).toBe('52');
 
       next();
-      expect(await screen.findByText(/set for each bank on the Question banks step/)).toBeInTheDocument();
-      next();
-      fireEvent.click((await screen.findAllByRole('radio', { name: /By difficulty/ }))[0]);
+      expect(await screen.findByText(/set on the Question banks and marks step/)).toHaveTextContent('Easy 1, medium 2, hard 3 marks per question');
       expect(screen.getByText(/^Maximum marks:/)).toHaveTextContent('Maximum marks: 52');
       next(); next(); next();
       expect(await screen.findByRole('region', { name: 'Requested and available questions per bank' })).toHaveTextContent('Python Programming10 easy, 5 medium, 5 hard');
       expect(screen.getByText(/2 questions appear in more than one selected bank/)).toHaveTextContent('every bank still gets its full count');
       const create = calls.find((call) => call.method === 'POST' && call.path === '/api/v1/admin/assessments');
       expect(create.body).toMatchObject({
-        bank_allocation: 'per_bank', bank_ids: ['py', 'db'], total_count: 30,
+        bank_allocation: 'per_bank', bank_ids: ['py', 'db'], total_count: 30, counts: { easy: 15, medium: 8, hard: 7 },
         banks: [
           { bank_id: 'py', difficulty_mode: 'per_difficulty', counts: { easy: 10, medium: 5, hard: 5 } },
           { bank_id: 'db', difficulty_mode: 'per_difficulty', counts: { easy: 5, medium: 3, hard: 2 } },
@@ -232,17 +262,59 @@ describe('assessment wizard', () => {
       });
     });
 
-    it('switches a bank to any difficulty and removes banks', async () => {
+    it('supports three banks, any difficulty for a bank, and removing banks', async () => {
       setup({ '/api/v1/admin/question-banks': TWO });
       await completeBasics();
-      fireEvent.click(await screen.findByRole('button', { name: 'Add question bank' }));
+      await chooseBank(1, 'py', 'Python Programming');
       fireEvent.click(screen.getByRole('button', { name: 'Add question bank' }));
-      fireEvent.change(screen.getByLabelText('Difficulty for Python Programming'), { target: { value: 'any' } });
-      fill(/^Questions from Python Programming/, '4');
-      expect(screen.queryByLabelText(/^Easy from Python Programming/)).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Remove Database Management' }));
-      expect(screen.queryByRole('listitem', { name: 'Question bank Database Management' })).not.toBeInTheDocument();
-      expect(screen.getByText(/Each student receives exactly/)).toHaveTextContent('exactly 4 questions from 1 bank');
+      // A second empty row cannot be added before the first one has a bank.
+      expect(screen.getByRole('button', { name: 'Add question bank' })).toBeDisabled();
+      await chooseBank(2, 'data', 'Database Management');
+      fireEvent.click(screen.getByRole('button', { name: 'Add question bank' }));
+      await chooseBank(3, 'machine', 'Machine Learning');
+      expect(screen.getByRole('button', { name: 'Add question bank' })).toBeDisabled();
+      expect(screen.getByText('Every question bank is already in the list.')).toBeInTheDocument();
+      fill(/^Easy from Python Programming/, '2');
+      fill(/^Easy from Machine Learning/, '1');
+      fireEvent.change(screen.getByLabelText('Difficulty for Database Management'), { target: { value: 'any' } });
+      fill(/^Questions from Database Management/, '4');
+      expect(screen.queryByLabelText(/^Easy from Database Management/)).not.toBeInTheDocument();
+      expect(summaryValue('Question banks')).toBe('3');
+      expect(summaryValue('Total questions')).toBe('7');
+      // Unequal marks with an any-difficulty bank: the maximum depends on the draw.
+      expect(summaryValue('Total marks')).toBe('—');
+      fireEvent.change(screen.getByLabelText('Marking'), { target: { value: 'equal' } });
+      fill('Marks per question', '2');
+      expect(summaryValue('Total marks')).toBe('14');
+      fireEvent.click(screen.getByRole('button', { name: 'Remove question bank 2 (Database Management)' }));
+      expect(screen.queryByRole('row', { name: /Database Management/ })).not.toBeInTheDocument();
+      expect(summaryValue('Question banks')).toBe('2');
+      expect(summaryValue('Total questions')).toBe('3');
+    });
+
+    it('restores a saved per-bank assessment for editing', async () => {
+      mockFetch({
+        ...CSRF, '/api/v1/admin/question-banks': TWO, '/api/v1/admin/students/facets': { department: [], academic_year: [], batch: [], section: [], group: [] },
+        '/api/v1/admin/student-groups': { items: [], total: 0 },
+        '/api/v1/admin/assessments/a9': {
+          id: 'a9', status: 'draft', engine: 'v2', marks_visible: false,
+          config: {
+            title: 'Saved', opens_at: '2030-01-01T03:30:00Z', closes_at: '2030-01-01T04:15:00Z', duration_minutes: 45, bank_allocation: 'per_bank', bank_ids: ['py', 'db'],
+            banks: [
+              { bank_id: 'py', difficulty_mode: 'per_difficulty', counts: { easy: 10, medium: 5, hard: 5 }, total_count: 20 },
+              { bank_id: 'db', difficulty_mode: 'per_difficulty', counts: { easy: 5, medium: 3, hard: 2 }, total_count: 10 },
+            ],
+            counts: { easy: 15, medium: 8, hard: 7 }, difficulty_mode: 'per_difficulty', marks: { scheme: 'per_difficulty', easy: 1, medium: 2, hard: 3 },
+            eligibility: { all_students: true },
+          },
+        },
+      });
+      renderWithProviders(<AssessmentWizard />, { path: '/admin/assessments/a9/edit', routePath: '/admin/assessments/:assessmentId/edit', auth });
+      fireEvent.click(await screen.findByRole('button', { name: /Question banks and marks/ }));
+      expect(await screen.findByRole('combobox', { name: 'Question bank 1' })).toHaveValue('Python Programming');
+      expect(screen.getByRole('combobox', { name: 'Question bank 2' })).toHaveValue('Database Management');
+      expect(screen.getByLabelText(/^Hard from Database Management/)).toHaveValue('2');
+      expect(['Question banks', 'Total questions', 'Total marks', 'Easy', 'Medium', 'Hard'].map(summaryValue)).toEqual(['2', '30', '52', '15', '8', '7']);
     });
   });
 });

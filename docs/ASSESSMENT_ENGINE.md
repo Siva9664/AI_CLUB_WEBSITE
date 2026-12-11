@@ -45,6 +45,18 @@ The schema changes are in `backend/alembic/versions/0004_assessment_engine.py`. 
   the duration and never runs past the closing time); from then on it is kept as typed, and *Use opening time +
   duration* returns to the calculated time. A saved assessment whose closing time equals opening + duration reopens
   in the calculated mode. The server still validates `closes_at > opens_at`.
+- **Question banks and marks (step 2):** in per-bank mode the wizard has seven steps (the separate difficulty step
+  is skipped) and step 2 holds the whole allocation on one screen:
+  - a table with one row per bank: a searchable dropdown of the real question banks (each option shows its approved
+    easy/medium/hard counts), Easy/Medium/Hard count inputs with "of N available" hints, the bank total and
+    *Remove*. *Add question bank* adds a row; a bank already chosen in another row is not offered again, and the
+    last bank cannot be removed (its row is cleared instead). The difficulty selector per row switches to a single
+    "any difficulty" count. On phones each row becomes a card.
+  - *Marks per question*: by difficulty (default 1/2/3), equal, or per question;
+  - a live summary (`role="status"`): question banks, total questions, total marks and easy/medium/hard totals,
+    updated on every change. For the 20 + 10 example with 1/2/3 marks it shows 2 banks, 30 questions, 52 marks,
+    15 easy, 8 medium and 7 hard. These figures are a preview; the server recomputes them on save and publish.
+  - Screenshots: `docs/evidence/assessments/wizard-banks-and-marks-1440.png` and `-390.png`.
 - **Configuration:**
   - one or more source banks, allocated in one of two ways (`bank_allocation`):
     - `per_bank` (the default for new assessments): each selected bank contributes its own number of questions,

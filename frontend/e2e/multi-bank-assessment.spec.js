@@ -120,7 +120,31 @@ test('steps 1 and 8: the administrator creates a student without a Member ID', a
   await expect(page.getByRole('columnheader', { name: 'Member ID' })).toHaveCount(0);
 });
 
-test('steps 4-7, 9-10: the wizard takes 20 questions from Bank 1 and 10 from Bank 2, assigns the student and publishes', async ({ page }) => {
+// Unpin the sticky top bar so it does not cover the form in element screenshots.
+const SHOT_STYLE = 'header { position: static !important; }';
+const SHOTS = 'e2e/artifacts/multi-bank';
+
+async function chooseBank(page, row, bank) {
+  const box = page.getByRole('combobox', { name: `Question bank ${row}` });
+  await box.click();
+  await box.fill(String(stamp));
+  await page.getByRole('listbox', { name: `Question bank ${row}` }).getByRole('option', { name: new RegExp(bank.title) }).click();
+  await expect(box).toHaveValue(bank.title);
+}
+
+async function summaryValues(page) {
+  const summary = page.getByRole('status', { name: 'Assessment summary' });
+  const values = {};
+  for (const label of ['Question banks', 'Total questions', 'Total marks', 'Easy', 'Medium', 'Hard']) {
+    values[label] = (await summary.locator('div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd').innerText()).trim();
+  }
+  return values;
+}
+
+const EXPECTED_SUMMARY = { 'Question banks': '2', 'Total questions': '30', 'Total marks': '52', Easy: '15', Medium: '8', Hard: '7' };
+
+test('steps 4-7, 9-10: the wizard takes 20 questions from Bank 1 and 10 from Bank 2, is saved, reopened, assigned and published', async ({ page }) => {
+  test.setTimeout(180_000);
   await signInAdmin(page);
   await page.goto('/admin/assessments/new');
   await expect(page.getByRole('heading', { level: 1, name: 'New assessment' })).toBeVisible();
@@ -131,31 +155,61 @@ test('steps 4-7, 9-10: the wizard takes 20 questions from Bank 1 and 10 from Ban
   await page.getByLabel(/^Closes at/).fill(localInputValue(new Date(Date.now() + 2 * 86_400_000)));
   await next.click();
 
+  // Step 2 holds the per-bank table, the marks and the live summary; there is no separate difficulty step.
+  await expect(page.getByText('Step 2 of 7: Question banks and marks')).toBeVisible();
   await expect(page.getByRole('radio', { name: /Set questions per bank/ })).toBeChecked();
-  for (const bank of [PY, DB]) {
-    await page.getByLabel('Search question banks').fill(String(stamp));
-    await page.getByLabel('Question bank', { exact: true }).selectOption({ label: `${bank.title} (${bank.counts.easy + bank.counts.medium + bank.counts.hard} approved)` });
-    await page.getByRole('button', { name: 'Add question bank' }).click();
-  }
-  // A bank that was added is not offered again.
-  await expect(page.getByLabel('Question bank', { exact: true }).getByRole('option', { name: new RegExp(PY.title) })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Difficulty and counts/ })).toHaveCount(0);
+  await chooseBank(page, 1, PY);
+  await page.getByRole('button', { name: 'Add question bank' }).click();
+  // The second row's dropdown does not offer the bank chosen in the first row.
+  const second = page.getByRole('combobox', { name: 'Question bank 2' });
+  await second.click();
+  await second.fill(String(stamp));
+  await expect(page.getByRole('listbox', { name: 'Question bank 2' }).getByRole('option', { name: new RegExp(PY.title) })).toHaveCount(0);
+  await page.getByRole('listbox', { name: 'Question bank 2' }).getByRole('option', { name: new RegExp(DB.title) }).click();
+
   const plan = { [PY.title]: { easy: 10, medium: 5, hard: 5 }, [DB.title]: { easy: 5, medium: 3, hard: 2 } };
   for (const [title, counts] of Object.entries(plan)) {
     for (const [level, value] of Object.entries(counts)) await page.getByLabel(new RegExp(`^${level[0].toUpperCase()}${level.slice(1)} from ${title}`)).fill(String(value));
   }
-  const summary = page.getByRole('table', { name: /from each bank/ });
-  await expect(summary.getByRole('row', { name: new RegExp(`${PY.title} 10 5 5 20`) })).toBeVisible();
-  await expect(summary.getByRole('row', { name: new RegExp(`${DB.title} 5 3 2 10`) })).toBeVisible();
-  await expect(summary.getByRole('row', { name: /^Total 15 8 7 30$/ })).toBeVisible();
-  await expect(page.getByText(/Each student receives exactly/)).toContainText('exactly 30 questions from 2 banks');
-  await expectNoHorizontalOverflow(page);
-  await next.click();
-
-  await expect(page.getByText(/set for each bank on the Question banks step/)).toBeVisible();
-  await next.click();
-
-  await page.getByRole('radio', { name: /By difficulty/ }).first().check();
+  await expect(page.getByLabel(new RegExp(`^Easy from ${PY.title}`))).toHaveAccessibleDescription(`of ${PY.counts.easy}`);
+  await expect(page.getByLabel('Marking')).toHaveValue('per_difficulty');
   for (const [level, value] of Object.entries(MARKS)) await page.getByLabel(`Marks for ${level}`).fill(String(value));
+  const table = page.getByRole('table', { name: /from each bank/ });
+  await expect(table.getByRole('row', { name: `Question bank 1: ${PY.title}` })).toContainText('20');
+  await expect(table.getByRole('row', { name: `Question bank 2: ${DB.title}` })).toContainText('10');
+  expect(await summaryValues(page)).toEqual(EXPECTED_SUMMARY);
+  // The summary follows every change immediately.
+  await page.getByLabel('Marks for hard').fill('4');
+  await expect(page.getByRole('status', { name: 'Assessment summary' })).toContainText('59');
+  await page.getByLabel('Marks for hard').fill('3');
+  expect(await summaryValues(page)).toEqual(EXPECTED_SUMMARY);
+  await expectNoHorizontalOverflow(page);
+  await page.locator('form').first().screenshot({ style: SHOT_STYLE, path: `${SHOTS}/wizard-banks-and-marks-1440.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
+  await page.locator('form').first().screenshot({ style: SHOT_STYLE, path: `${SHOTS}/wizard-banks-and-marks-390.png` });
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Save the draft, then reopen it: every bank, count and mark comes back.
+  const created = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/v1\/admin\/assessments$/.test(response.url()));
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  state.assessmentId = (await (await created).json()).id;
+  await expect(page).toHaveURL(/\/admin\/assessments$/);
+  await page.goto(`/admin/assessments/${state.assessmentId}/edit`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Edit assessment' })).toBeVisible();
+  await expect(page.getByLabel('Title')).toHaveValue(TITLE);
+  await next.click();
+  await expect(page.getByRole('combobox', { name: 'Question bank 1' })).toHaveValue(PY.title);
+  await expect(page.getByRole('combobox', { name: 'Question bank 2' })).toHaveValue(DB.title);
+  for (const [title, counts] of Object.entries(plan)) {
+    for (const [level, value] of Object.entries(counts)) await expect(page.getByLabel(new RegExp(`^${level[0].toUpperCase()}${level.slice(1)} from ${title}`))).toHaveValue(String(value));
+  }
+  expect(await summaryValues(page)).toEqual(EXPECTED_SUMMARY);
+  await page.locator('form').first().screenshot({ style: SHOT_STYLE, path: `${SHOTS}/wizard-reopened-draft-1440.png` });
+  await next.click();
+
+  await expect(page.getByText(/set on the Question banks and marks step/)).toContainText('Easy 1, medium 2, hard 3 marks per question');
   await expect(page.getByText(/^Maximum marks:/)).toContainText('52');
   await next.click();
 
@@ -171,6 +225,7 @@ test('steps 4-7, 9-10: the wizard takes 20 questions from Bank 1 and 10 from Ban
   await expect(page.getByText('Questions per student').locator('..')).toContainText('30');
   await expect(page.getByText('Maximum marks', { exact: true }).locator('..')).toContainText('52');
   await expect(page.getByText('Eligible students').locator('..')).toContainText('1');
+  await page.locator('form').first().screenshot({ style: SHOT_STYLE, path: `${SHOTS}/wizard-preview-pool-check-1440.png` });
   await next.click();
 
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
@@ -220,6 +275,7 @@ test('steps 11-20: the new student signs in, sits exactly 30 questions (20 + 10)
     const correct = position % 6 !== 0; // every sixth answer is deliberately wrong
     await student.getByRole('radio', { name: correct ? 'Correct choice' : 'Wrong choice', exact: true }).check();
     await expect(student.getByText('All answers saved')).toBeVisible();
+    if (position === 1) await student.screenshot({ path: `${SHOTS}/student-question-1-of-30.png` });
     state.served.push({ ...question, correct });
     if (correct) state.expected += MARKS[question.level];
     if (position === 8) {
@@ -244,6 +300,7 @@ test('steps 11-20: the new student signs in, sits exactly 30 questions (20 + 10)
   await student.getByRole('dialog', { name: 'Submit this attempt?' }).getByRole('button', { name: 'Submit now' }).click();
   await expect(student).toHaveURL(/\/result$/);
   await expect(student.getByText('Your attempt was submitted.')).toBeVisible();
+  await student.screenshot({ path: `${SHOTS}/student-result.png`, fullPage: true });
   await context.close();
 });
 
@@ -261,6 +318,7 @@ test('steps 20-22: the administrator reviews the exact served questions, answers
   await expect(page.getByText(state.served[0].text, { exact: false }).first()).toBeVisible();
   await expect(page.getByText(`${state.expected} / 52`).first()).toBeVisible();
   await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: `${SHOTS}/admin-attempt-review.png` });
 
   function pattern(text) { return new RegExp(`(${PY.tag}|${DB.tag}) \\[(easy|medium|hard)\\] item (\\d+)`).exec(text)?.[0]; }
 });

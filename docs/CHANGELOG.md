@@ -2,6 +2,11 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Assessment wizard (2026-12-11): the per-bank allocation now lives on one step, *Question banks and marks*: a row per
+bank with its own searchable bank dropdown and Easy/Medium/Hard counts, *Add question bank* / *Remove*, marks per
+difficulty and a live summary (banks, questions, marks, difficulty totals). The separate difficulty step is skipped
+in per-bank mode, and a reopened draft restores every row. No backend or database change.
+
 Assessments and student onboarding (2026-12-10; migration `0018_assessment_bank_allocations`; see
 `ASSESSMENT_ENGINE.md` and `deployment/ASSESSMENT_BANKS_MIGRATION.md`):
 
