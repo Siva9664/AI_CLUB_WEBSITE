@@ -5,7 +5,7 @@ export const MAX_OPTIONS = 10;
 export function emptyQuestionForm(type = 'mcq_single') {
   return {
     type, difficulty: 'easy', prompt: '', options: type === 'true_false' ? trueFalse() : [blankOption(), blankOption()],
-    acceptedAnswers: '', explanation: '', tags: '', defaultMarks: '1', rubric: '', subject: '', topic: '',
+    acceptedAnswers: '', explanation: '', tags: '', rubric: '', subject: '', topic: '',
     coding: { language: '', input_format: '', output_format: '', constraints: '', samples: [] },
   };
 }
@@ -37,7 +37,7 @@ export function questionToForm(question) {
     difficulty: question.difficulty, prompt: question.prompt,
     options: OPTION_TYPES.includes(question.type) ? (question.options || []).map((option, index) => ({ text: option.text, correct: correct.has(index) })) : [],
     acceptedAnswers: (question.accepted_answers || []).join('\n'), explanation: question.explanation || '',
-    tags: (question.tags || []).join(', '), defaultMarks: String(question.default_marks ?? 1), rubric: question.rubric || '',
+    tags: (question.tags || []).join(', '), rubric: question.rubric || '',
     subject: question.subject || '', topic: question.topic || '',
     coding: question.coding ? { language: question.coding.language || '', input_format: question.coding.input_format || '', output_format: question.coding.output_format || '', constraints: question.coding.constraints || '', samples: question.coding.samples || [] } : form.coding,
   };
@@ -46,8 +46,6 @@ export function questionToForm(question) {
 export function validateQuestionForm(form) {
   const errors = {};
   if (!form.prompt.trim()) errors.prompt = 'Enter the question text.';
-  const marks = Number(form.defaultMarks);
-  if (!(marks > 0) || marks > 1000 || Math.abs(marks * 100 - Math.round(marks * 100)) > 1e-7) errors.defaultMarks = 'Marks must be above 0, at most 1000, with at most 2 decimal places.';
   if (OPTION_TYPES.includes(form.type)) {
     const texts = form.options.map((option) => option.text.trim());
     if (form.options.length < 2) errors.options = 'Provide at least two options.';
@@ -69,7 +67,7 @@ export function questionPayload(form) {
     type: form.type, difficulty: form.difficulty, prompt: form.prompt.trim(),
     options: [], correct_options: [], accepted_answers: [],
     explanation: form.explanation.trim(), tags: form.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
-    default_marks: String(Number(form.defaultMarks)), rubric: form.rubric.trim(), subject: form.subject.trim(), topic: form.topic.trim(),
+    rubric: form.rubric.trim(), subject: form.subject.trim(), topic: form.topic.trim(),
   };
   if (OPTION_TYPES.includes(form.type)) {
     payload.options = form.options.map((option) => option.text.trim());

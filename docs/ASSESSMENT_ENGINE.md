@@ -25,8 +25,17 @@ The schema changes are in `backend/alembic/versions/0004_assessment_engine.py`. 
   - Limits: at most 5 MB and 2000 rows per file.
   - `GET /import-template` returns the column layout.
   - `import/preview` reports per-row errors and duplicates, both within the file and against the bank (matched on the
-    normalized prompt plus options).
-  - `import/commit` takes `on_invalid` (`reject` or `skip`) and `initial_status` (`draft` or `pending`).
+    normalized prompt plus options). Every row is exactly one of valid, invalid (its own errors) or duplicate:
+    `valid_rows + invalid_rows + duplicate_rows = total_rows`, and `skipped_rows = invalid_rows + duplicate_rows`. Only
+    a row that will be imported can be the original of a duplicate, so a valid row that repeats an invalid row's
+    question is imported rather than lost.
+  - `import/commit` takes `on_invalid` (`reject` or `skip`) and `initial_status` (`draft` or `pending`). `reject`
+    refuses the file if any row is invalid or a duplicate; `skip` imports the valid rows and returns `skipped` (the
+    rows not imported) with the invalid and duplicate counts.
+- **Marks are set on the assessment only.** Bank questions carry no marks: the question form, the import template,
+  the bank list and the export have no marks field. Files from older templates may still have a `default_marks`
+  column; it is accepted and ignored. Grading uses the marks frozen into each published assessment (equal, per
+  difficulty or per question); per-question marks start empty in the wizard and must be entered there.
 - **Export:** CSV or XLSX. Cells that a spreadsheet would treat as formulas are escaped.
 
 ## Assessment wizard and lifecycle

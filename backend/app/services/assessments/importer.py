@@ -3,7 +3,7 @@
 One question per row. Columns (header names are case-insensitive):
 
   type, difficulty, prompt, option_a .. option_j, correct, accepted_answers,
-  explanation, tags, default_marks, subject, topic, input_format,
+  explanation, tags, subject, topic, input_format,
   output_format, constraints, sample_input_1..3, sample_output_1..3,
   language, rubric
 
@@ -42,7 +42,6 @@ COLUMNS = [
     "accepted_answers",
     "explanation",
     "tags",
-    "default_marks",
     "subject",
     "topic",
     "input_format",
@@ -53,6 +52,9 @@ COLUMNS = [
     "rubric",
 ]
 EXPORT_ONLY = ["id", "status", "version"]
+# Marks are set on each assessment, not on bank questions. Files from older templates may still have a
+# default_marks column: it is accepted and ignored.
+IGNORED_COLUMNS = ["default_marks"]
 REQUIRED = {"type", "difficulty", "prompt"}
 TYPE_ALIASES = {
     "mcq": "mcq_single",
@@ -124,7 +126,7 @@ def read_table(filename: str, content: bytes) -> list[tuple[int, dict[str, str]]
     header = [str(cell).strip().lower() for cell in table[0]]
     while header and not header[-1]:
         header.pop()
-    unknown = [column for column in header if column and column not in COLUMNS and column not in EXPORT_ONLY]
+    unknown = [column for column in header if column and column not in COLUMNS and column not in EXPORT_ONLY and column not in IGNORED_COLUMNS]
     if unknown:
         raise problem(422, f"Unknown column(s): {', '.join(unknown)}.", "IMPORT_INVALID", allowed_columns=COLUMNS)
     missing = sorted(REQUIRED - set(header))
@@ -194,8 +196,6 @@ def row_payload(values: dict[str, str]) -> tuple[dict, list[str]]:
         "subject": values.get("subject", ""),
         "topic": values.get("topic", ""),
     }
-    if values.get("default_marks", "").strip():
-        payload["default_marks"] = values["default_marks"].strip()
     if qtype == "coding":
         samples = []
         for n in (1, 2, 3):
@@ -226,7 +226,9 @@ async def analyse(db: AsyncSession, bank_id: str, records: list[tuple[int, dict[
         except ValidationError as error:
             errors.extend(validation_messages(error))
         duplicate_of = None
-        if question is not None:
+        # Only a row that will be imported can be the original of a duplicate: a valid row that repeats an
+        # invalid (skipped) row is imported, not lost.
+        if question is not None and not errors:
             key = duplicate_key(question.prompt, question.options)
             if key in seen:
                 duplicate_of = {"row": seen[key]}
@@ -253,11 +255,15 @@ async def analyse(db: AsyncSession, bank_id: str, records: list[tuple[int, dict[
 
 
 def summary(results: list[dict]) -> dict:
+    """Every row is exactly one of: valid (imported), invalid (its own errors) or duplicate (skipped)."""
+    duplicates = sum(1 for r in results if r["duplicate_of"])
+    valid = sum(1 for r in results if r["valid"])
     return {
         "total_rows": len(results),
-        "valid_rows": sum(1 for r in results if r["valid"]),
-        "invalid_rows": sum(1 for r in results if not r["valid"]),
-        "duplicate_rows": sum(1 for r in results if r["duplicate_of"]),
+        "valid_rows": valid,
+        "invalid_rows": len(results) - valid - duplicates,
+        "duplicate_rows": duplicates,
+        "skipped_rows": len(results) - valid,
     }
 
 
@@ -277,7 +283,6 @@ def export_record(row: dict) -> dict[str, str]:
             "prompt": content["prompt"],
             "explanation": content["explanation"],
             "tags": "|".join(content["tags"]),
-            "default_marks": str(content["default_marks"]),
             "subject": content["subject"],
             "topic": content["topic"],
             "rubric": content["rubric"],

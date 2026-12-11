@@ -56,6 +56,31 @@ describe('assessment wizard', () => {
     expect(screen.getByText(/receives exactly/)).toHaveTextContent('exactly 5 questions (2 easy + 2 medium + 1 hard)');
   });
 
+  it('takes per-question marks only from the assessment, never from the question bank', async () => {
+    setup({
+      '/api/v1/admin/question-banks/b1/questions': {
+        items: [{ id: 'q1', prompt: 'What is AI?', difficulty: 'easy', type: 'mcq_single', status: 'approved', default_marks: 5 }],
+        total: 1, page: 1, page_size: 25,
+      },
+    });
+    await completeBasics();
+    await pooled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Python basics/ }));
+    next();
+    fireEvent.click(await screen.findByRole('radio', { name: /^Easy only/ }));
+    fireEvent.change(screen.getByLabelText(/^Easy questions/), { target: { value: '1' } });
+    next();
+    fireEvent.click(await screen.findByRole('radio', { name: /Per question/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Choose: What is AI?' }));
+    // The bank's old default is not copied in: the mark is entered here, once.
+    const mark = screen.getByLabelText('Marks for What is AI?');
+    expect(mark).toHaveValue('');
+    next();
+    expect(await screen.findByText(/Enter marks above 0 for every chosen question/)).toBeInTheDocument();
+    fireEvent.change(mark, { target: { value: '4' } });
+    expect(screen.getByText(/^Maximum marks:/)).toHaveTextContent('Maximum marks: 4');
+  });
+
   it('offers all eight difficulty modes and switches the count fields', async () => {
     setup();
     await completeBasics();

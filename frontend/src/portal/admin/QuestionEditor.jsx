@@ -57,7 +57,6 @@ export default function QuestionEditor({ bankId, question, onClose, onSaved }) {
       <div className="grid gap-4 sm:grid-cols-3">
         <Select ref={firstField} label="Type" value={form.type} onChange={(event) => setForm((current) => changeType(current, event.target.value))} options={QUESTION_TYPES.map((value) => ({ value, label: TYPE_LABELS[value] }))} />
         <Select label="Difficulty" value={form.difficulty} onChange={(event) => set({ difficulty: event.target.value })} options={DIFFICULTY_OPTIONS} />
-        <Input label="Default marks" inputMode="decimal" value={form.defaultMarks} onChange={(event) => set({ defaultMarks: event.target.value })} error={errors.defaultMarks} />
       </div>
       <Textarea label="Question" required rows={4} maxLength={20000} value={form.prompt} onChange={(event) => set({ prompt: event.target.value })} error={errors.prompt} />
 

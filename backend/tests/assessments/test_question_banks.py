@@ -118,7 +118,14 @@ async def test_import_preview_reports_errors_and_duplicates(manager):
     ]
     url = f"/api/v1/admin/question-banks/{bank}/import/preview"
     preview = (await manager.post(url, files={"file": ("q.csv", csv_bytes(records), "text/csv")})).json()
-    assert (preview["total_rows"], preview["valid_rows"], preview["invalid_rows"], preview["duplicate_rows"]) == (10, 5, 5, 2)
+    # Each row is counted once: 5 valid, 3 invalid (their own errors), 2 duplicates; 5 rows would be skipped.
+    assert (preview["total_rows"], preview["valid_rows"], preview["invalid_rows"], preview["duplicate_rows"], preview["skipped_rows"]) == (
+        10,
+        5,
+        3,
+        2,
+        5,
+    )
     by_row = {row["row"]: row for row in preview["rows"]}
     assert "Unknown type" in by_row[4]["errors"][0]
     assert any("exactly one correct option" in e for e in by_row[5]["errors"])
@@ -188,7 +195,7 @@ async def test_xlsx_import_template_and_export_round_trip(manager):
         assert result.status_code == 201 and result.json()["imported"] == 2, result.text
         copied = (await manager.get(f"/api/v1/admin/question-banks/{target}/questions?q=SUM")).json()["items"][0]
         assert copied["prompt"] == "=SUM(1,1) is a formula?" and copied["options"][0]["text"] == "-yes"
-        assert copied["correct_options"] == [0, 1] and copied["tags"] == ["excel", "formulas"] and copied["default_marks"] == 2
+        assert copied["correct_options"] == [0, 1] and copied["tags"] == ["excel", "formulas"]
 
 
 async def test_search_filters_counts_and_only_approved_selectable(manager, signed_in, frozen):
@@ -217,3 +224,47 @@ async def test_search_filters_counts_and_only_approved_selectable(manager, signe
     assert (await manager.delete(f"/api/v1/admin/question-banks/{bank}")).status_code == 409
     empty = await create_bank(manager, "Empty")
     assert (await manager.delete(f"/api/v1/admin/question-banks/{empty}")).status_code == 204
+
+
+async def test_skipping_invalid_rows_never_drops_a_valid_question(manager):
+    """A valid row that repeats an invalid row's question is imported: the invalid row is skipped, not the valid one.
+    Invalid and duplicate rows are counted separately and the skipped count is exactly what was not imported."""
+    bank = await create_bank(manager)
+    good = mcq_rows(1, "easy", "Kept")[0]
+    records = [
+        {**good, "input_format": "n"},  # row 2: invalid (coding columns on a multiple-choice row)
+        good,  # row 3: valid, same question as row 2
+        {**good, "correct": "Z"},  # row 4: invalid answer key
+        good,  # row 5: duplicate of row 3
+        mcq_rows(1, "hard", "Other")[0],  # row 6: valid
+        {"type": "mcq_single", "difficulty": "easy", "prompt": "", "option_a": "1", "option_b": "2", "correct": "A"},  # row 7: invalid
+    ]
+    data = csv_bytes(records)
+    preview = (await manager.post(f"/api/v1/admin/question-banks/{bank}/import/preview", files={"file": ("q.csv", data, "text/csv")})).json()
+    by_row = {row["row"]: row for row in preview["rows"]}
+    assert [n for n, row in sorted(by_row.items()) if row["valid"]] == [3, 6]
+    assert by_row[2]["duplicate_of"] is None and by_row[4]["duplicate_of"] is None
+    assert by_row[5]["duplicate_of"] == {"row": 3}
+    assert (preview["valid_rows"], preview["invalid_rows"], preview["duplicate_rows"], preview["skipped_rows"]) == (2, 3, 1, 4)
+
+    committed = await manager.post(
+        f"/api/v1/admin/question-banks/{bank}/import/commit", files={"file": ("q.csv", data, "text/csv")}, data={"on_invalid": "skip"}
+    )
+    assert committed.status_code == 201, committed.text
+    body = committed.json()
+    assert (body["imported"], body["skipped"], body["invalid_rows"], body["duplicate_rows"]) == (2, 4, 3, 1)
+    prompts = sorted(q["prompt"] for q in (await manager.get(f"/api/v1/admin/question-banks/{bank}/questions")).json()["items"])
+    assert prompts == ["Kept easy question number 1?", "Other hard question number 1?"]
+
+
+async def test_marks_are_not_part_of_bank_questions_or_the_import_template(manager):
+    """Marks are entered once, on the assessment. The template no longer has a marks column; old files that still
+    have one import without errors and the value is ignored."""
+    template = await manager.get("/api/v1/admin/question-banks/import-template?format=csv")
+    assert "default_marks" not in template.text.splitlines()[0]
+    bank = await create_bank(manager)
+    legacy = csv_bytes([{**mcq_rows(1, "easy", "Legacy")[0], "default_marks": "7"}])
+    committed = await manager.post(f"/api/v1/admin/question-banks/{bank}/import/commit", files={"file": ("q.csv", legacy, "text/csv")})
+    assert committed.status_code == 201 and committed.json()["imported"] == 1
+    exported = await manager.get(f"/api/v1/admin/question-banks/{bank}/export?format=csv")
+    assert "default_marks" not in exported.text.splitlines()[0]

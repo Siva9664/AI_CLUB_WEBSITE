@@ -18,6 +18,11 @@ Assessments and student onboarding (2026-12-10; migration `0018_assessment_bank_
   timing and answer-count columns. Answers, activity and internal identifiers are no longer exported. The
   cross-assessment report export no longer includes the Member ID.
 - Students are created, edited, imported and exported without a Member ID; the register number is the identifier.
+- Marks are entered once, on the assessment. Questions no longer have a marks field (form, import template, bank
+  list, export); older import files with a marks column still import and the value is ignored.
+- Question import: skipping invalid rows no longer drops a valid question that repeats an invalid row's question,
+  and invalid and duplicate rows are counted separately (they were counted twice), so the preview and the
+  "skipped" result match exactly what is imported.
 
 Newsroom (2026-12-09; migration `0017_news_illustrations`; see `NEWSROOM.md`):
 

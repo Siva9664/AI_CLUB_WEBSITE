@@ -73,7 +73,6 @@ async def import_template(format: Literal["csv", "xlsx"] = "csv", _user: dict = 
             "correct": "B",
             "explanation": "A queue is first-in, first-out.",
             "tags": "data-structures",
-            "default_marks": "1",
         },
         {
             "type": "short_answer",
@@ -81,7 +80,6 @@ async def import_template(format: Literal["csv", "xlsx"] = "csv", _user: dict = 
             "prompt": "Name the activation function defined as max(0, x).",
             "accepted_answers": "ReLU|Rectified Linear Unit",
             "tags": "deep-learning",
-            "default_marks": "2",
         },
         {
             "type": "coding",
@@ -93,7 +91,6 @@ async def import_template(format: Literal["csv", "xlsx"] = "csv", _user: dict = 
             "sample_input_1": "10",
             "sample_output_1": "55",
             "rubric": "Correctness 6, efficiency 2, clarity 2",
-            "default_marks": "10",
         },
     ]
     records = [[example.get(column, "") for column in headers] for example in examples]
@@ -390,11 +387,11 @@ async def import_commit(
     await execute(db, "SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))", {"key": f"bank-import:{bank_id}"})
     results, valid = await importer.analyse(db, bank_id, records)
     summary = importer.summary(results)
-    if summary["invalid_rows"] and on_invalid == "reject":
+    if summary["skipped_rows"] and on_invalid == "reject":
         await db.rollback()
         raise problem(
             422,
-            "Fix every rejected row before importing, or choose to skip invalid rows. Nothing was imported.",
+            "Fix every invalid or duplicate row before importing, or choose to skip them. Nothing was imported.",
             "IMPORT_INVALID",
             **summary,
             rows=[row for row in results if not row["valid"]],
@@ -409,13 +406,13 @@ async def import_commit(
         "assessment.questions_imported",
         "assessment-bank",
         bank_id,
-        {"imported": len(ids), "skipped": summary["invalid_rows"], "file": (file.filename or "")[:120]},
+        {"imported": len(ids), "skipped": summary["skipped_rows"], "file": (file.filename or "")[:120]},
     )
     await db.commit()
     return {
         **summary,
         "imported": len(ids),
-        "skipped": summary["invalid_rows"] if on_invalid == "skip" else 0,
+        "skipped": summary["skipped_rows"],
         "status": initial_status,
         "question_ids": ids,
     }

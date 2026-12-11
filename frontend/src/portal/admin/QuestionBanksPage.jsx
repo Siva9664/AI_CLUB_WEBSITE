@@ -194,7 +194,6 @@ function BankDetail({ bankId }) {
     { key: 'type', header: 'Type', render: (item) => TYPE_LABELS[item.type] },
     { key: 'difficulty', header: 'Difficulty', render: (item) => <Badge tone={DIFFICULTY_TONE[item.difficulty]}>{item.difficulty}</Badge> },
     { key: 'status', header: 'Status', render: (item) => <Badge tone={STATUS_TONE[item.status]}>{item.status}</Badge> },
-    { key: 'default_marks', header: 'Marks' },
     { key: 'version', header: 'Ver.' },
     { key: 'actions', header: 'Actions', sortable: false, render: (item) => <div className="flex flex-wrap gap-1.5">
       {canManage && <Button size="sm" icon={Pencil} onClick={() => setEditor(item)} aria-label={`Edit question: ${item.prompt.slice(0, 50)}`}>Edit</Button>}

@@ -77,7 +77,8 @@ test('downloads the CSV template, previews an import with valid, invalid and dup
   const counts = preview.getByRole('status');
   await expect(counts).toContainText('6 rows');
   await expect(counts).toContainText('4 valid');
-  await expect(counts).toContainText('2 invalid');
+  // Every row is counted once: the duplicate is not also counted as invalid.
+  await expect(counts).toContainText('1 invalid');
   await expect(counts).toContainText('1 duplicates');
   const problems = preview.getByRole('table', { name: 'Rows with problems' });
   await expect(problems.getByRole('row').filter({ hasText: 'INVALID-ROW' }).getByText('Invalid', { exact: true })).toBeVisible();
@@ -85,7 +86,8 @@ test('downloads the CSV template, previews an import with valid, invalid and dup
 
   // Invalid rows block the import until the administrator chooses to skip them.
   await expect(dialog.getByRole('button', { name: /^Import \d+ questions$/ })).toBeDisabled();
-  await dialog.getByLabel('If rows are invalid').selectOption({ label: 'Skip invalid rows and import the rest' });
+  await dialog.getByLabel('If rows are invalid').selectOption({ label: 'Skip invalid and duplicate rows, import the rest' });
+  await expect(dialog.getByText('4 questions will be imported; 2 rows will be skipped.')).toBeVisible();
   await dialog.getByLabel('Imported questions start as').selectOption({ label: 'Submitted for review' });
   await dialog.getByRole('button', { name: 'Import 4 questions' }).click();
   await expect(page.getByRole('dialog', { name: 'Import questions' })).toBeHidden();

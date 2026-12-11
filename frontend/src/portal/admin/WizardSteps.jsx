@@ -171,7 +171,7 @@ export function DifficultyStep({ form, set, errors, available, banks = [] }) {
   </div>;
 }
 
-function QuestionPicker({ form, set, banks }) {
+function QuestionPicker({ form, set, banks, errors = {} }) {
   const [bankId, setBankId] = useState(form.bankIds[0] || '');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -181,7 +181,7 @@ function QuestionPicker({ form, set, banks }) {
   const items = (list.data?.items || []).filter((item) => (!form.questionTypes.length || form.questionTypes.includes(item.type)) && (!levels.length || levels.includes(item.difficulty)));
   const toggle = (item, on) => {
     const picked = { ...form.picked };
-    if (on) picked[item.id] = { marks: form.picked[item.id]?.marks ?? String(item.default_marks), difficulty: item.difficulty, prompt: item.prompt };
+    if (on) picked[item.id] = { marks: form.picked[item.id]?.marks ?? '', difficulty: item.difficulty, prompt: item.prompt };
     else delete picked[item.id];
     set({ picked });
   };
@@ -198,7 +198,7 @@ function QuestionPicker({ form, set, banks }) {
         <input type="checkbox" className="h-5 w-5 flex-none" checked={Boolean(form.picked[item.id])} onChange={(event) => toggle(item, event.target.checked)} aria-label={`Choose: ${item.prompt.slice(0, 80)}`} />
         <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{item.prompt.slice(0, 160)}</span>
         <Badge tone={DIFFICULTY_TONE[item.difficulty]}>{item.difficulty}</Badge>
-        {form.marks.scheme === 'per_question' && form.picked[item.id] && <Input label={`Marks for ${item.prompt.slice(0, 30)}`} hideLabel inputMode="decimal" value={form.picked[item.id].marks} onChange={(event) => set({ picked: { ...form.picked, [item.id]: { ...form.picked[item.id], marks: event.target.value } } })} fieldClassName="w-24" />}
+        {form.marks.scheme === 'per_question' && form.picked[item.id] && <Input label={`Marks for ${item.prompt.slice(0, 30)}`} hideLabel inputMode="decimal" value={form.picked[item.id].marks} onChange={(event) => set({ picked: { ...form.picked, [item.id]: { ...form.picked[item.id], marks: event.target.value } } })} error={errors[`picked_${item.id}`]} fieldClassName="w-24" />}
       </li>)}
       {list.data && items.length === 0 && <li className="text-sm text-muted">No approved questions match.</li>}
     </ul>
@@ -227,8 +227,9 @@ export function MarksStep({ form, set, errors, banks }) {
         <Radio name="selection" value="randomized" checked={form.selectionMode === 'randomized'} onChange={(value) => set({ selectionMode: value, picked: {} })} label="Random draw for each student" description="Every student gets a different set" disabled={form.marks.scheme === 'per_question'} />
         <Radio name="selection" value="fixed" checked={form.selectionMode === 'fixed'} onChange={(value) => set({ selectionMode: value })} label="Same questions for everyone" description="Chosen below, or drawn once when published" />
       </div>
-      {form.selectionMode === 'fixed' && form.bankIds.length > 0 && <QuestionPicker form={form} set={set} banks={banks} />}
+      {form.selectionMode === 'fixed' && form.bankIds.length > 0 && <QuestionPicker form={form} set={set} banks={banks} errors={errors} />}
       {errors.picked && <p className="m-0 text-sm text-[var(--danger,#b42318)]" role="alert">{errors.picked}</p>}
+      {!errors.picked && Object.keys(errors).some((key) => key.startsWith('picked_')) && <p className="m-0 text-sm text-[var(--danger,#b42318)]" role="alert">Enter marks above 0 for every chosen question. Marks are set here, on the assessment.</p>}
     </Fieldset>
     <Fieldset legend="Negative marking">
       <div className="grid gap-2 sm:grid-cols-3">

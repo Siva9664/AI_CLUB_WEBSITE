@@ -43,18 +43,18 @@ describe('question form', () => {
     expect(coding.coding.language).toBe('python');
   });
 
-  it('validates the prompt and marks', () => {
-    const errors = validateQuestionForm({ ...emptyQuestionForm('descriptive'), defaultMarks: '0' });
-    expect(errors.prompt).toBeTruthy();
-    expect(errors.defaultMarks).toBeTruthy();
-    expect(validateQuestionForm(filled('descriptive', { defaultMarks: '2.555' })).defaultMarks).toBeTruthy();
+  it('validates the prompt and never asks for marks (marks are set on the assessment)', () => {
+    const empty = emptyQuestionForm('descriptive');
+    expect(validateQuestionForm(empty).prompt).toBeTruthy();
+    expect(empty).not.toHaveProperty('defaultMarks');
+    expect(questionPayload(filled('descriptive'))).not.toHaveProperty('default_marks');
   });
 
   it('round-trips a server question into the form', () => {
     const form = questionToForm({ type: 'mcq_multi', difficulty: 'hard', prompt: 'P', options: [{ id: 'o1', text: 'A' }, { id: 'o2', text: 'B' }], correct_options: [1], accepted_answers: [], tags: ['x', 'y'], default_marks: 2.5, explanation: '', rubric: '', subject: '', topic: '', coding: null });
     expect(form.options).toEqual([{ text: 'A', correct: false }, { text: 'B', correct: true }]);
     expect(form.tags).toBe('x, y');
-    expect(questionPayload(form).default_marks).toBe('2.5');
+    expect(form).not.toHaveProperty('defaultMarks');
   });
 
   it('offers the review actions allowed for each status', () => {

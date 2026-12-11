@@ -5,7 +5,14 @@ import { Badge, Button, DataTable, Modal, Select, useToast } from '../../ui';
 import { downloadFile, errorText } from './api';
 
 const TYPE_OPTIONS = [{ value: 'draft', label: 'Draft (review later)' }, { value: 'pending', label: 'Submitted for review' }];
-const INVALID_OPTIONS = [{ value: 'reject', label: 'Stop if any row is invalid' }, { value: 'skip', label: 'Skip invalid rows and import the rest' }];
+const INVALID_OPTIONS = [{ value: 'reject', label: 'Stop if any row is invalid' }, { value: 'skip', label: 'Skip invalid and duplicate rows, import the rest' }];
+
+function skippedText(result) {
+  const parts = [];
+  if (result.invalid_rows) parts.push(`${result.invalid_rows} invalid`);
+  if (result.duplicate_rows) parts.push(`${result.duplicate_rows} duplicate`);
+  return parts.length ? `${parts.join(' and ')} row${result.skipped === 1 ? '' : 's'} skipped.` : '';
+}
 
 /** Upload a CSV/XLSX, preview invalid and duplicate rows, then commit. */
 export default function ImportDialog({ bankId, onClose, onImported }) {
@@ -35,7 +42,7 @@ export default function ImportDialog({ bankId, onClose, onImported }) {
     setBusy('commit'); setError('');
     try {
       const result = await v1.post(`${base}/commit`, body({ on_invalid: onInvalid, initial_status: initialStatus }));
-      toast({ title: `${result.imported} question${result.imported === 1 ? '' : 's'} imported`, description: result.skipped ? `${result.skipped} invalid rows skipped.` : '', tone: 'success' });
+      toast({ title: `${result.imported} question${result.imported === 1 ? '' : 's'} imported`, description: skippedText(result), tone: 'success' });
       onImported(result);
     } catch (cause) { setError(errorText(cause)); } finally { setBusy(''); }
   }
@@ -54,7 +61,7 @@ export default function ImportDialog({ bankId, onClose, onImported }) {
     footer={<>
       <Button onClick={onClose}>Close</Button>
       <Button icon={FileUp} loading={busy === 'preview'} onClick={runPreview}>Preview file</Button>
-      <Button variant="primary" loading={busy === 'commit'} disabled={!preview || (preview.valid_rows === 0) || (onInvalid === 'reject' && preview.invalid_rows > 0)} onClick={commit}>Import {preview ? preview.valid_rows : ''} questions</Button>
+      <Button variant="primary" loading={busy === 'commit'} disabled={!preview || (preview.valid_rows === 0) || (onInvalid === 'reject' && preview.skipped_rows > 0)} onClick={commit}>Import {preview ? preview.valid_rows : ''} questions</Button>
     </>}>
     <div className="grid gap-4">
       <div className="flex flex-wrap gap-2">
@@ -75,6 +82,9 @@ export default function ImportDialog({ bankId, onClose, onImported }) {
           <Badge>{preview.total_rows} rows</Badge><Badge tone="success">{preview.valid_rows} valid</Badge>
           <Badge tone={preview.invalid_rows ? 'danger' : 'neutral'}>{preview.invalid_rows} invalid</Badge><Badge tone={preview.duplicate_rows ? 'warning' : 'neutral'}>{preview.duplicate_rows} duplicates</Badge>
         </p>
+        {preview.skipped_rows > 0 && <p className="m-0 text-sm text-muted">{onInvalid === 'skip'
+          ? `${preview.valid_rows} question${preview.valid_rows === 1 ? '' : 's'} will be imported; ${preview.skipped_rows} row${preview.skipped_rows === 1 ? '' : 's'} will be skipped.`
+          : 'Fix the rows below, or choose to skip invalid and duplicate rows.'}</p>}
         {problems.length > 0 ? <DataTable caption="Rows with problems" columns={columns} rows={problems} rowKey="id" pageSize={8} /> : <p className="m-0 text-sm text-muted">Every row is valid. Nothing is saved until you import.</p>}
       </section>}
     </div>
