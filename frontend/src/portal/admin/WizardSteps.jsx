@@ -4,8 +4,8 @@ import { useResource } from '../../lib/useResource';
 import { Badge, Button, Input, Pagination, Select, Skeleton, Textarea, Toggle } from '../../ui';
 import { DIFFICULTY_TONE, query, QUESTION_TYPES, TYPE_LABELS } from './api';
 import {
-  ALLOCATIONS, availableFromBanks, bankPlanTotals, DIFFICULTY_MODES, LEVELS, levelsInUse, maximumMarks, modeById, newBankPlanItem, parseIdentifiers,
-  perBank, pickedCounts, questionsPerAttempt,
+  ALLOCATIONS, availableFromBanks, bankPlanTotals, closesFrom, DIFFICULTY_MODES, LEVELS, levelsInUse, maximumMarks, modeById, newBankPlanItem, parseIdentifiers,
+  perBank, pickedCounts, questionsPerAttempt, withSchedule,
 } from './assessment-config';
 
 function Fieldset({ legend, children, error, className = '' }) {
@@ -30,9 +30,13 @@ export function BasicsStep({ form, set, errors }) {
     <Textarea label="Instructions" rows={5} maxLength={10000} hint="Shown to students before they start." value={form.instructions} onChange={(event) => set({ instructions: event.target.value })} />
     <div className="grid gap-4 sm:grid-cols-2">
       <Input label="Category" maxLength={100} value={form.category} onChange={(event) => set({ category: event.target.value })} />
-      <Input label="Duration (minutes)" required inputMode="numeric" value={form.durationMinutes} onChange={(event) => set({ durationMinutes: event.target.value })} error={errors.durationMinutes} hint="Each student's own timer, from when they start." />
-      <Input label="Opens at" type="datetime-local" required value={form.opensAt} onChange={(event) => set({ opensAt: event.target.value })} error={errors.opensAt} />
-      <Input label="Closes at" type="datetime-local" required value={form.closesAt} onChange={(event) => set({ closesAt: event.target.value })} error={errors.closesAt} hint="No attempt can run past this time." />
+      <Input label="Duration (minutes)" required inputMode="numeric" value={form.durationMinutes} onChange={(event) => set(withSchedule(form, { durationMinutes: event.target.value }))} error={errors.durationMinutes} hint="Each student's own timer, from when they start." />
+      <Input label="Opens at" type="datetime-local" required value={form.opensAt} onChange={(event) => set(withSchedule(form, { opensAt: event.target.value }))} error={errors.opensAt} />
+      <div className="grid gap-1">
+        <Input label="Closes at" type="datetime-local" required value={form.closesAt} onChange={(event) => set({ closesAt: event.target.value, closesAuto: false })} error={errors.closesAt}
+          hint={form.closesAuto ? `Calculated automatically: opening time + ${form.durationMinutes || 0} minutes. Set a later time to give students longer to start.` : 'Set by hand. No attempt can run past this time.'} />
+        {!form.closesAuto && closesFrom(form.opensAt, form.durationMinutes) && <Button size="sm" variant="ghost" className="justify-self-start" onClick={() => set({ closesAuto: true, closesAt: closesFrom(form.opensAt, form.durationMinutes) })}>Use opening time + duration</Button>}
+      </div>
     </div>
   </div>;
 }

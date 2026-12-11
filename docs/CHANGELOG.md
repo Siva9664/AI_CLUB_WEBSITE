@@ -18,6 +18,9 @@ Assessments and student onboarding (2026-12-10; migration `0018_assessment_bank_
   timing and answer-count columns. Answers, activity and internal identifiers are no longer exported. The
   cross-assessment report export no longer includes the Member ID.
 - Students are created, edited, imported and exported without a Member ID; the register number is the identifier.
+- The assessment's closing time is calculated automatically as opening time + duration and follows both while they
+  change; a later closing time can still be set by hand (for a wider window to start), with a button to return to the
+  calculated time.
 - Marks are entered once, on the assessment. Questions no longer have a marks field (form, import template, bank
   list, export); older import files with a marks column still import and the value is ignored.
 - Question import: skipping invalid rows no longer drops a valid question that repeats an invalid row's question,

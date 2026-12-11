@@ -43,9 +43,29 @@ export function newBankPlanItem(bankId) {
   return { bankId, modeId: 'exact', counts: { easy: '', medium: '', hard: '' }, totalCount: '' };
 }
 
+const pad = (value) => String(value).padStart(2, '0');
+
+/** The closing time that gives exactly one duration after the opening time, as a datetime-local value ('' if either is unusable). */
+export function closesFrom(opensAt, durationMinutes) {
+  const minutes = Number(durationMinutes);
+  if (!opensAt || !Number.isInteger(minutes) || minutes < 1) return '';
+  const opens = new Date(opensAt);
+  if (Number.isNaN(opens.getTime())) return '';
+  const closes = new Date(opens.getTime() + minutes * 60000);
+  return `${closes.getFullYear()}-${pad(closes.getMonth() + 1)}-${pad(closes.getDate())}T${pad(closes.getHours())}:${pad(closes.getMinutes())}`;
+}
+
+/** Applies a change to the opening time or duration, recalculating the closing time while it follows them. */
+export function withSchedule(form, patch) {
+  const next = { ...form, ...patch };
+  if (!next.closesAuto) return patch;
+  const closesAt = closesFrom(next.opensAt, next.durationMinutes);
+  return closesAt ? { ...patch, closesAt } : patch;
+}
+
 export function emptyForm() {
   return {
-    title: '', description: '', instructions: '', category: '', opensAt: '', closesAt: '', durationMinutes: '60',
+    title: '', description: '', instructions: '', category: '', opensAt: '', closesAt: '', closesAuto: true, durationMinutes: '60',
     allocation: 'per_bank', bankPlan: [],
     bankIds: [], questionTypes: [], selectionMode: 'randomized',
     modeId: 'easy+medium+hard', counts: { easy: '', medium: '', hard: '' }, totalCount: '',
@@ -84,6 +104,8 @@ export function formFromConfig(config = {}, marksVisible = false) {
     allocation, bankPlan,
     title: config.title || '', description: config.description || '', instructions: config.instructions || '', category: config.category || '',
     opensAt: toLocalInput(config.opens_at), closesAt: toLocalInput(config.closes_at), durationMinutes: text(config.duration_minutes ?? 60),
+    // A saved closing time that equals opening + duration keeps following them; any other one was set by hand.
+    closesAuto: !config.closes_at || toLocalInput(config.closes_at) === closesFrom(toLocalInput(config.opens_at), config.duration_minutes ?? 60),
     bankIds: config.bank_ids || [], questionTypes: config.question_types || [], selectionMode: config.selection_mode || 'randomized',
     modeId,
     counts: { easy: modeId === 'any' ? '' : text(counts.easy || ''), medium: modeId === 'any' ? '' : text(counts.medium || ''), hard: modeId === 'any' ? '' : text(counts.hard || '') },

@@ -119,7 +119,10 @@ test('creates an assessment in the wizard, checks the preview and publishes it',
   await page.getByLabel('Instructions').fill('Answer every question. Synthetic test data.');
   await page.getByLabel('Category').fill('Test');
   await page.getByLabel(/^Duration/).fill('30');
-  await page.getByLabel(/^Opens at/).fill(localInputValue(new Date(Date.now() - 5 * 60_000)));
+  const opensAt = new Date(Date.now() - 5 * 60_000);
+  await page.getByLabel(/^Opens at/).fill(localInputValue(opensAt));
+  // The closing time is calculated as opening time + duration; a longer window can still be set by hand.
+  await expect(page.getByLabel(/^Closes at/)).toHaveValue(localInputValue(new Date(opensAt.getTime() + 30 * 60_000)));
   await page.getByLabel(/^Closes at/).fill(localInputValue(new Date(Date.now() + 2 * 86_400_000)));
   await next.click();
 

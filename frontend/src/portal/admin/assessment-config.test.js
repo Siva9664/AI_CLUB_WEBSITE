@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bankPlanTotals, buildPayload, DIFFICULTY_MODES, emptyForm, formFromConfig, availableFromBanks, maximumMarks, newBankPlanItem, parseIdentifiers,
-  questionsPerAttempt, requestedCounts, validateAll, validateStep,
+  bankPlanTotals, buildPayload, closesFrom, DIFFICULTY_MODES, emptyForm, formFromConfig, availableFromBanks, maximumMarks, newBankPlanItem, parseIdentifiers,
+  questionsPerAttempt, requestedCounts, validateAll, validateStep, withSchedule,
 } from './assessment-config';
 
 const BANKS = [
@@ -216,5 +216,33 @@ describe('per-bank allocation', () => {
     const legacy = formFromConfig({ bank_allocation: 'pooled', bank_ids: ['py', 'db'], difficulty_mode: 'per_difficulty', counts: { easy: 3 } });
     expect(legacy.allocation).toBe('pooled');
     expect(buildPayload({ ...legacy, title: 'x' })).toMatchObject({ bank_allocation: 'pooled', banks: [], bank_ids: ['py', 'db'] });
+  });
+});
+
+describe('closing time from opening time and duration', () => {
+  it('adds the duration to the opening time, across midnight and month ends', () => {
+    expect(closesFrom('2030-01-01T09:00', '30')).toBe('2030-01-01T09:30');
+    expect(closesFrom('2030-01-31T23:30', 90)).toBe('2030-02-01T01:00');
+    expect(closesFrom('', '30')).toBe('');
+    expect(closesFrom('2030-01-01T09:00', '0')).toBe('');
+    expect(closesFrom('2030-01-01T09:00', 'abc')).toBe('');
+  });
+
+  it('keeps the closing time in step until it is set by hand', () => {
+    const form = { ...emptyForm(), durationMinutes: '30' };
+    expect(withSchedule(form, { opensAt: '2030-01-01T09:00' })).toEqual({ opensAt: '2030-01-01T09:00', closesAt: '2030-01-01T09:30' });
+    const opened = { ...form, opensAt: '2030-01-01T09:00', closesAt: '2030-01-01T09:30' };
+    expect(withSchedule(opened, { durationMinutes: '45' })).toEqual({ durationMinutes: '45', closesAt: '2030-01-01T09:45' });
+    // An unusable value leaves the last good closing time alone.
+    expect(withSchedule(opened, { durationMinutes: '' })).toEqual({ durationMinutes: '' });
+    const manual = { ...opened, closesAt: '2030-01-01T17:00', closesAuto: false };
+    expect(withSchedule(manual, { durationMinutes: '45' })).toEqual({ durationMinutes: '45' });
+  });
+
+  it('treats a saved closing time as automatic only when it equals opening + duration', () => {
+    const at = (local) => new Date(local).toISOString();
+    expect(formFromConfig({ opens_at: at('2030-01-01T09:00'), closes_at: at('2030-01-01T10:00'), duration_minutes: 60 }).closesAuto).toBe(true);
+    expect(formFromConfig({ opens_at: at('2030-01-01T09:00'), closes_at: at('2030-01-01T17:00'), duration_minutes: 60 }).closesAuto).toBe(false);
+    expect(emptyForm().closesAuto).toBe(true);
   });
 });

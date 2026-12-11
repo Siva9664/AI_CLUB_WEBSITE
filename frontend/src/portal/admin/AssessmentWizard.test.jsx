@@ -37,6 +37,26 @@ describe('assessment wizard', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'New assessment' })).toBeInTheDocument();
   });
 
+  it('calculates the closing time from the opening time and duration until it is set by hand', async () => {
+    setup();
+    fireEvent.change(await screen.findByLabelText(/^Duration/), { target: { value: '30' } });
+    fireEvent.change(screen.getByLabelText(/^Opens at/), { target: { value: '2030-01-01T09:00' } });
+    const closes = screen.getByLabelText(/^Closes at/);
+    expect(closes).toHaveValue('2030-01-01T09:30');
+    expect(screen.getByText(/Calculated automatically: opening time \+ 30 minutes/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Duration/), { target: { value: '45' } });
+    expect(closes).toHaveValue('2030-01-01T09:45');
+    fireEvent.change(screen.getByLabelText(/^Opens at/), { target: { value: '2030-01-02T14:00' } });
+    expect(closes).toHaveValue('2030-01-02T14:45');
+
+    // A later window set by hand is kept, and can be switched back to the calculated time.
+    fireEvent.change(closes, { target: { value: '2030-01-02T17:00' } });
+    fireEvent.change(screen.getByLabelText(/^Duration/), { target: { value: '60' } });
+    expect(closes).toHaveValue('2030-01-02T17:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Use opening time + duration' }));
+    expect(closes).toHaveValue('2030-01-02T15:00');
+  });
+
   it('requires a bank, shows the available counts and checks every difficulty count against them', async () => {
     setup();
     await completeBasics();

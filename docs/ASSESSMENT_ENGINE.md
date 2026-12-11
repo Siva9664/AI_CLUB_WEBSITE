@@ -40,6 +40,11 @@ The schema changes are in `backend/alembic/versions/0004_assessment_engine.py`. 
 
 ## Assessment wizard and lifecycle
 
+- **Schedule:** the wizard fills *Closes at* as *Opens at* + *Duration* and keeps it in step while either changes. An
+  administrator may type a later closing time (a wider window in which students can start; each attempt still lasts
+  the duration and never runs past the closing time); from then on it is kept as typed, and *Use opening time +
+  duration* returns to the calculated time. A saved assessment whose closing time equals opening + duration reopens
+  in the calculated mode. The server still validates `closes_at > opens_at`.
 - **Configuration:**
   - one or more source banks, allocated in one of two ways (`bank_allocation`):
     - `per_bank` (the default for new assessments): each selected bank contributes its own number of questions,
