@@ -14,7 +14,10 @@ Environment=ENV_FILE=/etc/ai-club/production.env
 # Default worker count; API_WORKERS in the env file (sized by scripts/setup.sh to PostgreSQL's free
 # connections) takes precedence, because EnvironmentFile= overrides Environment=.
 Environment=API_WORKERS=4
-ExecStart=/srv/ai-club/current/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers ${API_WORKERS} --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
+# Idle keep-alive connections from Nginx are held 75 s, longer than Nginx keeps them (keepalive_timeout 30s in
+# deploy/nginx/ai-club-ratelimit.conf), so Nginx always closes an idle connection first and never reuses one
+# uvicorn has just closed (a 502).
+ExecStart=/srv/ai-club/current/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers ${API_WORKERS} --timeout-keep-alive 75 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=30

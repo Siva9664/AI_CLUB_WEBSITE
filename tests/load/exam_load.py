@@ -628,6 +628,8 @@ async def main() -> int:
                 "--proxy-headers",
                 "--forwarded-allow-ips",
                 "127.0.0.1",
+                "--timeout-keep-alive",
+                "75",
                 "--no-access-log",
                 "--log-level",
                 "warning",

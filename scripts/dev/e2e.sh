@@ -97,7 +97,7 @@ PY
 log "Starting FastAPI on ${api_port}"
 (
   cd "${REPO_ROOT}/backend" || exit 1
-  exec setsid uv run --quiet uvicorn app.main:app --host 127.0.0.1 --port "${api_port}" --workers 2 --log-level warning \
+  exec setsid uv run --quiet uvicorn app.main:app --host 127.0.0.1 --port "${api_port}" --workers 2 --log-level warning --timeout-keep-alive 75 \
     >"${work}/api.log" 2>&1
 ) &
 api_pid=$!
