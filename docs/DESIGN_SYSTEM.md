@@ -67,11 +67,15 @@ All scenes are procedural (geometry and shaders in code; no models, textures, HD
 
 | Scene | Where | Tier `high` (desktop) | Tier `low` (phones, touch) |
 |---|---|---|---|
-| Neural core (`three/NeuralCoreScene.jsx`) | home hero | refractive glass core (drei `MeshTransmissionMaterial`), 160 instanced particles linked to neighbours, procedural reflections (`<Lightformer>`), bloom + depth of field in the dark theme (`@react-three/postprocessing`, its own chunk) | translucent core, 70 particles, no post-processing, DPR 1 |
-| Network (`variant="network"`) | sign-in and password pages, behind the glass card | particles only | particles only |
+| AI chip (`three/ChipScene.jsx`) | home hero | floating processor: glass die (drei `MeshTransmissionMaterial`) over 36 neural cells lit in waves, 28 circuit traces with light pulses running into the pins (`three/circuit.js`), holographic rings, procedural reflections (`<Lightformer>`), bloom in the dark theme (`@react-three/postprocessing`, its own chunk); floats and leans toward the cursor | translucent glass, 20 traces with half the pulses, no post-processing, DPR 1, framed larger |
+| Network (`three/NeuralCoreScene.jsx`, `variant="network"`) | sign-in and password pages, behind the glass card | particles only | particles only |
 | Section emblems (`three/EmblemScene.jsx`) | home: research domains (AI), events, projects, achievements | one shared canvas, one drei `<View>` per emblem | static glass icons |
 | Portal aurora (`three/AuroraCanvas.jsx`) | student and admin portals | raw WebGL2 shader, ≤ 30 fps, half resolution | ≤ 20 fps |
 | — | **exam screen** | **no 3D, no animated background, no blur** | same |
+
+The home hero's poster is a still render of the chip scene, one per theme (`public/hero/ai-chip-{dark,light}.webp`,
+about 55 kB each). After changing `ChipScene.jsx`, regenerate it from `frontend/` with
+`node scripts/render-hero-poster.mjs` (Playwright's Chromium and ImageMagick).
 
 Every scene goes through `three/SceneGate.jsx` (the emblems through `three/EmblemLayer.jsx`, which applies the same
 rules):

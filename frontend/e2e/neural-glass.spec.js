@@ -41,7 +41,7 @@ test('home H1 is visible in the production build with motion allowed', async ({ 
   const gate = page.locator(HERO);
   await expect(gate).toHaveAttribute('data-tier', /^(high|low|off)$/);
   // The poster is painted from the start; the scene (when the GPU allows it) fades in over it.
-  await expect(gate.locator('.scene-gate__poster svg')).toHaveCount(1);
+  await expect(gate.locator('.scene-gate__poster img')).toHaveCount(1);
   await page.waitForTimeout(2500);
   await expect(page.getByRole('heading', { level: 1, name: 'SIET AI Club' })).toBeVisible();
   if (await gate.getAttribute('data-mode') === 'webgl') await expect(gate.locator('canvas')).toHaveCount(1);
@@ -76,7 +76,7 @@ test('a browser without WebGL gets the posters and a working page', async ({ bro
   await expect(page.locator(HERO)).toHaveAttribute('data-tier', 'off');
   await page.waitForTimeout(2500);
   await expect(page.locator('canvas')).toHaveCount(0);
-  await expect(page.locator(`${HERO} .scene-gate__poster svg`)).toBeVisible();
+  await expect(page.locator(`${HERO} .scene-gate__poster img`)).toBeVisible();
   expect(errors).toEqual([]);
   await context.close();
 });

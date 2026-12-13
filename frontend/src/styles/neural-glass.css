@@ -235,3 +235,6 @@
   transform: none;
 }
 .exam-shell .ui-glass::after, .exam-shell .ui-card::after, .exam-shell .ui-dialog::after, .exam-shell .ui-card--interactive::before { display: none; }
+
+/* Home hero poster: the still render of the 3D chip, cropped like the live scene that fades in over it. */
+.hero-poster { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }

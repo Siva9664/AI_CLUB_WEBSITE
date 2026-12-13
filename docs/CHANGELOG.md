@@ -7,6 +7,18 @@ bank with its own searchable bank dropdown and Easy/Medium/Hard counts, *Add que
 difficulty and a live summary (banks, questions, marks, difficulty totals). The separate difficulty step is skipped
 in per-bank mode, and a reopened draft restores every row. No backend or database change.
 
+Home page (2026-12-10):
+
+- The home hero shows a 3D AI processor: a glass die over a grid of neural cells that light up in waves, circuit
+  traces with pulses of light running into the pins, and rings hovering above. It floats, leans toward the cursor
+  and eases back as the page scrolls, in both themes. Visitors without the live scene (reduced motion, no WebGL,
+  Data Saver, weak devices) and every visitor before it loads see a still render of it instead of the network
+  drawing. The sign-in background is unchanged.
+- Production: uvicorn keeps idle keep-alive connections 75 s and Nginx closes its idle upstream connections after
+  30 s, so Nginx never reuses a connection the API has just closed (which fails with a 502). Requests that
+  carry neither the session nor the CSRF cookie are limited per address only, so the first requests of a full
+  examination hall no longer share one per-client bucket.
+
 Assessments and student onboarding (2026-12-10; migration `0018_assessment_bank_allocations`; see
 `ASSESSMENT_ENGINE.md` and `deployment/ASSESSMENT_BANKS_MIGRATION.md`):
 
