@@ -1,0 +1,35 @@
+# Scheduler of the LAN deployment (news at 06:00 IST and every 30 min, email queue, exam expiry, cleanup).
+# Rendered by scripts/lan-systemd-install.sh from deploy/systemd/lan/. One instance only: systemd never starts a
+# second copy of a unit, and scripts/lan-redeploy.sh refuses to run beside a stray terminal-launched worker.
+[Unit]
+Description=SIET AI Club LAN scheduler and news worker
+Wants=postgresql.service
+After=network-online.target postgresql.service ai-club-lan-api.service
+PartOf=ai-club-lan.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@SERVICE_USER@
+Group=@SERVICE_GROUP@
+WorkingDirectory=@REPO_ROOT@/backend
+Environment=ENV_FILE=@ENV_FILE@
+Environment=APP_ENV=development
+Environment=PYTHONUNBUFFERED=1
+ExecStartPre=@REPO_ROOT@/scripts/lan-wait-db.sh @ENV_FILE@ 120
+ExecStart=@REPO_ROOT@/backend/.venv/bin/python -m app.workers.run
+# The worker exits 0 on purpose when JOBS_OWNER is not "fastapi"; restart it only when it fails.
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=180
+TimeoutStopSec=30
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ai-club-lan-worker
+
+[Install]
+WantedBy=ai-club-lan.target

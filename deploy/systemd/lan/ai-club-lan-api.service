@@ -1,0 +1,37 @@
+# FastAPI backend of the LAN deployment on @API_HOST@:@API_PORT@.
+# Rendered by scripts/lan-systemd-install.sh from deploy/systemd/lan/. Starting never builds, migrates or pulls:
+# it runs the code and the virtualenv exactly as they are in @REPO_ROOT@ (scripts/lan-redeploy.sh updates them).
+[Unit]
+Description=SIET AI Club LAN API (FastAPI on @API_HOST@:@API_PORT@)
+Wants=postgresql.service
+After=network.target postgresql.service
+PartOf=ai-club-lan.target
+# Never give up restarting: the site must come back on its own.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@SERVICE_USER@
+Group=@SERVICE_GROUP@
+WorkingDirectory=@REPO_ROOT@/backend
+Environment=ENV_FILE=@ENV_FILE@
+Environment=PYTHONUNBUFFERED=1
+# Wait (up to 120 s) until PostgreSQL accepts the application's own connection.
+ExecStartPre=@REPO_ROOT@/scripts/lan-wait-db.sh @ENV_FILE@ 120
+# Refuse to start beside a process that already holds the port (e.g. a copy launched from a terminal).
+ExecStartPre=/bin/sh -c '! ss -ltnH "sport = :@API_PORT@" | grep -q .  || { echo "port @API_PORT@ is already in use by a process outside this unit" >&2; exit 1; }'
+ExecStart=@REPO_ROOT@/backend/.venv/bin/uvicorn app.main:app --host @API_HOST@ --port @API_PORT@
+Restart=always
+RestartSec=5
+TimeoutStartSec=180
+TimeoutStopSec=30
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ai-club-lan-api
+
+[Install]
+WantedBy=ai-club-lan.target

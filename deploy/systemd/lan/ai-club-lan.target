@@ -1,0 +1,9 @@
+# LAN deployment of the SIET AI Club site (rendered by scripts/lan-systemd-install.sh; do not edit the copy in
+# /etc/systemd/system, edit deploy/systemd/lan/ and re-run the installer).
+[Unit]
+Description=SIET AI Club LAN deployment (API, scheduler, web preview)
+Wants=postgresql.service ai-club-lan-api.service ai-club-lan-worker.service ai-club-lan-web.service
+After=postgresql.service
+
+[Install]
+WantedBy=multi-user.target

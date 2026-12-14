@@ -2,6 +2,12 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+LAN deployment under systemd (2026-12-14; see `deployment/LAN_SYSTEMD.md`): `scripts/lan-systemd-install.sh`
+installs `ai-club-lan-api`, `ai-club-lan-worker` and `ai-club-lan-web` (grouped by `ai-club-lan.target`) from
+`deploy/systemd/lan/`, so the LAN site starts at boot without a login and restarts after a crash; the API and worker
+wait for PostgreSQL. The hotspot profile connects at boot. `scripts/lan-redeploy.sh` drives the units with
+`systemctl` when they are installed; `scripts/lan-service.sh` manages them. Production units are unchanged.
+
 Assessment wizard (2026-12-11): the per-bank allocation now lives on one step, *Question banks and marks*: a row per
 bank with its own searchable bank dropdown and Easy/Medium/Hard counts, *Add question bank* / *Remove*, marks per
 difficulty and a live summary (banks, questions, marks, difficulty totals). The separate difficulty step is skipped
