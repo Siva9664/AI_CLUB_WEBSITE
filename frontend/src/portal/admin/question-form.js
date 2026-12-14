@@ -85,10 +85,11 @@ export function questionPayload(form) {
 
 export const STATUS_TONE = Object.freeze({ draft: 'neutral', pending: 'warning', approved: 'success', rejected: 'danger', archived: 'violet' });
 
-/** Review actions available for a status (the server applies the same rules). */
+/** Review actions available for a status (the server applies the same rules). A reviewer can approve a draft or a
+ * rejected question directly, without the separate submit step. */
 export function actionsFor(status) {
   return {
-    draft: ['submit', 'archive'], rejected: ['submit', 'archive'], pending: ['approve', 'reject', 'archive'],
+    draft: ['approve', 'submit', 'archive'], rejected: ['approve', 'submit', 'archive'], pending: ['approve', 'reject', 'archive'],
     approved: ['archive'], archived: ['restore'],
   }[status] || [];
 }

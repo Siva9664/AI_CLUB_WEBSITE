@@ -43,8 +43,6 @@ async def test_review_workflow_versions_and_history(manager, signed_in, sql):
     base = f"/api/v1/admin/question-banks/{bank}/questions"
     question = (await manager.post(base, json=MCQ)).json()
     qid = question["id"]
-    direct = await manager.post(f"{base}/{qid}/approve")
-    assert direct.status_code == 409 and direct.json()["code"] == "INVALID_TRANSITION"
     assert (await manager.post(f"{base}/{qid}/submit")).json()["status"] == "pending"
     assert (await manager.post(f"{base}/{qid}/reject", json={"reason": ""})).status_code == 422
     assert (await manager.post(f"{base}/{qid}/reject", json={"reason": "Ambiguous wording"})).json()["status"] == "rejected"
@@ -57,6 +55,8 @@ async def test_review_workflow_versions_and_history(manager, signed_in, sql):
     approved = (await manager.post(f"{base}/{qid}/approve")).json()
     assert approved["status"] == "approved" and approved["reviewed_by"]
     assert (await manager.post(f"{base}/{qid}/archive")).json()["status"] == "archived"
+    direct = await manager.post(f"{base}/{qid}/approve")
+    assert direct.status_code == 409 and direct.json()["code"] == "INVALID_TRANSITION"
     assert (await manager.put(f"{base}/{qid}", json=MCQ)).status_code == 409
     assert (await manager.post(f"{base}/{qid}/restore")).json()["status"] == "draft"
     versions = (await manager.get(f"{base}/{qid}/versions")).json()["items"]
@@ -67,10 +67,26 @@ async def test_review_workflow_versions_and_history(manager, signed_in, sql):
     assert next(h for h in history if h["action"] == "rejected")["reason"] == "Ambiguous wording"
 
 
+async def test_approve_directly_from_draft_and_rejected(manager):
+    bank = await create_bank(manager)
+    base = f"/api/v1/admin/question-banks/{bank}/questions"
+    draft = (await manager.post(base, json=MCQ)).json()["id"]
+    rejected = (await manager.post(base + "?submit=true", json={**MCQ, "prompt": "Second"})).json()["id"]
+    await manager.post(f"{base}/{rejected}/reject", json={"reason": "Unclear"})
+    done = await manager.post(f"{base}/bulk", json={"action": "approve", "question_ids": [draft, rejected]})
+    assert done.status_code == 200, done.text
+    for qid, before in ((draft, "draft"), (rejected, "rejected")):
+        question = (await manager.get(f"{base}/{qid}")).json()
+        assert question["status"] == "approved" and question["reviewed_by"] and question["review_reason"] == ""
+        latest = (await manager.get(f"{base}/{qid}/history")).json()["items"][0]
+        assert (latest["action"], latest["from"], latest["to"]) == ("approved", before, "approved")
+
+
 async def test_bulk_review_is_all_or_nothing(manager):
     bank = await create_bank(manager)
     base = f"/api/v1/admin/question-banks/{bank}/questions"
     first = (await manager.post(base, json=MCQ)).json()["id"]
+    await manager.post(f"{base}/{first}/archive")
     second = (await manager.post(base + "?submit=true", json={**MCQ, "prompt": "Other"})).json()["id"]
     failed = await manager.post(f"{base}/bulk", json={"action": "approve", "question_ids": [first, second]})
     assert failed.status_code == 409 and failed.json()["question_ids"] == [first]

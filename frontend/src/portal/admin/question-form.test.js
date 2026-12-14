@@ -58,7 +58,8 @@ describe('question form', () => {
   });
 
   it('offers the review actions allowed for each status', () => {
-    expect(actionsFor('draft')).toEqual(['submit', 'archive']);
+    expect(actionsFor('draft')).toEqual(['approve', 'submit', 'archive']);
+    expect(actionsFor('rejected')).toEqual(['approve', 'submit', 'archive']);
     expect(actionsFor('pending')).toEqual(['approve', 'reject', 'archive']);
     expect(actionsFor('archived')).toEqual(['restore']);
     expect(actionsFor('unknown')).toEqual([]);

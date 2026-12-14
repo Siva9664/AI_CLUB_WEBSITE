@@ -18,6 +18,10 @@ The schema changes are in `backend/alembic/versions/0004_assessment_engine.py`. 
   Every option type allows at most 10 options.
 - **Difficulties:** `easy`, `medium`, `hard`.
 - **Workflow:** `draft → pending (submit) → approved | rejected (reject requires a reason) → archived → restore`.
+  A reviewer (`question-banks:approve`) may also approve a draft or rejected question directly; the review history
+  records the real from-status. The bank page has a per-question **Preview** (full text, options with the correct ones
+  marked, accepted answers, coding details, explanation; Previous/Next and Approve inside the dialog) and **Select all**
+  for the questions on the current page, with bulk Approve.
   Only approved questions can be drawn into an assessment.
 - **Versioning:** every edit creates a new immutable version (enforced by a trigger) and returns the question to `draft`.
   Published assessments are pinned to the version they froze.

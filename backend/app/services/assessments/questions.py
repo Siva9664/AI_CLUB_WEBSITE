@@ -431,7 +431,8 @@ async def edit_question(db: AsyncSession, bank_id: str, question_id: str, questi
 TRANSITIONS = {
     # action: (allowed from, to, history action)
     "submit": (("draft", "rejected"), "pending", "submitted"),
-    "approve": (("pending",), "approved", "approved"),
+    # A reviewer may approve straight from draft or rejected; the history keeps the real from-status.
+    "approve": (("draft", "pending", "rejected"), "approved", "approved"),
     "reject": (("pending",), "rejected", "rejected"),
     "archive": (("draft", "pending", "approved", "rejected"), "archived", "archived"),
     "restore": (("archived",), "draft", "restored"),

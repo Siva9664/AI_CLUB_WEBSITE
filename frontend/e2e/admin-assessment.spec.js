@@ -99,10 +99,18 @@ test('approves the imported questions', async ({ page }) => {
   await page.goto(`/admin/question-banks/${ids.bank}`);
   const boxes = page.getByRole('checkbox', { name: /^Select question:/ });
   await expect(boxes).toHaveCount(4);
-  for (let index = 0; index < 4; index += 1) await boxes.nth(index).check();
-  const bulk = page.getByRole('group', { name: 'Bulk actions' });
+  const bulk = page.getByRole('group', { name: 'Selection and bulk actions' });
+  await bulk.getByRole('checkbox', { name: /^Select all/ }).check();
+  for (let index = 0; index < 4; index += 1) await expect(boxes.nth(index)).toBeChecked();
   await expect(bulk).toContainText('4 selected');
-  await bulk.getByRole('button', { name: 'Approve', exact: true }).click();
+  // Preview opens the full question and steps through the questions on the page.
+  await page.getByRole('button', { name: /^Preview question:/ }).first().click();
+  const preview = page.getByRole('dialog', { name: 'Question preview' });
+  await expect(preview).toContainText('Question 1 of 4 on this page');
+  await preview.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(preview).toContainText('Question 2 of 4 on this page');
+  await preview.getByRole('button', { name: 'Close', exact: true }).click();
+  await bulk.getByRole('button', { name: 'Approve 4', exact: true }).click();
   await expect(page.getByLabel('Questions by status')).toContainText('approved 4');
   await expect(page.getByLabel('Approved questions by difficulty').first()).toContainText('easy 2');
   await expectNoHorizontalOverflow(page);

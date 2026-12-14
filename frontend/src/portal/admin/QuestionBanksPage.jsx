@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Archive, ArchiveRestore, BookOpenCheck, Download, FileUp, History, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, BookOpenCheck, Check, CheckCircle2, ChevronLeft, ChevronRight, Download, Eye, FileUp, History, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/useAuth';
 import { v1 } from '../../lib/apiV1';
 import { allowed, P } from '../../lib/permissions';
@@ -149,6 +149,64 @@ function VersionsDialog({ bankId, question, onClose }) {
   </Modal>;
 }
 
+function PreviewSection({ title, children }) {
+  return <section className="grid gap-1.5"><h3 className="m-0 text-xs font-semibold uppercase tracking-wide text-subtle">{title}</h3>{children}</section>;
+}
+
+/** The question as a reviewer needs to see it: full text, every option with the correct ones marked, and the
+ * answer details for its type. Previous/Next move through the questions on the current page. */
+function QuestionPreview({ question, index, total, onMove, onClose, canApprove, busy, onApprove }) {
+  const options = question.options || [];
+  const coding = question.coding;
+  const approvable = canApprove && actionsFor(question.status).includes('approve');
+  return <Modal open onClose={onClose} size="wide" title="Question preview" description={`Question ${index + 1} of ${total} on this page`}
+    footer={<>
+      <Button icon={ChevronLeft} disabled={index === 0} onClick={() => onMove(index - 1)}>Previous</Button>
+      <Button iconRight={ChevronRight} disabled={index >= total - 1} onClick={() => onMove(index + 1)}>Next</Button>
+      {approvable && <Button variant="primary" icon={CheckCircle2} loading={busy} onClick={() => onApprove(question)}>Approve</Button>}
+      <Button onClick={onClose}>Close</Button>
+    </>}>
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone={STATUS_TONE[question.status]}>{question.status}</Badge>
+        <Badge tone={DIFFICULTY_TONE[question.difficulty]}>{question.difficulty}</Badge>
+        <Badge>{TYPE_LABELS[question.type] || question.type}</Badge>
+        <span className="text-xs text-subtle">Version {question.version}</span>
+      </div>
+      <p className="m-0 whitespace-pre-wrap text-base font-medium [overflow-wrap:anywhere]">{question.prompt}</p>
+      {options.length > 0 && <PreviewSection title="Options">
+        <ol className="m-0 grid list-none gap-2 p-0">
+          {options.map((option, position) => {
+            const correct = question.correct_options?.includes(position);
+            return <li key={option.id || position} className={`flex items-start gap-3 rounded-lg border p-3 ${correct ? 'border-[var(--success,#027a48)] bg-[color-mix(in_srgb,var(--success,#027a48)_8%,transparent)]' : 'border-[var(--border,#d0d5dd)]'}`}>
+              <span className="font-semibold" aria-hidden="true">{String.fromCharCode(65 + position)}.</span>
+              <span className="flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{option.text}</span>
+              {correct && <span className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--success,#027a48)]"><Check size={15} aria-hidden="true" />Correct</span>}
+            </li>;
+          })}
+        </ol>
+      </PreviewSection>}
+      {question.type === 'short_answer' && <PreviewSection title="Accepted answers">
+        {question.accepted_answers?.length ? <ul className="m-0 pl-5">{question.accepted_answers.map((answer) => <li key={answer}>{answer}</li>)}</ul> : <p className="m-0 text-sm text-muted">None set (evaluated by hand).</p>}
+      </PreviewSection>}
+      {coding && <PreviewSection title="Coding details">
+        <dl className="m-0 grid gap-2 text-sm">
+          {[['Language', coding.language], ['Input format', coding.input_format], ['Output format', coding.output_format], ['Constraints', coding.constraints]].filter(([, value]) => value).map(([label, value]) =>
+            <div key={label}><dt className="font-semibold">{label}</dt><dd className="m-0 whitespace-pre-wrap">{value}</dd></div>)}
+        </dl>
+        {coding.samples?.map((sample, position) => <div key={position} className="grid gap-2 sm:grid-cols-2">
+          <div><span className="text-xs text-subtle">Sample {position + 1} input</span><pre className="m-0 overflow-x-auto rounded-md bg-[var(--surface-2,#f2f4f7)] p-2 text-sm">{sample.input}</pre></div>
+          <div><span className="text-xs text-subtle">Sample {position + 1} output</span><pre className="m-0 overflow-x-auto rounded-md bg-[var(--surface-2,#f2f4f7)] p-2 text-sm">{sample.output}</pre></div>
+        </div>)}
+      </PreviewSection>}
+      {question.rubric && <PreviewSection title="Rubric"><p className="m-0 whitespace-pre-wrap text-sm">{question.rubric}</p></PreviewSection>}
+      {question.explanation && <PreviewSection title="Explanation"><p className="m-0 whitespace-pre-wrap text-sm">{question.explanation}</p></PreviewSection>}
+      {question.tags?.length > 0 && <PreviewSection title="Tags"><p className="m-0 text-sm">{question.tags.join(' · ')}</p></PreviewSection>}
+      {question.status === 'rejected' && question.review_reason && <PreviewSection title="Rejection reason"><p className="m-0 text-sm text-[var(--danger,#b42318)]">{question.review_reason}</p></PreviewSection>}
+    </div>
+  </Modal>;
+}
+
 function BankDetail({ bankId }) {
   const toast = useToast();
   const navigate = useNavigate();
@@ -164,6 +222,7 @@ function BankDetail({ bankId }) {
   const [importing, setImporting] = useState(false);
   const [versions, setVersions] = useState(null);
   const [rejecting, setRejecting] = useState(null);
+  const [previewing, setPreviewing] = useState(null);
   const [busy, setBusy] = useState(false);
   const base = `/admin/question-banks/${encodeURIComponent(bankId)}`;
   const { retry: reloadBank } = bank;
@@ -185,8 +244,11 @@ function BankDetail({ bankId }) {
 
   const items = list.data?.items || [];
   const selectedItems = items.filter((item) => selected.includes(item.id));
-  const common = selectedItems.length ? ['submit', 'approve', 'reject', 'archive', 'restore'].filter((action) => selectedItems.every((item) => actionsFor(item.status).includes(action)) && permitted(action)) : [];
+  const common = selectedItems.length ? ['approve', 'submit', 'reject', 'archive', 'restore'].filter((action) => selectedItems.every((item) => actionsFor(item.status).includes(action)) && permitted(action)) : [];
   const toggle = (id, on) => setSelected((current) => (on ? [...new Set([...current, id])] : current.filter((value) => value !== id)));
+  const canSelect = canManage || canApprove;
+  const allSelected = items.length > 0 && items.every((item) => selected.includes(item.id));
+  const previewIndex = previewing ? items.findIndex((item) => item.id === previewing) : -1;
 
   const columns = [
     { key: 'select', header: 'Select', sortable: false, render: (item) => (canManage || canApprove ? <input type="checkbox" className="h-5 w-5" checked={selected.includes(item.id)} onChange={(event) => toggle(item.id, event.target.checked)} aria-label={`Select question: ${item.prompt.slice(0, 60)}`} /> : null) },
@@ -197,8 +259,9 @@ function BankDetail({ bankId }) {
     { key: 'version', header: 'Ver.' },
     { key: 'actions', header: 'Actions', sortable: false, render: (item) => <div className="flex flex-wrap gap-1.5">
       {canManage && <Button size="sm" icon={Pencil} onClick={() => setEditor(item)} aria-label={`Edit question: ${item.prompt.slice(0, 50)}`}>Edit</Button>}
+      <Button size="sm" icon={Eye} onClick={() => setPreviewing(item.id)} aria-label={`Preview question: ${item.prompt.slice(0, 50)}`}>Preview</Button>
       <Button size="sm" icon={History} onClick={() => setVersions(item)} aria-label={`Versions of question: ${item.prompt.slice(0, 50)}`}>Versions</Button>
-      {actionsFor(item.status).filter(permitted).map((action) => <Button key={action} size="sm" disabled={busy} onClick={() => request(action, [item.id])} aria-label={`${ACTION_LABEL[action]}: ${item.prompt.slice(0, 50)}`}>{ACTION_LABEL[action]}</Button>)}
+      {actionsFor(item.status).filter(permitted).map((action) => <Button key={action} size="sm" variant={action === 'approve' ? 'primary' : undefined} icon={action === 'approve' ? CheckCircle2 : undefined} disabled={busy} onClick={() => request(action, [item.id])} aria-label={`${ACTION_LABEL[action]}: ${item.prompt.slice(0, 50)}`}>{ACTION_LABEL[action]}</Button>)}
     </div> },
   ];
 
@@ -228,11 +291,18 @@ function BankDetail({ bankId }) {
       <Select label="Type" value={filters.type} onChange={(event) => setFilter({ type: event.target.value })} options={[{ value: '', label: 'Any type' }, ...QUESTION_TYPES.map((value) => ({ value, label: TYPE_LABELS[value] }))]} />
       <Input label="Tag" value={filters.tag} maxLength={50} onChange={(event) => setFilter({ tag: event.target.value })} />
     </div>
-    {selectedItems.length > 0 && <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Bulk actions">
-      <span className="text-sm font-semibold">{selectedItems.length} selected</span>
-      {common.map((action) => <Button key={action} size="sm" disabled={busy} onClick={() => request(action, selectedItems.map((item) => item.id))}>{ACTION_LABEL[action]}</Button>)}
-      {common.length === 0 && <span className="text-sm text-muted">No action applies to all selected questions.</span>}
-      <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Clear selection</Button>
+    {canSelect && items.length > 0 && <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Selection and bulk actions">
+      <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold">
+        <input type="checkbox" className="h-5 w-5" checked={allSelected} ref={(node) => { if (node) node.indeterminate = selectedItems.length > 0 && !allSelected; }}
+          onChange={(event) => setSelected(event.target.checked ? items.map((item) => item.id) : [])} />
+        Select all{items.length < (list.data?.total ?? 0) ? ' on this page' : ''} ({items.length})
+      </label>
+      {selectedItems.length > 0 && <>
+        <span className="text-sm text-muted">{selectedItems.length} selected</span>
+        {common.map((action) => <Button key={action} size="sm" variant={action === 'approve' ? 'primary' : undefined} icon={action === 'approve' ? CheckCircle2 : undefined} disabled={busy} onClick={() => request(action, selectedItems.map((item) => item.id))}>{action === 'approve' ? `Approve ${selectedItems.length}` : ACTION_LABEL[action]}</Button>)}
+        {common.length === 0 && <span className="text-sm text-muted">No action applies to all selected questions.</span>}
+        <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Clear selection</Button>
+      </>}
     </div>}
     {list.loading && <div className="grid gap-3"><Skeleton className="h-16" /><Skeleton className="h-16" /><Skeleton className="h-16" /></div>}
     {list.error && <ErrorState title="Questions could not be loaded" error={list.error} onRetry={list.retry} />}
@@ -242,6 +312,8 @@ function BankDetail({ bankId }) {
     {editor && <QuestionEditor bankId={bankId} question={editor.id ? editor : null} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); reload(); }} />}
     {importing && <ImportDialog bankId={bankId} onClose={() => setImporting(false)} onImported={() => { setImporting(false); reload(); }} />}
     {versions && <VersionsDialog bankId={bankId} question={versions} onClose={() => setVersions(null)} />}
+    {previewIndex >= 0 && <QuestionPreview question={items[previewIndex]} index={previewIndex} total={items.length} onMove={(next) => setPreviewing(items[next]?.id ?? null)}
+      onClose={() => setPreviewing(null)} canApprove={canApprove} busy={busy} onApprove={(question) => act('approve', [question.id])} />}
     {rejecting && <RejectDialog count={rejecting.length} onClose={() => setRejecting(null)} onConfirm={(reason) => act('reject', rejecting, reason)} />}
   </>;
 }

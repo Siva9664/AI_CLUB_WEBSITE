@@ -2,6 +2,10 @@
 
 ## 2.0.0 — 2026-12-07 (prepared; not tagged or deployed)
 
+Question banks (2026-12-14): drafts and rejected questions can be approved directly (per question, in the preview or
+in bulk) without the submit step; each question has a Preview dialog; *Select all* selects every question on the page.
+No database change.
+
 LAN deployment under systemd (2026-12-14; see `deployment/LAN_SYSTEMD.md`): `scripts/lan-systemd-install.sh`
 installs `ai-club-lan-api`, `ai-club-lan-worker` and `ai-club-lan-web` (grouped by `ai-club-lan.target`) from
 `deploy/systemd/lan/`, so the LAN site starts at boot without a login and restarts after a crash; the API and worker
